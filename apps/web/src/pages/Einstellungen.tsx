@@ -13,7 +13,7 @@ import {
 } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { useTheme } from "../theme/ThemeProvider";
-import { ThemeAuswahl } from "../components/ThemeToggle";
+import { DesignAuswahl, ThemeAuswahl } from "../components/ThemeToggle";
 import { MeinProfil } from "../components/MeinProfil";
 import { KalenderStundenKonto, KalenderStundenTraeger, KalenderStundenVormerkungen } from "../components/StundenKalenderEinstellungen";
 import { Sicherheit } from "./Sicherheit";
@@ -305,6 +305,18 @@ function Darstellung({
           Gilt nur für dich, auf diesem Gerät. Wird nicht auf dem Server gespeichert.
         </p>
         <ThemeAuswahl />
+      </section>
+
+      <section className="zv-einstellungen-abschnitt">
+        <h3>
+          <IDarstellung />
+          Stil
+        </h3>
+        <p className="zv-sub">
+          Classic ist die bisherige, sachliche Oberfläche. Modern ist weicher: runde, schwebende Flächen und ruhige
+          Farben. Gilt nur für dich, auf diesem Gerät.
+        </p>
+        <DesignAuswahl />
       </section>
 
       <section className="zv-einstellungen-abschnitt">

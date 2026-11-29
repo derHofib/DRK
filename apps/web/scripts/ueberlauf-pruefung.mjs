@@ -73,9 +73,16 @@ async function waehlen(page, label) {
 
 let gemessen = 0;
 const fehler = [];
-for (const breite of BREITEN) {
+/* Beide Stile (theme/theme.ts): Modern rueckt Seitenleiste und Handy-
+   Navigation vom Rand ab und vergroessert Radien -- genau die Art Aenderung,
+   die eine Seite unbemerkt in die Breite zieht. */
+const DESIGNS = ["classic", "modern"];
+for (const design of DESIGNS) for (const breite of BREITEN) {
   for (const theme of ["hell", "dunkel"]) {
     const ctx = await browser.newContext({ viewport: { width: breite, height: 900 }, isMobile: breite < 641, hasTouch: breite < 641 });
+    // Vor dem ersten Skript der Seite, wie beim echten Laden: index.html
+    // liest den Stil aus dem localStorage.
+    await ctx.addInitScript((d) => { try { localStorage.setItem("zimmerakte_design", d); } catch { /* egal */ } }, design);
     const page = await ctx.newPage();
     await page.goto(URL, { waitUntil: "networkidle" });
     await page.fill("#mandantSlug", MANDANT);
@@ -84,6 +91,11 @@ for (const breite of BREITEN) {
     await page.click('button[type="submit"]');
     await page.waitForSelector(".zv-content", { timeout: 10000 });
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    const istModern = await page.evaluate(() => document.documentElement.dataset.design === "modern");
+    if (istModern !== (design === "modern")) {
+      console.error(`\nABBRUCH: Stil "${design}" ist nicht aktiv -- die Messung waere eine Wiederholung des anderen Stils.`);
+      process.exit(2);
+    }
     for (const ansicht of ANSICHTEN) {
       await waehlen(page, ansicht);
       await page.waitForTimeout(400);
@@ -94,15 +106,15 @@ for (const breite of BREITEN) {
       }));
       gemessen++;
       const ok = m.sw <= m.cw && m.inhalt > 0;
-      console.log(`  ${ok ? "OK  " : "FEHL"}  ${breite}px ${theme.padEnd(6)} ${ansicht.padEnd(16)} scrollWidth ${m.sw} <= clientWidth ${m.cw}${m.inhalt > 0 ? "" : "  (Seite leer!)"}`);
-      if (!ok) fehler.push(`${breite}px/${theme}/${ansicht}`);
+      console.log(`  ${ok ? "OK  " : "FEHL"}  ${design.padEnd(7)} ${breite}px ${theme.padEnd(6)} ${ansicht.padEnd(16)} scrollWidth ${m.sw} <= clientWidth ${m.cw}${m.inhalt > 0 ? "" : "  (Seite leer!)"}`);
+      if (!ok) fehler.push(`${design}/${breite}px/${theme}/${ansicht}`);
     }
     await ctx.close();
   }
 }
 await browser.close();
 
-const erwartet = ANSICHTEN.length * BREITEN.length * 2;
+const erwartet = ANSICHTEN.length * BREITEN.length * 2 * DESIGNS.length;
 if (gemessen < erwartet) {
   console.error(`\nABBRUCH: nur ${gemessen} von ${erwartet} Messungen -- das Skript misst nicht, was es messen soll.`);
   process.exit(2);

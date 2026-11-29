@@ -135,6 +135,15 @@ Helligkeiten in TypeScript zu rechnen, hebelt die Kontrastgarantie aus:
 Kontrast hängt nur an der Helligkeit, und weil die fest je Theme im CSS
 steht, kann er konstruktiv nicht brechen — auch nicht bei Knallgelb.
 
+**Zwei Stile, ein Stylesheet.** Jede:r wählt unter Einstellungen → Darstellung
+zwischen „Classic" und „Modern" (`data-design="modern"` am `<html>`, je Gerät im
+`localStorage`, siehe `theme/theme.ts`). Modern ist **kein** zweites Stylesheet:
+ein Tokenblock in `tokens.css` plus `styles/app/23-design-modern.css` für das,
+was ein Token nicht ausdrückt. Neue Komponenten bekommen Modern über die Tokens
+von selbst; wer eine neue eigenständige Fläche (Karte auf dem Seitengrund) baut,
+trägt sie in die Liste „Schatten statt Rahmen" dort ein. Die Kontrastmatrix und
+die Überlaufprüfung messen beide Stile.
+
 ### 8. Niemals `.env` committen
 
 Nur `.env.example`. Die Datei enthält echte Zugangsdaten.

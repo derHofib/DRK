@@ -543,6 +543,78 @@
 }
 
 /*
+ * STIL "MODERN" (data-design="modern", siehe theme/theme.ts)
+ * ==========================================================
+ * Persoenlich waehlbar neben "Classic" (= alles oben, ohne Attribut). Die
+ * Idee ist das Gegenstueck zur Classic-Regel "Struktur ueber Haarlinien":
+ * hier entsteht Struktur ueber weiche Schatten und grosse Rundungen, auf
+ * einem warmen statt gruenlichen Grund.
+ *
+ * Bewusst NUR ein Tokenblock plus eine Komponentendatei
+ * (app/23-design-modern.css) -- kein zweites Stylesheet. So bekommt jede
+ * kuenftige Komponente Modern von selbst mit, soweit sie sich an die Tokens
+ * haelt.
+ *
+ * Was hier NICHT angefasst wird, und warum:
+ *  - Alle Textfarben, der Akzent und die Statusfarben: ihre Helligkeiten
+ *    tragen die Kontrastgarantie (siehe Kopf). Modern aendert nur Flaechen
+ *    in engen Grenzen; die Kontrastmatrix misst Modern als eigene Spalte.
+ *  - --zv-border-strong: der Rand ist das einzige Erkennungsmerkmal eines
+ *    leeren Eingabefelds (WCAG 1.4.11, 3:1). Der erste Bildentwurf hatte
+ *    randlose Felder -- die waeren genau daran gescheitert.
+ *  - Der dunkle Grund: er gehoert dem Traeger (--zv-dunkel-h/-c).
+ */
+:root[data-design="modern"] {
+  /* Warmes Creme statt Gruenstich (Farbton 85). Flaeche bleibt reines Weiss,
+     damit sich Karten ohne Rahmen noch vom Grund abheben. */
+  --zv-bg: light-dark(oklch(0.962 0.009 85), oklch(0.185 var(--zv-tint-d) var(--zv-dunkel-h)));
+  --zv-surface-2: light-dark(oklch(0.975 0.006 85), oklch(0.245 var(--zv-tint-d) var(--zv-dunkel-h)));
+  --zv-surface-3: light-dark(oklch(0.948 0.009 85), oklch(0.28 var(--zv-tint-d) var(--zv-dunkel-h)));
+  /* Umrisse und Haarlinien treten zurueck -- sie sind hier nur noch
+     Zeilentrenner INNERHALB einer Flaeche, nicht mehr deren Kontur. */
+  --zv-border: light-dark(oklch(0.93 0.008 85), oklch(0.285 var(--zv-tint-d) var(--zv-dunkel-h)));
+  --zv-haarlinie: light-dark(oklch(0.948 0.007 85), oklch(0.265 var(--zv-tint-d) var(--zv-dunkel-h)));
+  --zv-border-knopf: light-dark(oklch(0.89 0.01 85), oklch(0.36 var(--zv-tint-d) var(--zv-dunkel-h)));
+  --zv-tag-neutral-bg: light-dark(oklch(0.945 0.008 85), oklch(0.3 var(--zv-tint-d) var(--zv-dunkel-h)));
+
+  /* Drei Radien wie in Classic, nur jeweils gut doppelt so gross. Knoepfe,
+     Tags und Reiter nehmen in 23-design-modern.css --zv-radius-pill. */
+  --zv-radius-s: 12px;
+  --zv-radius-m: 16px;
+  --zv-radius-l: 24px;
+  --zv-tag-hoehe: 24px;
+
+  /* Classic setzt --zv-shadow-1 auf "none" (Flaechen liegen nicht obenauf).
+     Hier liegen sie obenauf -- der Schatten ersetzt den Rahmen. Weit und
+     schwach statt kurz und dunkel, damit keine neue Kante entsteht. */
+  --zv-schatten-farbe-1: light-dark(oklch(0.3 0.03 120 / 0.05), oklch(0 0 0 / 0.3));
+  --zv-schatten-farbe-2: light-dark(oklch(0.3 0.03 120 / 0.1), oklch(0 0 0 / 0.42));
+  --zv-shadow-1: 0 1px 2px var(--zv-schatten-farbe-1), 0 12px 30px -14px var(--zv-schatten-farbe-2);
+  --zv-shadow-2: 0 2px 6px var(--zv-schatten-farbe-1), 0 18px 40px -14px var(--zv-schatten-farbe-2);
+  --zv-shadow-3: 0 4px 10px var(--zv-schatten-farbe-1), 0 30px 70px -20px var(--zv-schatten-farbe-2);
+  --zv-shadow: var(--zv-shadow-1);
+  /* Schein unter dem Primaerknopf: Akzent, aber nur als Schatten. */
+  --zv-knopf-schein: 0 8px 18px -10px var(--zv-accent);
+
+  /*
+   * Zwei Farbwolken im Seitengrund (Akzent oben rechts, Koralle unten
+   * links). Sie haben EXAKT die Helligkeit von --zv-bg und unterscheiden
+   * sich nur in Buntheit: Kontrast haengt an der Helligkeit, also bleibt
+   * jeder auf --zv-bg gemessene Wert auch auf der Wolke gueltig.
+   */
+  --zv-wolke-akzent: light-dark(
+    oklch(0.962 calc(var(--zv-accent-c) * 0.45) var(--zv-accent-h)),
+    oklch(0.185 calc(var(--zv-accent-c) * 0.5) var(--zv-accent-h))
+  );
+  --zv-wolke-warm: light-dark(oklch(0.962 0.03 50), oklch(0.185 0.025 50));
+  --zv-grund-verlauf: radial-gradient(48vw 44vh at 92% -6%, var(--zv-wolke-akzent), transparent 72%),
+    radial-gradient(42vw 40vh at 2% 106%, var(--zv-wolke-warm), transparent 72%);
+
+  /* Abstand, mit dem Seitenleiste und Handy-Navigation vom Rand abruecken. */
+  --zv-schwebe-abstand: 12px;
+}
+
+/*
  * Manuelle Uebersteuerung: EINE Zeile pro Theme statt eines zweiten,
  * dreissig Zeilen langen Tokenblocks, der beim naechsten Token
  * auseinanderlaeuft. Moeglich, weil light-dark() sich nach color-scheme

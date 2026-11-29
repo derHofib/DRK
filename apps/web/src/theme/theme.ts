@@ -13,6 +13,46 @@ const AKZENT_KEY = "zimmerakte_akzent_hc";
 /** Dasselbe Cache-Muster wie AKZENT_KEY, fuer die dunkle Grundfarbe. */
 const DUNKEL_KEY = "zimmerakte_dunkel_hc";
 
+/**
+ * Der STIL der Oberfläche, unabhängig von Hell/Dunkel: "classic" ist die
+ * sachliche Fassung mit Rahmenlinien, "modern" die weiche mit schwebenden,
+ * stark gerundeten Flächen. Persönliche Vorliebe je Gerät -- derselbe Ort
+ * (localStorage) wie Hell/Dunkel, damit das Inline-Skript in index.html
+ * sie vor dem ersten Anstrich setzen kann.
+ */
+export type Design = "classic" | "modern";
+
+const DESIGN_KEY = "zimmerakte_design";
+
+export const DESIGNS: { wert: Design; label: string; beschreibung: string }[] = [
+  { wert: "classic", label: "Classic", beschreibung: "Sachlich, mit klaren Linien." },
+  { wert: "modern", label: "Modern", beschreibung: "Weich, mit runden, schwebenden Flächen." },
+];
+
+export function gelesenesDesign(): Design {
+  try {
+    if (localStorage.getItem(DESIGN_KEY) === "modern") return "modern";
+  } catch {
+    // Privatmodus ohne localStorage -- dann eben Classic.
+  }
+  return "classic";
+}
+
+export function designAnwenden(design: Design): void {
+  const wurzel = document.documentElement;
+  // Attribut entfernen statt auf "classic" setzen: Classic ist das
+  // Stylesheet OHNE Zusatz. So kann keine Regel versehentlich nur für
+  // data-design="classic" gelten und beim Fehlen des Attributs ausfallen.
+  if (design === "modern") wurzel.dataset.design = "modern";
+  else delete wurzel.dataset.design;
+  try {
+    localStorage.setItem(DESIGN_KEY, design);
+  } catch {
+    // Nicht speichern zu können darf das Umschalten nicht verhindern.
+  }
+  metaThemeColorAktualisieren();
+}
+
 export const THEME_MODI: { wert: ThemeModus; label: string }[] = [
   { wert: "system", label: "System" },
   { wert: "hell", label: "Hell" },

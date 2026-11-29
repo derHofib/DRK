@@ -1,5 +1,5 @@
 import { useTheme } from "../theme/ThemeProvider";
-import { THEME_MODI, type ThemeModus } from "../theme/theme";
+import { DESIGNS, THEME_MODI, type ThemeModus } from "../theme/theme";
 import { IDunkel, IHell, ISystem, type IconKomponente } from "./icons";
 
 const ICON: Record<ThemeModus, IconKomponente> = {
@@ -71,6 +71,32 @@ export function ThemeAuswahl() {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Classic oder Modern. Dieselbe Radiogruppe wie ThemeAuswahl -- zwei sich
+ * ausschließende Möglichkeiten, also dieselbe Semantik und Bedienung.
+ */
+export function DesignAuswahl() {
+  const { design, setDesign } = useTheme();
+
+  return (
+    <div className="zv-segmented" role="radiogroup" aria-label="Stil">
+      {DESIGNS.map(({ wert, label, beschreibung }) => (
+        <button
+          key={wert}
+          type="button"
+          role="radio"
+          aria-checked={design === wert}
+          className={design === wert ? "active" : ""}
+          title={beschreibung}
+          onClick={() => setDesign(wert)}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
