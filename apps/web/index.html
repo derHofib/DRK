@@ -24,6 +24,10 @@
           var theme = localStorage.getItem("zimmerakte_theme");
           if (theme === "hell" || theme === "dunkel") wurzel.dataset.theme = theme;
 
+          /* Stil (Classic/Modern, siehe theme/theme.ts): aus demselben
+             Grund hier -- sonst blitzt beim Laden kurz Classic auf. */
+          if (localStorage.getItem("zimmerakte_design") === "modern") wurzel.dataset.design = "modern";
+
           /*
            * Der Akzent kommt eigentlich aus /mandant/me und damit
            * zwangslaeufig asynchron. Der zuletzt bekannte, BEREITS

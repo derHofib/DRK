@@ -1,0 +1,262 @@
+/* ==================================================================
+   Stil "Modern" (persoenlich waehlbar, Einstellungen > Darstellung)
+   ==================================================================
+   Alles hier gilt nur unter [data-design="modern"] am <html> (gesetzt von
+   theme/theme.ts bzw. dem Inline-Skript in index.html). Ohne das Attribut
+   ist diese Datei wirkungslos -- Classic bleibt Byte fuer Byte, was es war.
+
+   Der Grossteil von Modern steht NICHT hier, sondern als Tokenblock in
+   tokens.css (Radien, Schatten, Flaechenfarben). Hier steht nur, was ein
+   Token nicht ausdruecken kann: wo ein Rahmen einem Schatten weicht, wo
+   aus einem Unterstrich eine Pille wird, und dass die Seitenleiste schwebt.
+
+   Bewusst als flache Selektoren mit Attribut-Praefix und nicht als
+   CSS-Nesting: die App laeuft auch auf aelteren iPhones (Safari < 17.2
+   kennt Nesting nur eingeschraenkt), und ein dort still ignorierter Block
+   ergaebe ein halb umgestelltes Design.
+   ================================================================== */
+
+/* Farbwolken im Seitengrund. Als background-image UEBER der Grundfarbe:
+   background-color bleibt --zv-bg, darauf verlassen sich
+   metaThemeColorAktualisieren() und die Kontrastmatrix. */
+[data-design="modern"] body {
+  background-image: var(--zv-grund-verlauf);
+  background-attachment: fixed;
+}
+
+/* ------------------------------------------------------------------
+   Seitenleiste: schwebende Karte statt abgetrennter Spalte
+   ------------------------------------------------------------------
+   Nur .zv-sidebar-inner rueckt ein; die reservierte Breite von
+   .zv-sidebar bleibt, damit Seitenpanel und Inhalt (die mit
+   --zv-sidebar-breite rechnen) nicht nachgezogen werden muessen. */
+[data-design="modern"] .zv-sidebar-inner {
+  inset: var(--zv-schwebe-abstand) auto var(--zv-schwebe-abstand) var(--zv-schwebe-abstand);
+  border-right: 0;
+  border-radius: var(--zv-radius-l);
+  box-shadow: var(--zv-shadow-1);
+}
+
+[data-design="modern"] .zv-sidebar:not([data-eingeklappt="true"]) .zv-sidebar-inner {
+  width: calc(var(--zv-sidebar-breite) - var(--zv-schwebe-abstand));
+}
+
+[data-design="modern"] .zv-mandant-zeile {
+  border-color: transparent;
+  background: var(--zv-surface-2);
+}
+
+[data-design="modern"] .zv-benutzerblock {
+  border-top: 0;
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-surface-2);
+}
+
+/* In Classic bewusst eckig ("kein Avatar-Foto-Versprechen"); hier ist
+   alles rund, eine einzelne eckige Kachel fiele als Fehler auf. */
+[data-design="modern"] .zv-benutzer-kachel {
+  border-radius: var(--zv-radius-pill);
+}
+
+/* ------------------------------------------------------------------
+   Flaechen: Schatten statt Rahmen
+   ------------------------------------------------------------------
+   Die Liste ist die Menge der Regeln, die in den Bereichsdateien
+   "Flaeche + 1px-Rahmen + Radius" als eigenstaendige Karte auf dem
+   Seitengrund zeichnen. border-color statt border: 0, damit die Masse
+   (und damit jedes Layout) exakt gleich bleiben. */
+[data-design="modern"] .zv-card,
+[data-design="modern"] .zv-inline-form,
+[data-design="modern"] .zv-table,
+[data-design="modern"] .zv-room-card,
+[data-design="modern"] .zv-karten-liste,
+[data-design="modern"] .zv-stat-karte,
+[data-design="modern"] .zv-einstellungen-menue,
+[data-design="modern"] .zv-einstellungen-raster > .zv-einstellungen-abschnitt,
+[data-design="modern"] .zv-info-karte,
+[data-design="modern"] .zv-chat-liste,
+[data-design="modern"] .zv-chat-verlauf,
+[data-design="modern"] .zv-chat-leer,
+[data-design="modern"] .zv-kal-woche,
+[data-design="modern"] .zv-kal-mini,
+[data-design="modern"] .zv-kal-legende,
+[data-design="modern"] .zv-anfrage,
+[data-design="modern"] .zv-zl,
+[data-design="modern"] .zv-hzl-flaeche,
+[data-design="modern"] .zv-journal-wrapper,
+[data-design="modern"] .zv-filterleiste,
+[data-design="modern"] .zv-raster-kachel,
+[data-design="modern"] .zv-hilfeplan,
+[data-design="modern"] .zv-protokoll-abschnitt,
+[data-design="modern"] .zv-fe-kasten,
+[data-design="modern"] .zv-fe-eigenschaften,
+[data-design="modern"] .zv-fo-karte,
+[data-design="modern"] .zv-fv-rechner,
+[data-design="modern"] .zv-doku-formulare,
+[data-design="modern"] .zv-team-karte {
+  border-color: transparent;
+  box-shadow: var(--zv-shadow-1);
+}
+
+/* Abschnittskoepfe im Kachelraster ("Ueberblick", "Heute") sind Kacheln
+   ohne Flaeche -- ein Schatten zeichnete dort einen leeren Kasten. */
+[data-design="modern"] .zv-raster-kachel.zv-raster-abschnitt {
+  box-shadow: none;
+  border-bottom-color: var(--zv-border);
+}
+
+[data-design="modern"] .zv-table {
+  border-radius: var(--zv-radius-l);
+}
+
+[data-design="modern"] .zv-table td {
+  border-top-color: var(--zv-haarlinie);
+}
+
+[data-design="modern"] .zv-modal {
+  border-color: transparent;
+}
+
+/* ------------------------------------------------------------------
+   Knoepfe, Tags, Umschalter: ganz rund
+   ------------------------------------------------------------------ */
+[data-design="modern"] .zv-btn,
+[data-design="modern"] .zv-icon-btn,
+[data-design="modern"] .zv-pill,
+[data-design="modern"] .zv-segmented,
+[data-design="modern"] .zv-segmented button {
+  border-radius: var(--zv-radius-pill);
+}
+
+/* Nur der Primaerknopf leuchtet -- derselbe Gedanke wie in Classic ("der
+   Akzent als Flaeche gehoert nur dem Primaerknopf"), hier auf den Schein
+   uebertragen. */
+[data-design="modern"] .zv-btn:not(.zv-btn-sekundaer, .zv-btn-still, .zv-btn-gefahr):not(:disabled) {
+  box-shadow: var(--zv-knopf-schein);
+}
+
+[data-design="modern"] .zv-pill {
+  padding: 0 calc(var(--zv-space-2) + 2px);
+}
+
+[data-design="modern"] .zv-segmented {
+  border-color: transparent;
+  background: var(--zv-surface-3);
+}
+
+/* ------------------------------------------------------------------
+   Reiter: Pille statt Unterstrich
+   ------------------------------------------------------------------
+   Aktiv traegt accent-strong auf accent-soft -- dasselbe Paar wie der
+   aktive Menuepunkt, also ein bereits gemessenes. Eine weisse Pille (wie
+   im Bildentwurf) waere im Seitenpanel, das selbst weiss ist, unsichtbar. */
+[data-design="modern"] .zv-reiterleiste {
+  box-shadow: none;
+}
+
+[data-design="modern"] .zv-reiter button,
+[data-design="modern"] .zv-tabbar:not(.zv-tabbar-app) button {
+  border-bottom: 0;
+  border-radius: var(--zv-radius-pill);
+  padding-inline: var(--zv-space-4);
+}
+
+[data-design="modern"] .zv-reiter button.active,
+[data-design="modern"] .zv-tabbar:not(.zv-tabbar-app) button.active {
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+}
+
+[data-design="modern"] .zv-tabbar:not(.zv-tabbar-app) {
+  border-bottom-color: transparent;
+  padding-block: var(--zv-space-2);
+}
+
+/* ------------------------------------------------------------------
+   Seitenpanel: runde Ecken zur Seite hin, an der es aufgeht
+   ------------------------------------------------------------------ */
+@media (min-width: 641px) {
+  [data-design="modern"] .zv-seitenpanel {
+    border-left: 0;
+    border-radius: var(--zv-radius-l) 0 0 var(--zv-radius-l);
+  }
+
+  [data-design="modern"] .zv-seitenpanel.zv-seitenpanel-vollbild {
+    border-radius: 0;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Handy: schwebende Navigation
+   ------------------------------------------------------------------
+   Weiterhin ein normales Flex-Kind am Ende der Spalte (siehe 05-mobil.css:
+   bewusst kein position:fixed). Das Schweben entsteht allein ueber den
+   Aussenabstand; die sichere Zone unten wandert deshalb vom Innen- in den
+   Aussenabstand. */
+@media (max-width: 640px) {
+  [data-design="modern"] .zv-tabbar-app {
+    margin: 0 var(--zv-schwebe-abstand) calc(var(--zv-schwebe-abstand) + env(safe-area-inset-bottom, 0px));
+    padding: var(--zv-space-1);
+    border-top: 0;
+    border-radius: var(--zv-radius-pill);
+    box-shadow: var(--zv-shadow-2);
+  }
+
+  /* Der Akzentstrich ueber dem aktiven Ziel (Classic) wuerde an der
+     Rundung als Bogen stehen bleiben; die Pille uebernimmt die Auskunft. */
+  [data-design="modern"] .zv-tabbar-app button,
+  [data-design="modern"] .zv-tabbar-app button.active {
+    border-top-color: transparent;
+    border-radius: var(--zv-radius-pill);
+  }
+
+  [data-design="modern"] .zv-tabbar-app button.active {
+    background: var(--zv-accent-soft);
+    color: var(--zv-accent-strong);
+  }
+
+  [data-design="modern"] .zv-sammelmenue {
+    margin: 0 var(--zv-schwebe-abstand) var(--zv-space-2);
+    border: 0;
+    border-radius: var(--zv-radius-l);
+    box-shadow: var(--zv-shadow-2);
+    overflow: hidden;
+  }
+
+  /* Die Unterpunkt-Liste ueber der Navigation (Klienten > Anwaerter/Archiv)
+     zeigt ihre Knoepfe in Classic mit dem Rahmen des Browsers. Auf einer
+     runden, schwebenden Flaeche waere das die einzige harte Kante der
+     Seite -- hier deshalb als ruhige Zeilen. */
+  [data-design="modern"] .zv-sammelmenue button {
+    border: 0;
+    border-bottom: 1px solid var(--zv-haarlinie);
+    background: transparent;
+    color: var(--zv-text);
+    font-family: inherit;
+  }
+
+  [data-design="modern"] .zv-sammelmenue button:last-child {
+    border-bottom: 0;
+  }
+
+  [data-design="modern"] .zv-topbar {
+    border-bottom-color: transparent;
+    background: transparent;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Reine Trennlinien, die in Classic den kraeftigen Feldrand
+   (--zv-border-strong) mitbenutzen: hier der leisere Knopfrand. Die
+   Verwendungen von --zv-border-strong an Bedienelementen (Felder,
+   Filterpillen) bleiben unberuehrt -- dort traegt er die 3:1.
+   ------------------------------------------------------------------ */
+[data-design="modern"] .zv-gruppenlabel-inline,
+[data-design="modern"] .zv-journal th,
+[data-design="modern"] .zv-kal-ganztag {
+  border-bottom-color: var(--zv-border-knopf);
+}
+
+[data-design="modern"] .zv-zl-standort {
+  border-top-color: var(--zv-border-knopf);
+}

@@ -98,6 +98,9 @@ const AUSGABE = "design-sources/screenshots";
 /** Untergrenze der zu messenden Paare -- siehe Schranke in main(). */
 const ERWARTETE_PAARE = 41 + 3 * 7 + 8 + 1 + 4 + 3 + 6 + 18;
 
+/** Muss zu DESIGNS in src/theme/theme.ts spiegeln. */
+const DESIGNS = ["classic", "modern"];
+
 /** Muss zu PASTELL_PALETTEN in packages/shared spiegeln. */
 const PALETTEN = [
   ["Tannengruen", "#2d6a4f"],
@@ -506,6 +509,29 @@ async function main() {
         document.documentElement.dataset.theme = t;
       }, theme);
 
+      /*
+       * Der Stil (Classic/Modern, theme/theme.ts) ist eine eigene Achse der
+       * Matrix: Modern aendert Flaechenfarben und zeichnet Reiter und Tags
+       * um. Dieselben echten Klassen, dieselben Schwellen -- nur mit dem
+       * Attribut, das auch die App setzt.
+       */
+      for (const design of DESIGNS) {
+      await page.evaluate((d) => {
+        if (d === "modern") document.documentElement.dataset.design = "modern";
+        else delete document.documentElement.dataset.design;
+      }, design);
+      /* Gegenprobe gegen "Attribut gesetzt, Stylesheet greift nicht": dann
+         waere die Modern-Spalte eine zweite Classic-Messung und bewiese
+         nichts. Der Knopfradius unterscheidet beide Stile sicher. */
+      {
+        await page.evaluate((html) => { document.body.innerHTML = html; }, PRUEFSEITE);
+        const radius = await page.evaluate(() => getComputedStyle(document.querySelector(".zv-pruef-btn")).borderTopLeftRadius);
+        const rund = parseFloat(radius) > 100;
+        if (rund !== (design === "modern")) {
+          console.error(`\n  ABBRUCH: Stil "${design}" greift nicht (Knopfradius ${radius}).`);
+          process.exit(2);
+        }
+      }
       for (const [name, hex] of PALETTEN) {
         const { h, c } = akzentAbleiten(hex);
         await page.evaluate(
@@ -547,7 +573,7 @@ async function main() {
           return fehlt;
         });
         if (fehlendeSchriften.length) {
-          console.error(`  SCHRIFT NICHT GELADEN (${theme}/${name}): ${fehlendeSchriften.join(", ")}`);
+          console.error(`  SCHRIFT NICHT GELADEN (${design}/${theme}/${name}): ${fehlendeSchriften.join(", ")}`);
           fehlerZahl += fehlendeSchriften.length;
         }
 
@@ -561,7 +587,7 @@ async function main() {
         if (paare.length < ERWARTETE_PAARE) {
           console.error(
             `\n  ABBRUCH: nur ${paare.length} von mindestens ${ERWARTETE_PAARE} Paaren gemessen ` +
-              `(${theme} / ${name}). Das Skript misst nicht, was es messen soll -- ` +
+              `(${design} / ${theme} / ${name}). Das Skript misst nicht, was es messen soll -- ` +
               `ein Ergebnis daraus waere wertlos.`
           );
           process.exit(2);
@@ -571,6 +597,7 @@ async function main() {
         const schlechtestes = paare.reduce((a, p) => (p.wert < a.wert ? p : a), paare[0]);
 
         zusammenfassung.push({
+          design,
           theme,
           name,
           gemessen: paare.length,
@@ -580,20 +607,21 @@ async function main() {
 
         if (schlecht.length) {
           fehlerZahl += schlecht.length;
-          console.log(`\n  FEHLSCHLAG  ${theme} / ${name}:`);
+          console.log(`\n  FEHLSCHLAG  ${design} / ${theme} / ${name}:`);
           for (const s of schlecht) {
             console.log(`      ${s.label}: ${s.wert.toFixed(2)}:1 (noetig ${s.schwelle}:1)`);
           }
         }
       }
+      }
       await ctx.close();
     }
 
     console.log("\n=== Kontrastmatrix ===");
-    console.log("Theme   Palette              gemessen  schlechtestes Paar");
+    console.log("      Stil    Theme   Palette              gemessen  schlechtestes Paar");
     for (const z of zusammenfassung) {
       console.log(
-        `${z.ok ? "OK  " : "FEHL"}  ${z.theme.padEnd(7)} ${z.name.padEnd(20)} ${String(z.gemessen).padStart(3)}      ${z.schlechtestes}`
+        `${z.ok ? "OK  " : "FEHL"}  ${z.design.padEnd(7)} ${z.theme.padEnd(7)} ${z.name.padEnd(20)} ${String(z.gemessen).padStart(3)}      ${z.schlechtestes}`
       );
     }
 

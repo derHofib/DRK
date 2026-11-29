@@ -1,16 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   akzentSetzen,
+  designAnwenden,
   dunkelGrundfarbeSetzen,
+  gelesenesDesign,
   gelesenerModus,
   metaThemeColorAktualisieren,
   themeAnwenden,
+  type Design,
   type ThemeModus,
 } from "./theme";
 
 interface ThemeKontextWert {
   modus: ThemeModus;
   setModus: (modus: ThemeModus) => void;
+  /** Classic oder Modern -- persönlich, je Gerät (siehe theme.ts). */
+  design: Design;
+  setDesign: (design: Design) => void;
   /** Live-Vorschau: faerbt sofort, ohne den Kaltstart-Cache zu verstellen. */
   akzentVorschau: (hex: string) => void;
   /** Uebernimmt eine Farbe dauerhaft (nach erfolgreichem Speichern). */
@@ -25,9 +31,15 @@ const ThemeKontext = createContext<ThemeKontextWert | null>(null);
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [modus, setModusState] = useState<ThemeModus>(gelesenerModus);
 
+  const [design, setDesignState] = useState<Design>(gelesenesDesign);
+
   useEffect(() => {
     themeAnwenden(modus);
   }, [modus]);
+
+  useEffect(() => {
+    designAnwenden(design);
+  }, [design]);
 
   /**
    * Im Modus "system" erledigt color-scheme den Themewechsel von allein,
@@ -43,6 +55,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setModus = useCallback((neu: ThemeModus) => setModusState(neu), []);
+  const setDesign = useCallback((neu: Design) => setDesignState(neu), []);
   const akzentVorschau = useCallback((hex: string) => {
     akzentSetzen(hex, false);
   }, []);
@@ -57,8 +70,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const wert = useMemo(
-    () => ({ modus, setModus, akzentVorschau, akzentUebernehmen, dunkelVorschau, dunkelUebernehmen }),
-    [modus, setModus, akzentVorschau, akzentUebernehmen, dunkelVorschau, dunkelUebernehmen]
+    () => ({ modus, setModus, design, setDesign, akzentVorschau, akzentUebernehmen, dunkelVorschau, dunkelUebernehmen }),
+    [modus, setModus, design, setDesign, akzentVorschau, akzentUebernehmen, dunkelVorschau, dunkelUebernehmen]
   );
 
   return <ThemeKontext.Provider value={wert}>{children}</ThemeKontext.Provider>;
