@@ -1,0 +1,140 @@
+/* Arbeitszeit (pages/Arbeitszeit.tsx, components/ArbeitszeitEinstellungen.tsx).
+   Flaechen sind zv-card / zv-stat-karte / zv-table -- damit stehen sie schon
+   in der Modern-Liste "Schatten statt Rahmen" und brauchen hier keine eigene.
+   Farbe nur als Randstreifen, nie als Schriftfarbe: so bleibt die
+   Kontrastmatrix unberuehrt, und die Zeitart steht ohnehin als Text daneben. */
+
+.zv-az-stempel {
+  padding: var(--zv-space-5);
+  margin-bottom: var(--zv-space-4);
+}
+
+.zv-az-jetzt {
+  font-size: var(--zv-text-2xl);
+  font-weight: var(--zv-weight-semibold);
+  margin: 0 0 var(--zv-space-1);
+  padding-left: var(--zv-space-3);
+  border-left: 4px solid var(--zv-accent);
+}
+.zv-az-jetzt[data-art="pause"] { border-left-color: var(--zv-status-warn); }
+.zv-az-jetzt[data-art="bereitschaft"],
+.zv-az-jetzt[data-art="rufbereitschaft"] { border-left-color: var(--zv-status-info); }
+.zv-az-jetzt[data-art="bereitschaft_einsatz"],
+.zv-az-jetzt[data-art="ruf_einsatz"] { border-left-color: var(--zv-status-danger); }
+
+.zv-az-knoepfe,
+.zv-az-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  margin: var(--zv-space-4) 0;
+}
+.zv-az-aktionen:empty { display: none; }
+
+.zv-az-beginn { margin-top: var(--zv-space-2); }
+
+.zv-az-dienstkarte {
+  padding: var(--zv-space-3) var(--zv-space-4);
+  margin-bottom: var(--zv-space-2);
+}
+.zv-az-dienstkarte p { margin: 0 0 var(--zv-space-2); }
+
+.zv-az-abschnitte {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1) var(--zv-space-3);
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+.zv-az-abschnitte li {
+  padding-left: var(--zv-space-2);
+  border-left: 3px solid var(--zv-accent);
+}
+.zv-az-abschnitte li[data-art="pause"] { border-left-color: var(--zv-status-warn); }
+.zv-az-abschnitte li[data-art="bereitschaft"],
+.zv-az-abschnitte li[data-art="rufbereitschaft"] { border-left-color: var(--zv-status-info); }
+.zv-az-abschnitte li[data-art="bereitschaft_einsatz"],
+.zv-az-abschnitte li[data-art="ruf_einsatz"] { border-left-color: var(--zv-status-danger); }
+
+.zv-az-hinweise {
+  list-style: none;
+  margin: var(--zv-space-2) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-1);
+  font-size: var(--zv-text-s);
+}
+.zv-az-hinweise li {
+  display: flex;
+  gap: var(--zv-space-2);
+  align-items: flex-start;
+}
+.zv-az-hinweise li > svg { flex: none; margin-top: 2px; }
+.zv-az-hinweise p { margin: var(--zv-space-1) 0 0; }
+
+.zv-az-monatskopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zv-space-2);
+}
+.zv-az-monatswahl {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin-bottom: var(--zv-space-3);
+}
+.zv-az-monatswahl h3 { margin: 0; font-size: var(--zv-text-xl); }
+
+.zv-az-status { font-size: var(--zv-text-m); }
+
+.zv-az-abschlussverlauf {
+  list-style: none;
+  margin: 0 0 var(--zv-space-3);
+  padding: 0;
+}
+
+.zv-az-tabelle { margin-top: var(--zv-space-3); }
+.zv-az-tabelle td { vertical-align: top; }
+.zv-az-tabelle .zv-pill { margin-left: var(--zv-space-1); }
+.zv-az-tabelle .zv-az-hinweise { margin: 0; }
+.zv-az-leertag td { color: var(--zv-text-muted); }
+.zv-az-zeilenknoepfe { white-space: nowrap; }
+
+.zv-az-ungueltig td { color: var(--zv-text-muted); text-decoration: line-through; }
+
+.zv-az-zwischen {
+  margin: var(--zv-space-4) 0 var(--zv-space-2);
+  font-size: var(--zv-text-m);
+}
+
+.zv-az-zeile,
+.zv-az-zuschlag { align-items: flex-end; }
+.zv-az-zeile .zv-icon-btn,
+.zv-az-zuschlag .zv-icon-btn { margin-bottom: var(--zv-space-3); }
+
+.zv-az-fassungen,
+.zv-az-dienstarten {
+  list-style: none;
+  margin: 0 0 var(--zv-space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-2);
+  font-size: var(--zv-text-m);
+}
+.zv-az-dienstarten li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zv-space-2);
+}
+.zv-az-dienstarten .zv-pill { margin-left: var(--zv-space-2); }
+
+/* Vier Kennzahlen untereinander fuellten auf dem Handy den ganzen ersten
+   Bildschirm; zu zweit nebeneinander bleibt die Tabelle in Sichtweite. */
+.zv-az .zv-stat-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.zv-az .zv-stat-wert { font-size: var(--zv-text-xl); }

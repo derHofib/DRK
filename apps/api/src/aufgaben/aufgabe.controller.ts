@@ -1,9 +1,13 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
 import { AufgabePrioritaet, AufgabeService } from "./aufgabe.service";
 
 const prioritaetSchema = z.enum(["niedrig", "normal", "hoch"]);
+const wiederholungSchema = z.enum(["taeglich", "woechentlich", "monatlich", "jaehrlich"]);
+// "HH:MM" -- Sekunden braucht eine Aufgabe nicht.
+const uhrzeitSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Uhrzeit als HH:MM angeben.");
+const intervallSchema = z.number().int().min(1).max(99);
 
 const anlegenSchema = z.object({
   // .trim() VOR .min(1): sonst zaehlt reines Leerraum-Padding als
@@ -12,7 +16,12 @@ const anlegenSchema = z.object({
   beschreibung: z.string().trim().min(1, "Beschreibung darf nicht leer sein.").optional(),
   prioritaet: prioritaetSchema.optional(),
   faelligAm: z.string().date().optional(),
+  faelligUm: uhrzeitSchema.optional(),
+  wiederholung: wiederholungSchema.optional(),
+  wiederholungIntervall: intervallSchema.optional(),
   zimmerId: z.string().uuid().optional(),
+  standortId: z.string().uuid().optional(),
+  raumId: z.string().uuid().optional(),
   zugewiesenAn: z.string().uuid().optional(),
 });
 
@@ -22,6 +31,9 @@ const aktualisierenSchema = z
     beschreibung: z.string().trim().min(1, "Beschreibung darf nicht leer sein.").nullable().optional(),
     prioritaet: prioritaetSchema.optional(),
     faelligAm: z.string().date().nullable().optional(),
+    faelligUm: uhrzeitSchema.nullable().optional(),
+    wiederholung: wiederholungSchema.nullable().optional(),
+    wiederholungIntervall: intervallSchema.optional(),
     zugewiesenAn: z.string().uuid().nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
@@ -34,6 +46,7 @@ export class AufgabeController {
   @Get("aufgaben")
   async liste(
     @Query("zimmerId") zimmerId?: string,
+    @Query("standortId") standortId?: string,
     @Query("zugewiesenAn") zugewiesenAn?: string,
     @Query("nurEigene") nurEigene?: string,
     @Query("offen") offen?: string,
@@ -46,8 +59,13 @@ export class AufgabeController {
     // Ungueltiges Datum wird ignoriert statt 500 (kein globaler
     // ZodError-Filter) -- gleiches Muster wie bei prioritaet.
     const erledigtSeitGeprueft = z.string().date().safeParse(erledigtSeit);
+    // Ungueltige ID wuerde sonst als uuid-Castfehler zum 500.
+    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+      throw new BadRequestException("Ungültige Einrichtung.");
+    }
     return this.aufgaben.findeAlle({
       zimmerId,
+      standortId,
       zugewiesenAn,
       nurEigene: nurEigene === "true",
       offen: offen === "true" ? true : offen === "false" ? false : undefined,
@@ -65,12 +83,17 @@ export class AufgabeController {
 
   @Post("aufgaben")
   async anlegen(@Body() body: unknown) {
-    return this.aufgaben.anlegen(anlegenSchema.parse(body));
+    // safeParse statt parse: es gibt keinen globalen ZodError-Filter (CLAUDE.md).
+    const geprueft = anlegenSchema.safeParse(body);
+    if (!geprueft.success) throw new BadRequestException(geprueft.error.issues[0]?.message ?? "Ungültige Angaben.");
+    return this.aufgaben.anlegen(geprueft.data);
   }
 
   @Patch("aufgaben/:id")
   async aktualisieren(@Param("id") id: string, @Body() body: unknown) {
-    return this.aufgaben.aktualisieren(id, aktualisierenSchema.parse(body));
+    const geprueft = aktualisierenSchema.safeParse(body);
+    if (!geprueft.success) throw new BadRequestException(geprueft.error.issues[0]?.message ?? "Ungültige Angaben.");
+    return this.aufgaben.aktualisieren(id, geprueft.data);
   }
 
   // Bewusst kein @Body() hier: erledigt_am/erledigt_von werden ausschliesslich

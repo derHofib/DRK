@@ -60,6 +60,8 @@ const MITARBEITER_RECHTE: readonly RechtEintrag[] = [
   { modul: "verlauf", aktion: "anlegen", scope: "einrichtung" },
   { modul: "standorte", aktion: "ansehen", scope: "einrichtung" },
   { modul: "rechnungen", aktion: "ansehen", scope: "einrichtung" },
+  // Spiegel von Migration 0090.
+  { modul: "arbeitszeit", aktion: "erfassen", scope: "einrichtung" },
 ];
 
 const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
@@ -96,6 +98,10 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   // kapazitaetEntscheiden()) -- die "andere Leitungsrolle" von frueher ist
   // jetzt dieses eigene Recht.
   { modul: "zimmer", aktion: "kapazitaet-entscheiden", scope: "einrichtung" },
+  // Spiegel von Migration 0090.
+  { modul: "arbeitszeit", aktion: "team-sehen", scope: "einrichtung" },
+  { modul: "arbeitszeit", aktion: "korrigieren", scope: "einrichtung" },
+  { modul: "arbeitszeit", aktion: "abzeichnen", scope: "einrichtung" },
 ];
 
 const EINRICHTUNGSLEITUNG_RECHTE: readonly RechtEintrag[] = [

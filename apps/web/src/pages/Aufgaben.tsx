@@ -1,13 +1,12 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AufgabeDto, AufgabePrioritaet, BenutzerListEintragDto } from "@zimmerakte/shared";
 import { AUFGABE_PRIORITAET_LABEL } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
 import { AufgabeZeile } from "../components/AufgabeZeile";
 import { Filterleiste, OptionenFilter, trifftSuche } from "../components/Listenfilter";
 import { Leerzustand } from "../components/Leerzustand";
-import { Modal } from "../components/Modal";
-import { IFehler, ILeerAufgaben, INeu, IPerson, IPrioritaetHoch, ISpeichern } from "../components/icons";
-import { Datumsfeld } from "../components/Datumsfeld";
+import { AufgabeFormular } from "../components/AufgabeFormular";
+import { IFehler, ILeerAufgaben, INeu, IPerson, IPrioritaetHoch, IStandort } from "../components/icons";
 
 /**
  * Sonntag der laufenden Woche (ISO-Woche startet Montag) -- alles bis
@@ -68,8 +67,6 @@ export function Aufgaben() {
   const [benutzerListe, setBenutzerListe] = useState<BenutzerListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
-  const [formFehler, setFormFehler] = useState<string | null>(null);
-  const [wirdGespeichert, setWirdGespeichert] = useState(false);
 
   function laden() {
     // nurEigene deckt beide in der Vorgabe genannten Faelle ab (zugewiesene
@@ -84,31 +81,6 @@ export function Aufgaben() {
     laden();
     api.benutzerListe().then(setBenutzerListe).catch(() => {});
   }, []);
-
-  async function anlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formElement = e.currentTarget;
-    const form = new FormData(formElement);
-    setFormFehler(null);
-    setWirdGespeichert(true);
-    try {
-      const faelligAm = String(form.get("faelligAm") ?? "");
-      const zugewiesenAn = String(form.get("zugewiesenAn") ?? "");
-      await api.aufgabeAnlegen({
-        titel: String(form.get("titel") ?? "").trim(),
-        beschreibung: String(form.get("beschreibung") ?? "").trim() || undefined,
-        prioritaet: form.get("prioritaet") as AufgabePrioritaet,
-        faelligAm: faelligAm || undefined,
-        zugewiesenAn: zugewiesenAn || undefined,
-      });
-      setFormularOffen(false);
-      laden();
-    } catch (err) {
-      setFormFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht angelegt werden.");
-    } finally {
-      setWirdGespeichert(false);
-    }
-  }
 
   async function erledigen(id: string) {
     try {
@@ -140,6 +112,8 @@ export function Aufgaben() {
   const [suche, setSuche] = useState("");
   const [prioFilter, setPrioFilter] = useState("");
   const [zugewiesenFilter, setZugewiesenFilter] = useState("");
+  // "" = alle, "persoenlich" oder eine Einrichtungs-ID (alle Ebenen darin).
+  const [ortFilter, setOrtFilter] = useState("");
   const [sortierung, setSortierung] = useState<AufgabenSortierung>("faellig");
   const sichtbar = useMemo(() => {
     const nachFaellig = (a: AufgabeDto, b: AufgabeDto) => (a.faelligAm ?? "9999").localeCompare(b.faelligAm ?? "9999");
@@ -148,7 +122,8 @@ export function Aufgaben() {
         (a) =>
           (!prioFilter || a.prioritaet === prioFilter) &&
           (!zugewiesenFilter || a.zugewiesenAn === zugewiesenFilter) &&
-          trifftSuche(suche, [a.titel, a.beschreibung, a.zimmerNummer, a.standortName, a.zugewiesenAnName, a.erstelltVonName]),
+          (!ortFilter || (ortFilter === "persoenlich" ? a.bezug === "persoenlich" : a.standortId === ortFilter)) &&
+          trifftSuche(suche, [a.titel, a.beschreibung, a.zimmerNummer, a.raumName, a.standortName, a.zugewiesenAnName, a.erstelltVonName]),
       )
       .sort((a, b) => {
         switch (sortierung) {
@@ -160,7 +135,13 @@ export function Aufgaben() {
             return a.titel.localeCompare(b.titel, "de") || nachFaellig(a, b);
         }
       });
-  }, [aufgaben, prioFilter, zugewiesenFilter, suche, sortierung]);
+  }, [aufgaben, prioFilter, zugewiesenFilter, ortFilter, suche, sortierung]);
+  const ortOptionen = useMemo(() => {
+    const einrichtungen = [...new Map(aufgaben.filter((a) => a.standortId).map((a) => [a.standortId as string, a.standortName ?? "?"])).entries()]
+      .map(([wert, label]) => ({ wert, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de"));
+    return [...(aufgaben.some((a) => a.bezug === "persoenlich") ? [{ wert: "persoenlich", label: "Persönlich" }] : []), ...einrichtungen];
+  }, [aufgaben]);
   const zugewiesenOptionen = useMemo(
     () =>
       [...new Map(aufgaben.filter((a) => a.zugewiesenAn).map((a) => [a.zugewiesenAn as string, a.zugewiesenAnName ?? "?"])).entries()]
@@ -168,7 +149,7 @@ export function Aufgaben() {
         .sort((a, b) => a.label.localeCompare(b.label, "de")),
     [aufgaben],
   );
-  const aufgabenFilterAktiv = Boolean(prioFilter || zugewiesenFilter || suche.trim());
+  const aufgabenFilterAktiv = Boolean(prioFilter || zugewiesenFilter || ortFilter || suche.trim());
   const gruppen = gruppiere(sichtbar);
   const reihenfolge = ["ueberfaellig", "heute", "dieseWoche", "spaeter", "ohneTermin"] as const;
 
@@ -185,10 +166,7 @@ export function Aufgaben() {
         <h2>Aufgaben</h2>
         <button
           className="zv-btn"
-          onClick={() => {
-            setFormFehler(null);
-            setFormularOffen(true);
-          }}
+          onClick={() => setFormularOffen(true)}
         >
           <INeu />
           Neue Aufgabe
@@ -199,7 +177,7 @@ export function Aufgaben() {
         <>
           <Filterleiste
             ariaLabel="Aufgaben filtern und sortieren"
-            suche={{ wert: suche, onChange: setSuche, placeholder: "Titel, Zimmer, Person…", ariaLabel: "Aufgaben durchsuchen" }}
+            suche={{ wert: suche, onChange: setSuche, placeholder: "Titel, Einrichtung, Zimmer, Person…", ariaLabel: "Aufgaben durchsuchen" }}
             sortierung={{
               optionen: (Object.keys(AUFGABEN_SORTIERUNG_LABEL) as AufgabenSortierung[]).map((o) => ({ wert: o, label: AUFGABEN_SORTIERUNG_LABEL[o] })),
               wert: sortierung,
@@ -209,6 +187,7 @@ export function Aufgaben() {
             onZuruecksetzen={() => {
               setPrioFilter("");
               setZugewiesenFilter("");
+              setOrtFilter("");
               setSuche("");
             }}
           >
@@ -219,6 +198,7 @@ export function Aufgaben() {
               wert={prioFilter}
               onWaehlen={setPrioFilter}
             />
+            <OptionenFilter icon={<IStandort />} label="Ort" optionen={ortOptionen} wert={ortFilter} onWaehlen={setOrtFilter} />
             <OptionenFilter icon={<IPerson />} label="Zugewiesen an" optionen={zugewiesenOptionen} wert={zugewiesenFilter} onWaehlen={setZugewiesenFilter} />
           </Filterleiste>
           <div className="zv-sub-inline" aria-live="polite" style={{ marginBottom: "var(--zv-space-3)" }}>
@@ -259,54 +239,15 @@ export function Aufgaben() {
       })}
 
       {formularOffen && (
-        <Modal titel="Neue Aufgabe" onClose={() => setFormularOffen(false)}>
-          <form onSubmit={anlegen}>
-            {formFehler && (
-              <div className="zv-hinweis zv-hinweis-fehler">
-                <IFehler />
-                {formFehler}
-              </div>
-            )}
-            <div className="zv-field">
-              <label htmlFor="aufgabe-titel">Titel</label>
-              <input id="aufgabe-titel" name="titel" required autoFocus />
-            </div>
-            <div className="zv-field">
-              <label htmlFor="aufgabe-beschreibung">Beschreibung (optional)</label>
-              <textarea id="aufgabe-beschreibung" name="beschreibung" rows={3} />
-            </div>
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label htmlFor="aufgabe-prioritaet">Priorität</label>
-                <select id="aufgabe-prioritaet" name="prioritaet" defaultValue="normal">
-                  <option value="niedrig">Niedrig</option>
-                  <option value="normal">Normal</option>
-                  <option value="hoch">Hoch</option>
-                </select>
-              </div>
-              <div className="zv-field">
-                <label htmlFor="aufgabe-faelligkeit">Fälligkeit (optional)</label>
-                <Datumsfeld id="aufgabe-faelligkeit" name="faelligAm" schnellwahl="faelligkeit" />
-              </div>
-            </div>
-            <div className="zv-field">
-              <label htmlFor="aufgabe-zuweisen">Zuweisen an (optional)</label>
-              <select id="aufgabe-zuweisen" name="zugewiesenAn" defaultValue="">
-                <option value="">Niemand -- nur für mich</option>
-                {benutzerListe.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                    {b.id === benutzerId ? " (ich)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
-              <ISpeichern />
-              {wirdGespeichert ? "Speichert…" : "Anlegen"}
-            </button>
-          </form>
-        </Modal>
+        <AufgabeFormular
+          benutzerListe={benutzerListe}
+          aktuelleBenutzerId={benutzerId}
+          onSchliessen={() => setFormularOffen(false)}
+          onGespeichert={() => {
+            setFormularOffen(false);
+            laden();
+          }}
+        />
       )}
     </div>
   );

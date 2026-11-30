@@ -1091,14 +1091,8 @@ export interface DashboardDto {
     zimmerNummer: string;
     tageSeitLetztem: number | null;
   }[];
-  unzugewieseneZimmeraufgaben: {
-    id: string;
-    titel: string;
-    standortName: string;
-    zimmerNummer: string;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  /** Offene Aufgaben mit Ortsbezug (Einrichtung, Raum, Zimmer) ohne Zuweisung. */
+  unzugewieseneZimmeraufgaben: DashboardAufgabeDto[];
   freieZimmer: {
     zimmerId: string;
     nummer: string;
@@ -1106,14 +1100,7 @@ export interface DashboardDto {
     standortName: string;
     freiePlaetze: number;
   }[];
-  meineOffenenAufgaben: {
-    id: string;
-    titel: string;
-    standortName: string | null;
-    zimmerNummer: string | null;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  meineOffenenAufgaben: DashboardAufgabeDto[];
 }
 
 export interface TagesberichtDto {
@@ -1159,6 +1146,37 @@ export const AUFGABE_PRIORITAET_LABEL: Record<AufgabePrioritaet, string> = {
   hoch: "Hoch",
 };
 
+export type AufgabeWiederholung = "taeglich" | "woechentlich" | "monatlich" | "jaehrlich";
+
+/** Einzahl und Mehrzahl fuer "jeden Tag" / "alle 2 Tage". */
+export const AUFGABE_WIEDERHOLUNG_LABEL: Record<AufgabeWiederholung, { eins: string; einheit: string; label: string }> = {
+  taeglich: { label: "Täglich", eins: "Jeden Tag", einheit: "Tage" },
+  woechentlich: { label: "Wöchentlich", eins: "Jede Woche", einheit: "Wochen" },
+  monatlich: { label: "Monatlich", eins: "Jeden Monat", einheit: "Monate" },
+  jaehrlich: { label: "Jährlich", eins: "Jedes Jahr", einheit: "Jahre" },
+};
+
+/**
+ * Woran eine Aufgabe haengt (Migration 0089). Abgeleitet aus der gesetzten
+ * Spalte, nicht gespeichert. Eine Wohnung im Einzelwohnen ist technisch ein
+ * Zimmer und laeuft deshalb unter "zimmer".
+ */
+export type AufgabeBezug = "persoenlich" | "einrichtung" | "raum" | "zimmer";
+
+/** Schmale Fassung fuer die Heute-Ansicht. */
+export interface DashboardAufgabeDto {
+  id: string;
+  titel: string;
+  bezug: AufgabeBezug;
+  standortName: string | null;
+  zimmerNummer: string | null;
+  raumName: string | null;
+  prioritaet: AufgabePrioritaet;
+  faelligAm: string | null;
+  faelligUm: string | null;
+  wiederholung: AufgabeWiederholung | null;
+}
+
 /**
  * Ein einheitliches Modell fuer Zimmer-Aufgaben (zimmerId gesetzt) und
  * persoenliche Aufgaben (zimmerId null) -- siehe migrations/0033_aufgabe.sql.
@@ -1171,8 +1189,18 @@ export interface AufgabeDto {
   beschreibung: string | null;
   prioritaet: AufgabePrioritaet;
   faelligAm: string | null;
+  /** "HH:MM", nur zusammen mit faelligAm. */
+  faelligUm: string | null;
+  /** Gesetzt = beim Erledigen entsteht die naechste Aufgabe der Reihe. */
+  wiederholung: AufgabeWiederholung | null;
+  wiederholungIntervall: number;
+  bezug: AufgabeBezug;
   zimmerId: string | null;
   zimmerNummer: string | null;
+  raumId: string | null;
+  raumName: string | null;
+  /** Standort der Aufgabe; bei Raum und Zimmer abgeleitet. */
+  standortId: string | null;
   standortName: string | null;
   zugewiesenAn: string | null;
   zugewiesenAnName: string | null;
@@ -4479,4 +4507,326 @@ export interface DatevVerlaufDto {
 
 export function datevExportNummer(nummer: number): string {
   return `DX-${String(nummer).padStart(4, "0")}`;
+}
+
+// ===========================================================================
+// Arbeitszeiterfassung der Mitarbeitenden (migrations/0090)
+// ===========================================================================
+
+export type ArbeitszeitZeitart = "arbeit" | "pause" | "bereitschaft" | "bereitschaft_einsatz" | "rufbereitschaft" | "ruf_einsatz";
+export const ARBEITSZEIT_ZEITARTEN: ArbeitszeitZeitart[] = ["arbeit", "pause", "bereitschaft", "bereitschaft_einsatz", "rufbereitschaft", "ruf_einsatz"];
+export const ARBEITSZEIT_ZEITART_LABEL: Record<ArbeitszeitZeitart, string> = {
+  arbeit: "Arbeit",
+  pause: "Pause",
+  bereitschaft: "Bereitschaft",
+  bereitschaft_einsatz: "Einsatz in der Bereitschaft",
+  rufbereitschaft: "Rufbereitschaft",
+  ruf_einsatz: "Einsatz in der Rufbereitschaft",
+};
+export type ArbeitszeitQuelle = "live" | "offline" | "automatik" | "nachtrag" | "korrektur";
+export const ARBEITSZEIT_QUELLE_LABEL: Record<ArbeitszeitQuelle, string> = {
+  live: "erfasst",
+  offline: "offline erfasst",
+  automatik: "automatisch (Dienstart)",
+  nachtrag: "Nachtrag",
+  korrektur: "Korrektur",
+};
+
+export type Bundesland = "BW" | "BY" | "BE" | "BB" | "HB" | "HH" | "HE" | "MV" | "NI" | "NW" | "RP" | "SL" | "SN" | "ST" | "SH" | "TH";
+export const BUNDESLAND_LABEL: Record<Bundesland, string> = {
+  BW: "Baden-Württemberg", BY: "Bayern", BE: "Berlin", BB: "Brandenburg", HB: "Bremen", HH: "Hamburg", HE: "Hessen",
+  MV: "Mecklenburg-Vorpommern", NI: "Niedersachsen", NW: "Nordrhein-Westfalen", RP: "Rheinland-Pfalz", SL: "Saarland",
+  SN: "Sachsen", ST: "Sachsen-Anhalt", SH: "Schleswig-Holstein", TH: "Thüringen",
+};
+
+export type ArbeitszeitZuschlagArt = "nacht" | "samstag" | "sonntag" | "feiertag";
+export const ARBEITSZEIT_ZUSCHLAG_LABEL: Record<ArbeitszeitZuschlagArt, string> = {
+  nacht: "Nachtzuschlag",
+  samstag: "Samstagszuschlag",
+  sonntag: "Sonntagszuschlag",
+  feiertag: "Feiertagszuschlag",
+};
+export interface ArbeitszeitZuschlag {
+  art: ArbeitszeitZuschlagArt;
+  /** "HH:MM", Ortszeit; bis < von heisst ueber Mitternacht, "00:00"-"00:00" ganzer Tag. */
+  von: string;
+  bis: string;
+  prozent: number;
+  lohnart: string;
+}
+export type ArbeitszeitLohnartSchluessel = "arbeit" | "bereitschaft" | "rufbereitschaft" | "abwesenheit";
+export const ARBEITSZEIT_LOHNART_LABEL: Record<ArbeitszeitLohnartSchluessel, string> = {
+  arbeit: "Arbeitsstunden (inkl. Einsätze)",
+  bereitschaft: "Bereitschaft (bewertet)",
+  rufbereitschaft: "Rufbereitschaft (bewertet)",
+  abwesenheit: "Urlaub, Krankheit, Fortbildung (Gutschrift)",
+};
+
+/**
+ * Regelwerk eines Traegers (Tarif / Betriebsvereinbarung / Erfassung) in einer
+ * Fassung. Das Gesetz steht NICHT hier: es ist fest im Code und nicht
+ * abschaltbar. Abweichungen, die § 7 ArbZG nur per Tarif erlaubt, wirken nur,
+ * wenn tarifGrundlage gesetzt ist.
+ */
+export interface ArbeitszeitRegelwerkWerte {
+  name: string;
+  bundesland: Bundesland;
+  vollzeitWochenminuten: number;
+  /** Wie viele Wochen der 48-Stunden-Schnitt zurueckschaut (§ 3, § 7 Abs. 8 ArbZG). */
+  ausgleichszeitraumWochen: number;
+  /** Fundstelle in Tarif / Betriebsvereinbarung fuer Abweichungen nach § 7 ArbZG. */
+  tarifGrundlage: string | null;
+  /** Mehr als 10 Std. bei regelmaessiger Bereitschaft (§ 7 Abs. 1 Nr. 1a). Wirkt nur mit tarifGrundlage. */
+  ueber10StundenMitBereitschaft: boolean;
+  /** § 5 Abs. 2 ArbZG: Ruhezeit in Betreuungseinrichtungen 10 statt 11 Std., mit Ausgleich. */
+  ruhezeitVerkuerzung: boolean;
+  bereitschaftBewertungProzent: number;
+  rufbereitschaftBewertungProzent: number;
+  /** Beim Dienstende fragen, ob eine Pause in der Bereitschaft genommen wurde. */
+  pauseInBereitschaftAbfragen: boolean;
+  /** Wie viele Tage nach dem Dienst die Person selbst nachtragen darf (0 = nur am selben Tag). */
+  nachtragFristTage: number;
+  kontoObergrenzeMinuten: number | null;
+  kontoUntergrenzeMinuten: number | null;
+  zuschlaege: ArbeitszeitZuschlag[];
+  lohnarten: Record<ArbeitszeitLohnartSchluessel, string>;
+}
+
+/** Ausgangsfassung, solange ein Traeger nichts eingestellt hat: nur Gesetz, keine Tarifabweichung. */
+export const ARBEITSZEIT_REGELWERK_STANDARD: ArbeitszeitRegelwerkWerte = {
+  name: "Gesetzliche Mindestregeln",
+  bundesland: "BY",
+  vollzeitWochenminuten: 39 * 60,
+  ausgleichszeitraumWochen: 24,
+  tarifGrundlage: null,
+  ueber10StundenMitBereitschaft: false,
+  ruhezeitVerkuerzung: false,
+  bereitschaftBewertungProzent: 100,
+  rufbereitschaftBewertungProzent: 0,
+  pauseInBereitschaftAbfragen: true,
+  nachtragFristTage: 1,
+  kontoObergrenzeMinuten: null,
+  kontoUntergrenzeMinuten: null,
+  zuschlaege: [],
+  lohnarten: { arbeit: "", bereitschaft: "", rufbereitschaft: "", abwesenheit: "" },
+};
+
+export interface ArbeitszeitRegelwerkDto {
+  id: string | null;
+  giltAb: string | null;
+  werte: ArbeitszeitRegelwerkWerte;
+  notiz: string | null;
+  erstelltVonName: string | null;
+  erstelltAm: string | null;
+}
+
+export interface DienstartDto {
+  id: string;
+  name: string;
+  bereitschaftVon: string | null;
+  bereitschaftBis: string | null;
+  rufbereitschaftIstArbeitszeit: boolean;
+  reihenfolge: number;
+  aktiv: boolean;
+}
+
+export interface MitarbeiterVertragDto {
+  id: string;
+  benutzerId: string;
+  giltAb: string;
+  wochenminuten: number | null;
+  personalnummer: string | null;
+  minijob: boolean;
+  jugendlich: boolean;
+  kontoUebertragMinuten: number;
+  erstelltVonName: string;
+  erstelltAm: string;
+}
+
+export interface ArbeitszeitAbschnittDto {
+  id: string;
+  zeitart: ArbeitszeitZeitart;
+  beginn: string;
+  ende: string | null;
+  quelle: ArbeitszeitQuelle;
+  grund: string | null;
+  geraetezeit: string | null;
+  erfasstAm: string;
+  erfasstVonName: string;
+}
+
+export type ArbeitszeitHinweisStufe = "verstoss" | "hinweis";
+export interface ArbeitszeitHinweisDto {
+  regel: string;
+  stufe: ArbeitszeitHinweisStufe;
+  text: string;
+  grundlage: string;
+  begruendungen: { text: string; vonName: string; am: string }[];
+}
+
+export interface ArbeitszeitMinutenDto {
+  /** Arbeitszeit im Sinne des ArbZG (Arbeit, Einsaetze, Bereitschaft). */
+  arbzg: number;
+  /** Arbeit und Einsaetze. */
+  vollarbeit: number;
+  pause: number;
+  bereitschaft: number;
+  bereitschaftBewertet: number;
+  rufbereitschaft: number;
+  rufbereitschaftBewertet: number;
+  /** Vollarbeit + bewertete Bereitschaft + bewertete Rufbereitschaft. */
+  bewertet: number;
+  /** ArbZG-Arbeitszeit zwischen 23 und 6 Uhr. */
+  nacht: number;
+  /** ArbZG-Arbeitszeit an Sonn- und Feiertagen. */
+  sonnFeiertag: number;
+}
+
+export interface ArbeitszeitDienstDto {
+  dienstId: string;
+  benutzerId: string;
+  datum: string;
+  dienstartId: string | null;
+  dienstartName: string | null;
+  standortId: string | null;
+  standortName: string | null;
+  beginn: string;
+  ende: string | null;
+  laeuft: boolean;
+  /** Was gerade laeuft, mit Bereitschaftsfenster der Dienstart ausgewertet. */
+  aktuelleZeitart: ArbeitszeitZeitart | null;
+  abschnitte: ArbeitszeitAbschnittDto[];
+  minuten: ArbeitszeitMinutenDto;
+  zuschlaege: { art: ArbeitszeitZuschlagArt; minuten: number }[];
+  hinweise: ArbeitszeitHinweisDto[];
+  kennzeichen: { nachtrag: boolean; korrigiert: boolean; offline: boolean; vonAnderen: boolean };
+}
+
+export interface ArbeitszeitTagDto {
+  datum: string;
+  feiertag: string | null;
+  /** null = keine Abwesenheit; "abwesend" ohne Recht, den Grund zu sehen. */
+  abwesenheit: AbwesenheitArt | "abwesend" | null;
+  sollMinuten: number;
+  gutschriftMinuten: number;
+  dienste: ArbeitszeitDienstDto[];
+}
+
+export type ArbeitszeitAbschlussStatus = "offen" | "bestaetigt" | "abgezeichnet" | "zurueckgegeben" | "ueberholt";
+export const ARBEITSZEIT_ABSCHLUSS_LABEL: Record<ArbeitszeitAbschlussStatus, string> = {
+  offen: "offen",
+  bestaetigt: "bestätigt, abzuzeichnen",
+  abgezeichnet: "abgezeichnet",
+  zurueckgegeben: "zurückgegeben",
+  ueberholt: "nach Bestätigung geändert",
+};
+
+export interface ArbeitszeitSummenDto extends ArbeitszeitMinutenDto {
+  soll: number;
+  ist: number;
+  saldo: number;
+  kontoStand: number;
+  gutschrift: number;
+  zuschlaege: { art: ArbeitszeitZuschlagArt; minuten: number }[];
+}
+
+export interface ArbeitszeitMonatDto {
+  benutzerId: string;
+  benutzerName: string;
+  monat: string;
+  vertrag: MitarbeiterVertragDto | null;
+  regelwerk: { id: string | null; name: string; giltAb: string | null };
+  tage: ArbeitszeitTagDto[];
+  summen: ArbeitszeitSummenDto;
+  hinweise: ArbeitszeitHinweisDto[];
+  freieSonntage: { jahr: number; frei: number; gearbeitet: number; mindestens: number };
+  schnitt: { wochen: number; minutenProWoche: number };
+  abschluss: {
+    status: ArbeitszeitAbschlussStatus;
+    verlauf: { schritt: "bestaetigt" | "abgezeichnet" | "zurueckgegeben"; vonName: string; am: string; notiz: string | null }[];
+  };
+  darf: { nachtragen: boolean; korrigieren: boolean; bestaetigen: boolean; abzeichnen: boolean; zurueckgeben: boolean; begruenden: boolean };
+}
+
+export interface ArbeitszeitStatusDto {
+  laufend: ArbeitszeitDienstDto | null;
+  dienstarten: DienstartDto[];
+  standorte: { id: string; name: string }[];
+  /** Frühester Beginn des nächsten Dienstes nach der Ruhezeit (letzter beendeter Dienst). */
+  naechsterBeginnFruehestens: string | null;
+  pauseInBereitschaftAbfragen: boolean;
+  heute: ArbeitszeitDienstDto[];
+}
+
+export interface ArbeitszeitTeamZeileDto {
+  benutzerId: string;
+  name: string;
+  summen: ArbeitszeitSummenDto;
+  verstoesse: number;
+  hinweise: number;
+  status: ArbeitszeitAbschlussStatus;
+  laeuft: boolean;
+  minijob: boolean;
+}
+
+export interface ArbeitszeitTeamHinweisDto extends ArbeitszeitHinweisDto {
+  benutzerId: string;
+  name: string;
+  datum: string;
+  dienstId: string | null;
+}
+
+export interface ArbeitszeitTeamDto {
+  monat: string;
+  zeilen: ArbeitszeitTeamZeileDto[];
+  hinweise: ArbeitszeitTeamHinweisDto[];
+}
+
+export interface ArbeitszeitRechteDto {
+  erfassen: boolean;
+  teamSehen: boolean;
+  korrigieren: boolean;
+  abzeichnen: boolean;
+  regelwerk: boolean;
+  vertrag: boolean;
+  lohnexport: boolean;
+}
+
+export interface ArbeitszeitLohnZeileDto {
+  lohnart: string;
+  bezeichnung: string;
+  minuten: number;
+}
+export interface ArbeitszeitLohnPersonDto {
+  benutzerId: string;
+  name: string;
+  personalnummer: string | null;
+  status: ArbeitszeitAbschlussStatus;
+  zeilen: ArbeitszeitLohnZeileDto[];
+  probleme: string[];
+}
+export interface ArbeitszeitLohnVorschauDto {
+  monat: string;
+  personen: ArbeitszeitLohnPersonDto[];
+  /** Was fuer den ganzen Export fehlt (Berater-/Mandantennummer, Lohnarten). */
+  probleme: string[];
+  frueher: { format: "lodas" | "csv"; vonName: string; am: string; personen: number }[];
+}
+
+export interface ArbeitszeitEinstellungDto {
+  beraternummer: string | null;
+  mandantennummer: string | null;
+}
+
+export interface ArbeitszeitVerlaufDto {
+  dienstId: string;
+  eintraege: (ArbeitszeitAbschnittDto & { ersetztId: string | null; entfernt: boolean; gueltig: boolean; hash: string })[];
+  kette: { ok: boolean; fehler: string | null };
+}
+
+/** "8:05" aus Minuten -- ohne " h" fuer Tabellen. */
+export function formatArbeitszeit(minuten: number): string {
+  const vorzeichen = minuten < 0 ? "−" : "";
+  const m = Math.abs(Math.round(minuten));
+  return `${vorzeichen}${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 }

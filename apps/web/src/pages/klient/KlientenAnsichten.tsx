@@ -250,7 +250,7 @@ export function KlientKarten({ klienten, ausgewaehltId, onOeffnen, farbtoene, ar
           </dl>
           <div className="zv-kl-chips">
             <HzlPill k={k} />
-            {/* Mit Zimmer nur am Handy: dort fallen die Angaben oben weg (25-klienten-ansichten.css). */}
+            {/* Mit Zimmer nur am Handy: dort fallen die Angaben oben weg (27-klienten-ansichten.css). */}
             {!archiv && (k.aktuellesZimmer ? <span className="zv-kl-nur-handy"><ZimmerPill k={k} /></span> : <ZimmerPill k={k} />)}
             {!archiv && istNeu(k, heute) && <span className="zv-pill zv-pill-ok">Neu eingezogen</span>}
           </div>

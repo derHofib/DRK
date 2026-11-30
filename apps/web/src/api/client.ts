@@ -1,4 +1,17 @@
 import type {
+  ArbeitszeitDienstDto,
+  ArbeitszeitEinstellungDto,
+  ArbeitszeitLohnVorschauDto,
+  ArbeitszeitMonatDto,
+  ArbeitszeitRechteDto,
+  ArbeitszeitRegelwerkDto,
+  ArbeitszeitRegelwerkWerte,
+  ArbeitszeitStatusDto,
+  ArbeitszeitTeamDto,
+  ArbeitszeitVerlaufDto,
+  ArbeitszeitZeitart,
+  DienstartDto,
+  MitarbeiterVertragDto,
   PdfExportAngebotDto,
   PdfExportDto,
   PdfGestaltung,
@@ -73,6 +86,7 @@ import type {
   AufgabeDto,
   AufgabenAnzahlDto,
   AufgabePrioritaet,
+  AufgabeWiederholung,
   BelegungsverlaufEintragDto,
   BenutzerListEintragDto,
   DashboardDto,
@@ -347,6 +361,61 @@ async function pdfAnfordern(path: string, body: unknown): Promise<Blob> {
     throw new ApiFehler(b.message ?? `PDF konnte nicht erzeugt werden (${res.status})`, res.status);
   }
   return res.blob();
+}
+
+// POST mit JSON, Antwort eine Datei zum Speichern (Lohnexport). Der
+// Dateiname kommt aus Content-Disposition, weil nur der Server weiss, ob
+// LODAS (.txt) oder CSV entsteht und welcher Monat drinsteht.
+async function dateiPerPostHerunterladen(path: string, body: unknown, ersatzname: string): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({ message: res.statusText }));
+    throw new ApiFehler(b.message ?? `Datei konnte nicht erzeugt werden (${res.status})`, res.status);
+  }
+  const kopf = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+  const dateiname = kopf ? decodeURIComponent(kopf[1]) : ersatzname;
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = dateiname;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export interface ArbeitszeitStempelEingabe {
+  aktion: "beginn" | "wechsel" | "ende";
+  zeitart?: ArbeitszeitZeitart;
+  dienstartId?: string | null;
+  standortId?: string | null;
+  /** Nur aus der Offline-Warteschlange: wann tatsaechlich gedrueckt wurde. */
+  geraetezeit?: string;
+  pause?: { beginn: string; ende: string } | null;
+  keinePauseMoeglich?: boolean;
+}
+
+export interface ArbeitszeitDienstEingabe {
+  benutzerId?: string;
+  dienstartId?: string | null;
+  standortId?: string | null;
+  abschnitte: { zeitart: ArbeitszeitZeitart; beginn: string; ende: string }[];
+  grund: string;
+}
+
+export interface MitarbeiterVertragEingabe {
+  giltAb: string;
+  wochenminuten: number | null;
+  personalnummer: string | null;
+  minijob: boolean;
+  jugendlich: boolean;
+  kontoUebertragMinuten: number;
 }
 
 export interface PdfExportSpeichernEingabe {
@@ -1008,6 +1077,7 @@ export const api = {
 
   aufgabenListe: (filter?: {
     zimmerId?: string;
+    standortId?: string;
     zugewiesenAn?: string;
     nurEigene?: boolean;
     offen?: boolean;
@@ -1018,6 +1088,7 @@ export const api = {
   }) => {
     const params = new URLSearchParams();
     if (filter?.zimmerId) params.set("zimmerId", filter.zimmerId);
+    if (filter?.standortId) params.set("standortId", filter.standortId);
     if (filter?.zugewiesenAn) params.set("zugewiesenAn", filter.zugewiesenAn);
     if (filter?.nurEigene) params.set("nurEigene", "true");
     if (filter?.offen !== undefined) params.set("offen", String(filter.offen));
@@ -1034,7 +1105,12 @@ export const api = {
     beschreibung?: string;
     prioritaet?: AufgabePrioritaet;
     faelligAm?: string;
+    faelligUm?: string;
+    wiederholung?: AufgabeWiederholung;
+    wiederholungIntervall?: number;
     zimmerId?: string;
+    standortId?: string;
+    raumId?: string;
     zugewiesenAn?: string;
   }) => request<AufgabeDto>("/aufgaben", { method: "POST", body: JSON.stringify(payload) }),
   aufgabeAktualisieren: (
@@ -1043,6 +1119,9 @@ export const api = {
       titel?: string;
       beschreibung?: string | null;
       faelligAm?: string | null;
+      faelligUm?: string | null;
+      wiederholung?: AufgabeWiederholung | null;
+      wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
       zugewiesenAn?: string | null;
     }
@@ -1269,4 +1348,51 @@ export const api = {
     request<KlientEmailAenderungLinkDto>(`/klienten/${klientId}/zugang/email-aendern-link`, { method: "POST" }),
   klientZugangAktivSetzen: (klientId: string, aktiv: boolean) =>
     request<KlientZugangDto>(`/klienten/${klientId}/zugang`, { method: "PATCH", body: JSON.stringify({ aktiv }) }),
+  // Arbeitszeit der Mitarbeitenden (migrations/0090)
+  arbeitszeitRechte: () => request<ArbeitszeitRechteDto>("/arbeitszeit/rechte"),
+  arbeitszeitStatus: () => request<ArbeitszeitStatusDto>("/arbeitszeit/status"),
+  // idempotenzSchluessel: von der Stempel-Warteschlange
+  // (offline/stempel-warteschlange.ts) -- derselbe Druck darf mehrmals ankommen.
+  arbeitszeitStempeln: (e: ArbeitszeitStempelEingabe, idempotenzSchluessel: string) =>
+    request<ArbeitszeitStatusDto>("/arbeitszeit/stempeln", {
+      method: "POST",
+      body: JSON.stringify(e),
+      headers: { "Idempotency-Key": idempotenzSchluessel },
+    }),
+  arbeitszeitMonat: (monat: string, benutzerId?: string) =>
+    request<ArbeitszeitMonatDto>(`/arbeitszeit/monat?monat=${monat}${benutzerId ? `&benutzerId=${benutzerId}` : ""}`),
+  arbeitszeitTeam: (monat: string) => request<ArbeitszeitTeamDto>(`/arbeitszeit/team?monat=${monat}`),
+  arbeitszeitNachtragen: (e: ArbeitszeitDienstEingabe) =>
+    request<ArbeitszeitDienstDto>("/arbeitszeit/dienste", { method: "POST", body: JSON.stringify(e) }),
+  arbeitszeitKorrigieren: (dienstId: string, e: ArbeitszeitDienstEingabe) =>
+    request<ArbeitszeitDienstDto>(`/arbeitszeit/dienste/${dienstId}`, { method: "PUT", body: JSON.stringify(e) }),
+  arbeitszeitEntfernen: (dienstId: string, grund: string) =>
+    request<void>(`/arbeitszeit/dienste/${dienstId}/entfernen`, { method: "POST", body: JSON.stringify({ grund }) }),
+  arbeitszeitVerlauf: (dienstId: string) => request<ArbeitszeitVerlaufDto>(`/arbeitszeit/dienste/${dienstId}/verlauf`),
+  arbeitszeitBegruenden: (e: { benutzerId: string; dienstId: string; regel: string; text: string }) =>
+    request<void>("/arbeitszeit/begruendungen", { method: "POST", body: JSON.stringify(e) }),
+  arbeitszeitBestaetigen: (monat: string) =>
+    request<ArbeitszeitMonatDto>(`/arbeitszeit/monat/${monat}/bestaetigen`, { method: "POST" }),
+  arbeitszeitAbzeichnen: (monat: string, benutzerId: string) =>
+    request<ArbeitszeitMonatDto>(`/arbeitszeit/monat/${monat}/abzeichnen`, { method: "POST", body: JSON.stringify({ benutzerId }) }),
+  arbeitszeitZurueckgeben: (monat: string, benutzerId: string, notiz: string) =>
+    request<ArbeitszeitMonatDto>(`/arbeitszeit/monat/${monat}/zurueckgeben`, { method: "POST", body: JSON.stringify({ benutzerId, notiz }) }),
+  arbeitszeitRegelwerk: () => request<{ aktuell: ArbeitszeitRegelwerkDto; fassungen: ArbeitszeitRegelwerkDto[] }>("/arbeitszeit/regelwerk"),
+  arbeitszeitRegelwerkAnlegen: (giltAb: string, werte: ArbeitszeitRegelwerkWerte, notiz: string | null) =>
+    request<ArbeitszeitRegelwerkDto>("/arbeitszeit/regelwerk", { method: "POST", body: JSON.stringify({ giltAb, werte, notiz }) }),
+  dienstarten: () => request<DienstartDto[]>("/arbeitszeit/dienstarten"),
+  dienstartSpeichern: (id: string | null, e: Omit<DienstartDto, "id">) =>
+    request<DienstartDto>(id ? `/arbeitszeit/dienstarten/${id}` : "/arbeitszeit/dienstarten", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(e),
+    }),
+  mitarbeiterVertraege: (benutzerId: string) => request<MitarbeiterVertragDto[]>(`/arbeitszeit/vertraege/${benutzerId}`),
+  mitarbeiterVertragAnlegen: (benutzerId: string, e: MitarbeiterVertragEingabe) =>
+    request<MitarbeiterVertragDto>(`/arbeitszeit/vertraege/${benutzerId}`, { method: "POST", body: JSON.stringify(e) }),
+  arbeitszeitEinstellung: () => request<ArbeitszeitEinstellungDto>("/arbeitszeit/einstellung"),
+  arbeitszeitEinstellungSpeichern: (e: ArbeitszeitEinstellungDto) =>
+    request<ArbeitszeitEinstellungDto>("/arbeitszeit/einstellung", { method: "PUT", body: JSON.stringify(e) }),
+  arbeitszeitLohnVorschau: (monat: string) => request<ArbeitszeitLohnVorschauDto>(`/arbeitszeit/lohnexport?monat=${monat}`),
+  arbeitszeitLohnExport: (monat: string, format: "lodas" | "csv") =>
+    dateiPerPostHerunterladen("/arbeitszeit/lohnexport", { monat, format }, `arbeitszeit-${monat}.${format === "csv" ? "csv" : "txt"}`),
 };

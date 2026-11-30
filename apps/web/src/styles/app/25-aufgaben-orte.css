@@ -1,0 +1,30 @@
+/* Aufgaben an Einrichtung, Raum und Zimmer; Wiederholung (Migration 0089). */
+
+/* Leise neben der Frist: die Wiederholung ist Zusatzinfo, keine Warnung --
+   deshalb keine Pill-Farbe, sondern gedaempfter Text mit Symbol. */
+.zv-aufgabe-wiederholung {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  font-size: var(--zv-text-meta);
+  color: var(--zv-text-muted);
+  white-space: nowrap;
+}
+/* Frist und Wiederholung duerfen umbrechen: in der Handy-Karte steht die
+   Zelle rechtsbuendig neben ihrem Label, "fällig am …, 09:00 Uhr" plus
+   "Jede Woche" passt dort nicht in eine Zeile (gemessen bei 390 px). */
+.zv-aufgabe-frist {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--zv-space-1) var(--zv-space-2);
+  min-width: 0;
+}
+
+.zv-standort-aufgaben-gruppe {
+  margin-bottom: var(--zv-space-5);
+}
+.zv-standort-aufgaben .zv-seiten-kopf h3 {
+  margin: 0;
+}

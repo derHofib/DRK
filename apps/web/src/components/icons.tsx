@@ -146,9 +146,14 @@ import {
   Workflow,
   X,
   Redo2,
+  Repeat,
   Grid3x3,
   Layers,
   LockOpen,
+  Timer,
+  Play,
+  Square,
+  ArrowLeftRight,
   type LucideProps,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -185,6 +190,8 @@ export const IKassenbuch = baue(Wallet);
 export const IMitarbeitende = baue(IdCard);
 export const ITagesberichte = baue(NotebookPen);
 export const IStunden = baue(Clock);
+// Timer statt Clock: "Stunden" (Betreuungszeit an Klient:innen) traegt die Uhr schon.
+export const IArbeitszeit = baue(Timer);
 export const IEinstellungen = baue(Settings);
 export const IAufgaben = baue(ListChecks);
 export const IOrganigramm = baue(Network);
@@ -400,6 +407,8 @@ export const ISperre = baue(Lock);
 /* PDF-Designer */
 export const IRueckgaengig = IZurueckziehen;
 export const IWiederholen = baue(Redo2);
+/* Aufgaben: wiederkehrend (nicht IWiederholen -- das ist "Redo" im Designer) */
+export const IAufgabeWiederholung = baue(Repeat);
 export const IRaster = baue(Grid3x3);
 export const IEbenen = baue(Layers);
 export const IEntsperrt = baue(LockOpen);
@@ -407,6 +416,11 @@ export const IEntsperrt = baue(LockOpen);
 export const IAusrichtungLinks = baue(AlignLeft);
 export const IAusrichtungMitte = baue(AlignCenter);
 export const IAusrichtungRechts = baue(AlignRight);
+
+/* Arbeitszeit: Stempelknoepfe */
+export const IDienstBeginn = baue(Play);
+export const IDienstEnde = baue(Square);
+export const IWechsel = baue(ArrowLeftRight);
 
 /* Ansichten der Klientenliste (Pille „Ansicht“ oben links, Klienten.tsx). */
 export const IAnsichtKarten = baue(LayoutGrid);

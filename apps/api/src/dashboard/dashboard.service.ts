@@ -9,7 +9,8 @@ import {
   standortIstErlaubt,
 } from "../common/standort-restriction";
 import { isoWoche } from "../common/iso-woche";
-import { AufgabePrioritaet } from "../aufgaben/aufgabe.service";
+import { AufgabeBezug, AufgabePrioritaet, AufgabeWiederholung } from "../aufgaben/aufgabe.service";
+import type { DashboardAufgabeDto } from "@zimmerakte/shared";
 import { RechteService } from "../rechte/rechte.service";
 
 /**
@@ -66,14 +67,8 @@ export interface DashboardDto {
     zimmerNummer: string;
     tageSeitLetztem: number | null;
   }[];
-  unzugewieseneZimmeraufgaben: {
-    id: string;
-    titel: string;
-    standortName: string;
-    zimmerNummer: string;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  /** Offene Aufgaben mit Ortsbezug (Einrichtung, Raum, Zimmer) ohne Zuweisung. */
+  unzugewieseneZimmeraufgaben: DashboardAufgabeDto[];
   freieZimmer: {
     zimmerId: string;
     nummer: string;
@@ -81,14 +76,7 @@ export interface DashboardDto {
     standortName: string;
     freiePlaetze: number;
   }[];
-  meineOffenenAufgaben: {
-    id: string;
-    titel: string;
-    standortName: string | null;
-    zimmerNummer: string | null;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  meineOffenenAufgaben: DashboardAufgabeDto[];
 }
 
 /**
@@ -462,32 +450,26 @@ export class DashboardService {
    * im Anwendungscode, weil sie einen Join ueber zimmer/standort braucht.
    */
   private async unzugewieseneZimmeraufgaben(client: PoolClient, erlaubteStandorte: string[] | null) {
-    const bedingungen = ["a.erledigt_am IS NULL", "a.zugewiesen_an IS NULL", "a.zimmer_id IS NOT NULL"];
+    // Seit 0089 auch Aufgaben an Einrichtung und Gemeinschaftsraum: "offen
+    // und niemand kuemmert sich" gilt fuer den kaputten Herd genauso.
+    const bedingungen = ["a.erledigt_am IS NULL", "a.zugewiesen_an IS NULL", "s.id IS NOT NULL"];
     const params: unknown[] = [];
     if (erlaubteStandorte) {
       params.push(erlaubteStandorte);
-      bedingungen.push(`z.standort_id = ANY($${params.length})`);
+      bedingungen.push(`s.id = ANY($${params.length})`);
     }
     const { rows } = await client.query(
       `
-      SELECT a.id, a.titel, a.prioritaet, a.faellig_am, z.nummer AS zimmer_nummer, s.name AS standort_name
+      SELECT ${AUFGABE_ORT_SPALTEN}
       FROM aufgabe a
-      JOIN zimmer z ON z.id = a.zimmer_id
-      JOIN standort s ON s.id = z.standort_id
+      ${AUFGABE_ORT_JOINS}
       WHERE ${bedingungen.join(" AND ")}
       ORDER BY a.faellig_am ASC NULLS LAST
       LIMIT ${LISTEN_LIMIT}
       `,
       params
     );
-    return rows.map((r) => ({
-      id: r.id,
-      titel: r.titel,
-      standortName: r.standort_name,
-      zimmerNummer: r.zimmer_nummer,
-      prioritaet: r.prioritaet as AufgabePrioritaet,
-      faelligAm: r.faellig_am,
-    }));
+    return rows.map(zuDashboardAufgabe);
   }
 
   /**
@@ -499,23 +481,39 @@ export class DashboardService {
   private async meineOffenenAufgaben(client: PoolClient, benutzerId: string) {
     const { rows } = await client.query(
       `
-      SELECT a.id, a.titel, a.prioritaet, a.faellig_am, z.nummer AS zimmer_nummer, s.name AS standort_name
+      SELECT ${AUFGABE_ORT_SPALTEN}
       FROM aufgabe a
-      LEFT JOIN zimmer z ON z.id = a.zimmer_id
-      LEFT JOIN standort s ON s.id = z.standort_id
+      ${AUFGABE_ORT_JOINS}
       WHERE a.erledigt_am IS NULL AND a.zugewiesen_an = $1
-      ORDER BY a.faellig_am ASC NULLS LAST
+      ORDER BY a.faellig_am ASC NULLS LAST, a.faellig_um ASC NULLS LAST
       LIMIT ${LISTEN_LIMIT}
       `,
       [benutzerId]
     );
-    return rows.map((r) => ({
-      id: r.id,
-      titel: r.titel,
-      standortName: r.standort_name,
-      zimmerNummer: r.zimmer_nummer,
-      prioritaet: r.prioritaet as AufgabePrioritaet,
-      faelligAm: r.faellig_am,
-    }));
+    return rows.map(zuDashboardAufgabe);
   }
+}
+
+// Ort einer Aufgabe auf jeder Ebene (0089); Standort bei Raum/Zimmer abgeleitet.
+const AUFGABE_ORT_SPALTEN = `a.id, a.titel, a.prioritaet, a.faellig_am, to_char(a.faellig_um, 'HH24:MI') AS faellig_um,
+       a.wiederholung, z.nummer AS zimmer_nummer, r.name AS raum_name, s.name AS standort_name,
+       CASE WHEN a.zimmer_id IS NOT NULL THEN 'zimmer' WHEN a.raum_id IS NOT NULL THEN 'raum'
+            WHEN a.standort_id IS NOT NULL THEN 'einrichtung' ELSE 'persoenlich' END AS bezug`;
+const AUFGABE_ORT_JOINS = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
+      LEFT JOIN standort_raum r ON r.id = a.raum_id
+      LEFT JOIN standort s ON s.id = COALESCE(a.standort_id, r.standort_id, z.standort_id)`;
+
+function zuDashboardAufgabe(r: any) {
+  return {
+    id: r.id,
+    titel: r.titel,
+    bezug: r.bezug as AufgabeBezug,
+    standortName: r.standort_name,
+    zimmerNummer: r.zimmer_nummer,
+    raumName: r.raum_name,
+    prioritaet: r.prioritaet as AufgabePrioritaet,
+    faelligAm: r.faellig_am,
+    faelligUm: r.faellig_um,
+    wiederholung: r.wiederholung as AufgabeWiederholung | null,
+  };
 }
