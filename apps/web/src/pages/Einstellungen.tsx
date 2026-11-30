@@ -190,10 +190,10 @@ export function Einstellungen({
             neuen Platz finden statt eines fehlenden Punkts. */}
         {(rechte.standorte || rechte.kassenbuch || rechte.termintypen) && (
           <p className="zv-einstellungen-umzug">
-            Standorte, Buchungs- und Termintypen findest du jetzt unten im Menü unter <strong>Organisatorisch</strong>.{" "}
+            Einrichtungen (Standorte), Buchungs- und Termintypen findest du jetzt unten im Menü unter <strong>Organisatorisch</strong>.{" "}
             {rechte.standorte && (
               <button type="button" className="zv-link-btn" onClick={() => onOrganisatorischOeffnen("standorte-verwalten")}>
-                Standorte
+                Einrichtungen
               </button>
             )}
             {rechte.standorte && (rechte.kassenbuch || rechte.termintypen) && " · "}

@@ -71,7 +71,7 @@ async function anmelden(email, viewport, colorScheme) {
 {
   const page = await anmelden(leitungEmail, { width: 1440, height: 1000 }, "dark");
   const liste = page.waitForResponse((r) => r.url().endsWith("/standorte/verwaltung"));
-  await page.click('#zv-organisatorisch button:has-text("Standorte")');
+  await page.click('#zv-organisatorisch button:has-text("Einrichtungen")');
   await liste;
   await page.waitForSelector(".zv-standorte-liste .zv-info-karte");
 
