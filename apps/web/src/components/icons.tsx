@@ -33,6 +33,8 @@ import {
   Lock,
   Banknote,
   BedDouble,
+  LayoutGrid,
+  Rows3,
   BookX,
   Boxes,
   Briefcase,
@@ -405,3 +407,9 @@ export const IEntsperrt = baue(LockOpen);
 export const IAusrichtungLinks = baue(AlignLeft);
 export const IAusrichtungMitte = baue(AlignCenter);
 export const IAusrichtungRechts = baue(AlignRight);
+
+/* Ansichten der Klientenliste (Pille „Ansicht“ oben links, Klienten.tsx). */
+export const IAnsichtKarten = baue(LayoutGrid);
+export const IAnsichtKompakt = baue(Rows3);
+export const IAnsichtStandort = baue(Building2);
+export const IAnsichtBelegung = baue(BedDouble);
