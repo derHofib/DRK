@@ -36,6 +36,7 @@ import {
 import { formatDatum } from "../format";
 import { KontakteVorOrt, telLink, Vereinbarungen } from "./StandortKontakteVereinbarungen";
 import { StandortTeam } from "./StandortTeam";
+import { StandortAufgaben } from "./StandortAufgaben";
 
 /**
  * Standort-Steckbrief (Konzept standort-daten, Phase 1). Eigene Seite im
@@ -51,7 +52,7 @@ import { StandortTeam } from "./StandortTeam";
  * hier nur, was es nirgends sonst gibt.
  */
 
-type Reiter = "ueberblick" | "angaben" | "kontakte" | "vereinbarungen";
+type Reiter = "ueberblick" | "aufgaben" | "angaben" | "kontakte" | "vereinbarungen";
 
 type GruppeId = "grunddaten" | "anschrift" | "erreichbarkeit" | "lage" | "verwaltung" | "hinweise";
 
@@ -187,6 +188,15 @@ export function StandortSteckbrief({
   const [bearbeiteteGruppe, setBearbeiteteGruppe] = useState<GruppeId | null>(null);
   const [aktivDialog, setAktivDialog] = useState(false);
   const [kopiert, setKopiert] = useState(false);
+  // Nur fuer die Zahl am Reiter; die Liste laedt der Reiter selbst.
+  const [offeneAufgaben, setOffeneAufgaben] = useState<number | null>(null);
+  const aufgabenZaehlen = useCallback(() => {
+    api
+      .aufgabenListe({ standortId, offen: true })
+      .then((l) => setOffeneAufgaben(l.length))
+      .catch(() => setOffeneAufgaben(null));
+  }, [standortId]);
+  useEffect(aufgabenZaehlen, [aufgabenZaehlen]);
 
   const laden = useCallback(() => {
     api
@@ -237,6 +247,7 @@ export function StandortSteckbrief({
   const reiterListe: ReiterEintrag<Reiter>[] = [
     { wert: "ueberblick", label: "Überblick" },
     { wert: "angaben", label: "Angaben", zaehler: daten?.fehlendeAngaben.length || undefined },
+    { wert: "aufgaben", label: "Aufgaben", zaehler: offeneAufgaben || undefined },
     { wert: "kontakte", label: "Kontakte vor Ort", zaehler: daten?.kontakte.length || undefined },
   ];
   // Ohne Recht fehlt das Feld im JSON -- dann gibt es auch den Reiter nicht.
@@ -329,6 +340,8 @@ export function StandortSteckbrief({
                 darfBearbeiten={daten.darfBearbeiten}
                 onBearbeiten={setBearbeiteteGruppe}
               />
+            ) : reiter === "aufgaben" ? (
+              <StandortAufgaben standortId={daten.id} standortName={a.name} onGeaendert={aufgabenZaehlen} />
             ) : reiter === "kontakte" ? (
               <KontakteVorOrt standortId={daten.id} kontakte={daten.kontakte} darfBearbeiten={daten.darfBearbeiten} onGeaendert={laden} />
             ) : (

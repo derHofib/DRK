@@ -1091,14 +1091,8 @@ export interface DashboardDto {
     zimmerNummer: string;
     tageSeitLetztem: number | null;
   }[];
-  unzugewieseneZimmeraufgaben: {
-    id: string;
-    titel: string;
-    standortName: string;
-    zimmerNummer: string;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  /** Offene Aufgaben mit Ortsbezug (Einrichtung, Raum, Zimmer) ohne Zuweisung. */
+  unzugewieseneZimmeraufgaben: DashboardAufgabeDto[];
   freieZimmer: {
     zimmerId: string;
     nummer: string;
@@ -1106,14 +1100,7 @@ export interface DashboardDto {
     standortName: string;
     freiePlaetze: number;
   }[];
-  meineOffenenAufgaben: {
-    id: string;
-    titel: string;
-    standortName: string | null;
-    zimmerNummer: string | null;
-    prioritaet: AufgabePrioritaet;
-    faelligAm: string | null;
-  }[];
+  meineOffenenAufgaben: DashboardAufgabeDto[];
 }
 
 export interface TagesberichtDto {
@@ -1159,6 +1146,37 @@ export const AUFGABE_PRIORITAET_LABEL: Record<AufgabePrioritaet, string> = {
   hoch: "Hoch",
 };
 
+export type AufgabeWiederholung = "taeglich" | "woechentlich" | "monatlich" | "jaehrlich";
+
+/** Einzahl und Mehrzahl fuer "jeden Tag" / "alle 2 Tage". */
+export const AUFGABE_WIEDERHOLUNG_LABEL: Record<AufgabeWiederholung, { eins: string; einheit: string; label: string }> = {
+  taeglich: { label: "Täglich", eins: "Jeden Tag", einheit: "Tage" },
+  woechentlich: { label: "Wöchentlich", eins: "Jede Woche", einheit: "Wochen" },
+  monatlich: { label: "Monatlich", eins: "Jeden Monat", einheit: "Monate" },
+  jaehrlich: { label: "Jährlich", eins: "Jedes Jahr", einheit: "Jahre" },
+};
+
+/**
+ * Woran eine Aufgabe haengt (Migration 0089). Abgeleitet aus der gesetzten
+ * Spalte, nicht gespeichert. Eine Wohnung im Einzelwohnen ist technisch ein
+ * Zimmer und laeuft deshalb unter "zimmer".
+ */
+export type AufgabeBezug = "persoenlich" | "einrichtung" | "raum" | "zimmer";
+
+/** Schmale Fassung fuer die Heute-Ansicht. */
+export interface DashboardAufgabeDto {
+  id: string;
+  titel: string;
+  bezug: AufgabeBezug;
+  standortName: string | null;
+  zimmerNummer: string | null;
+  raumName: string | null;
+  prioritaet: AufgabePrioritaet;
+  faelligAm: string | null;
+  faelligUm: string | null;
+  wiederholung: AufgabeWiederholung | null;
+}
+
 /**
  * Ein einheitliches Modell fuer Zimmer-Aufgaben (zimmerId gesetzt) und
  * persoenliche Aufgaben (zimmerId null) -- siehe migrations/0033_aufgabe.sql.
@@ -1171,8 +1189,18 @@ export interface AufgabeDto {
   beschreibung: string | null;
   prioritaet: AufgabePrioritaet;
   faelligAm: string | null;
+  /** "HH:MM", nur zusammen mit faelligAm. */
+  faelligUm: string | null;
+  /** Gesetzt = beim Erledigen entsteht die naechste Aufgabe der Reihe. */
+  wiederholung: AufgabeWiederholung | null;
+  wiederholungIntervall: number;
+  bezug: AufgabeBezug;
   zimmerId: string | null;
   zimmerNummer: string | null;
+  raumId: string | null;
+  raumName: string | null;
+  /** Standort der Aufgabe; bei Raum und Zimmer abgeleitet. */
+  standortId: string | null;
   standortName: string | null;
   zugewiesenAn: string | null;
   zugewiesenAnName: string | null;
