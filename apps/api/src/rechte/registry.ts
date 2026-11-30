@@ -136,6 +136,20 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "kalender", aktion: "typen-verwalten" },
 
 
+  // Arbeitszeiterfassung der Mitarbeitenden (migrations/0090). "erfassen"
+  // gilt fuer die eigene Zeit. Fremde Zeit sehen, korrigieren und Monate
+  // abzeichnen ist sensibel: das sind Beschaeftigtendaten, und eine Korrektur
+  // veraendert einen Nachweis, fuer den der Traeger haftet (ArbZG, § 22).
+  // regelwerk (Tarif, Dienstarten), vertrag (Wochenstunden, Personalnummer)
+  // und lohnexport sind Traegeraufgaben.
+  { modul: "arbeitszeit", aktion: "erfassen" },
+  { modul: "arbeitszeit", aktion: "team-sehen", sensibel: true },
+  { modul: "arbeitszeit", aktion: "korrigieren", sensibel: true },
+  { modul: "arbeitszeit", aktion: "abzeichnen", sensibel: true },
+  { modul: "arbeitszeit", aktion: "regelwerk" },
+  { modul: "arbeitszeit", aktion: "vertrag", sensibel: true },
+  { modul: "arbeitszeit", aktion: "lohnexport", sensibel: true },
+
   // Heutiges ROLLEN_MIT_STANDORT_ANLEGEN/-BEARBEITEN (standort.service.ts).
   { modul: "standorte", aktion: "ansehen" },
   { modul: "standorte", aktion: "anlegen" },
