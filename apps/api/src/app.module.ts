@@ -32,6 +32,7 @@ import { StundenbuchungModule } from "./stunden/stundenbuchung.module";
 import { ProtokollModule } from "./protokolle/protokoll.module";
 import { VerlaufModule } from "./verlauf/verlauf.module";
 import { PdfExportModule } from "./pdf-export/pdf-export.module";
+import { BuchhaltungModule } from "./buchhaltung/buchhaltung.module";
 
 @Module({
   imports: [
@@ -83,6 +84,7 @@ import { PdfExportModule } from "./pdf-export/pdf-export.module";
     ProtokollModule,
     VerlaufModule,
     PdfExportModule,
+    BuchhaltungModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
