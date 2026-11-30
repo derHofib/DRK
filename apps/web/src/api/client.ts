@@ -27,6 +27,11 @@ import type {
   ProtokollKurzDto,
   DokumentationsAngebotDto,
   AnwaerterDto,
+  DatevEinstellungDto,
+  DatevEinstellungenDto,
+  DatevExportDto,
+  DatevVerlaufDto,
+  DatevVorpruefungDto,
   EinstellungenRechteDto,
   RueckmeldungBerechtigungDto,
   RueckmeldungDetailDto,
@@ -584,6 +589,18 @@ export const api = {
     pdfAnfordern(`/protokolle/${protokollId}/pdf`, { exportId, empfaenger }),
   sammelPdf: (eintraege: { protokollId: string; exportId: string }[]) => pdfAnfordern("/protokolle/sammel-pdf", { eintraege }),
   einstellungenRechte: () => request<EinstellungenRechteDto>("/mandant/me/einstellungen-rechte"),
+
+  // DATEV-Export (Kassenbuch -> Buchhaltung, migrations/0088)
+  datevEinstellungen: () => request<DatevEinstellungenDto>("/buchhaltung/datev/einstellungen"),
+  datevEinstellungenSpeichern: (payload: {
+    einstellung: DatevEinstellungDto;
+    kassen: { standortId: string; konto: number | null }[];
+    typen: { typId: string; gegenkonto: number | null; buSchluessel: string | null }[];
+  }) => request<DatevEinstellungenDto>("/buchhaltung/datev/einstellungen", { method: "PUT", body: JSON.stringify(payload) }),
+  datevVorpruefung: (monat: string) => request<DatevVorpruefungDto>(`/buchhaltung/datev/vorpruefung?monat=${monat}`),
+  datevExportieren: (monat: string) => request<DatevExportDto>("/buchhaltung/datev/exporte", { method: "POST", body: JSON.stringify({ monat }) }),
+  datevVerlauf: () => request<DatevVerlaufDto>("/buchhaltung/datev/exporte"),
+  datevExportHerunterladen: (id: string, dateiname: string) => dateiHerunterladen(`/buchhaltung/datev/exporte/${id}/datei`, dateiname),
 
   // Rueckmeldungen (Idee/Fehler melden, Freigabe durch die Geschaeftsfuehrung)
   rueckmeldungMelden: (eingabe: {

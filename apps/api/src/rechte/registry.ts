@@ -149,6 +149,14 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "rechnungen", aktion: "ansehen" },
   { modul: "rechnungen", aktion: "status-wechseln" },
 
+  // DATEV-Export des Kassenbuchs (migrations/0088). Getrennt von
+  // "kassenbuch", weil die Kontenzuordnung Buchhaltungswissen ist und der
+  // Export die Buchungen ALLER Standorte enthaelt -- wer ihn erstellt, sieht
+  // mehr als mit "kassenbuch.ansehen". Beides sensibel: der Stapel verlaesst
+  // den Traeger, und Konten bestimmen, wie die Kanzlei das Geld verbucht.
+  { modul: "buchhaltung", aktion: "einstellen", sensibel: true },
+  { modul: "buchhaltung", aktion: "datev-export", sensibel: true },
+
   // Heutiges ROLLEN_MIT_BRANDING (mandant.service.ts) -- bewusst eigenes
   // Modul statt "organigramm.bearbeiten": Trägerfarbe/Branding ist fachlich
   // unabhaengig von der Organisationsstruktur.

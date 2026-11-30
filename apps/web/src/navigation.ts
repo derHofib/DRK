@@ -6,6 +6,7 @@
  */
 import {
   IAuszahlen,
+  IUebertragen,
   IAufgaben,
   IDashboard,
   IDokument,
@@ -48,6 +49,8 @@ export type UnterReiter =
   | "vertretung"
   | "organigramm"
   | "hzl"
+  // Nur mit buchhaltung.datev-export sichtbar (Shell.tsx, unterpunkteVon).
+  | "datev-export"
   // Eingang der Rueckmeldungen (Idee/Fehler): kein sortierbarer Hauptpunkt,
   // sondern nur mit dem Recht rueckmeldungen.verwalten in der Gruppe
   // "Organisatorisch" sichtbar (Shell.tsx).
@@ -67,7 +70,10 @@ export interface UnterpunktEintrag {
 }
 
 export const UNTERPUNKTE: Partial<Record<HauptReiter, UnterpunktEintrag[]>> = {
-  kassenbuch: [{ wert: "hzl", label: "HZL", icon: IAuszahlen }],
+  kassenbuch: [
+    { wert: "hzl", label: "HZL", icon: IAuszahlen },
+    { wert: "datev-export", label: "DATEV-Export", icon: IUebertragen },
+  ],
   mitarbeitende: [
     { wert: "vertretung", label: "Vertretung", icon: IVertretung },
     { wert: "organigramm", label: "Organigramm", icon: IOrganigramm },

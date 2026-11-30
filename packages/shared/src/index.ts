@@ -131,6 +131,10 @@ export interface EinstellungenRechteDto {
   stunden: boolean;
   /** Eigene Termintypen -- kalender.typen-verwalten (migrations/0085). */
   termintypen: boolean;
+  /** Buchhaltung (DATEV): Nummern, Konten -- buchhaltung.einstellen (migrations/0088). */
+  buchhaltung: boolean;
+  /** Kassenbuch → DATEV-Export -- buchhaltung.datev-export. */
+  datevExport: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -4332,4 +4336,147 @@ export function beispielDaten(def: FormularDefinition): {
     if (w !== null) werte[b.schluessel] = w;
   }
   return { werte, anzeige, personen: { [BEISPIEL_PERSON.id]: BEISPIEL_PERSON.name } };
+}
+
+
+// ---------------------------------------------------------------------------
+// DATEV-Export des Kassenbuchs (migrations/0088, Konzept datev-export)
+// ---------------------------------------------------------------------------
+
+export type DatevKontenrahmen = "skr03" | "skr04" | "skr49" | "eigener";
+/** Was die Buchhaltung über Klient:innen erfährt (Buchungstext, Belege). */
+export type DatevNamensregel = "aktenzeichen" | "initialen" | "name";
+
+export const DATEV_KONTENRAHMEN_LABEL: Record<DatevKontenrahmen, string> = {
+  skr03: "SKR 03",
+  skr04: "SKR 04",
+  skr49: "SKR 49 (Vereine, Stiftungen)",
+  eigener: "Eigener Kontenrahmen",
+};
+
+export interface DatevEinstellungDto {
+  beraternummer: number | null;
+  mandantennummer: number | null;
+  /** 1..12, das Wirtschaftsjahr beginnt am Ersten dieses Monats. */
+  wjBeginnMonat: number;
+  kontenrahmen: DatevKontenrahmen;
+  sachkontenlaenge: number;
+  diktatkuerzel: string | null;
+  namensregel: DatevNamensregel;
+  kost2Aktenzeichen: boolean;
+  festschreiben: boolean;
+}
+
+export interface DatevKassenkontoDto {
+  standortId: string;
+  standortName: string;
+  konto: number | null;
+  /** Aus dem Standort-Steckbrief (standort.kostenstelle), nur lesend. */
+  kostenstelle: string | null;
+}
+
+export interface DatevTypkontoDto {
+  typId: string;
+  bezeichnung: string;
+  istHzl: boolean;
+  aktiv: boolean;
+  gegenkonto: number | null;
+  buSchluessel: string | null;
+}
+
+/** GET /buchhaltung/datev/einstellungen */
+export interface DatevEinstellungenDto {
+  einstellung: DatevEinstellungDto;
+  kassen: DatevKassenkontoDto[];
+  typen: DatevTypkontoDto[];
+}
+
+export type DatevPruefStufe = "fehler" | "warnung" | "info" | "ok";
+
+export interface DatevPruefpunktDto {
+  stufe: DatevPruefStufe;
+  /** Stabiler Schlüssel für Tests und Verweise in der Oberfläche. */
+  code: string;
+  titel: string;
+  text: string;
+  /** Wohin der Knopf in der Oberfläche führt, falls es etwas zu tun gibt. */
+  ziel?: "einstellungen" | "buchungen";
+}
+
+export interface DatevVorschauZeileDto {
+  kassenbuchungId: string;
+  art: "buchung" | "storno";
+  umsatzCent: number;
+  sollHaben: "S" | "H";
+  konto: number | null;
+  gegenkonto: number | null;
+  datum: string;
+  belegfeld1: string;
+  belegfeld2: string;
+  buchungstext: string;
+  kost1: string;
+  kost2: string;
+  standortName: string | null;
+}
+
+export interface DatevKassenSummeDto {
+  standortId: string;
+  standortName: string;
+  konto: number | null;
+  anfangCent: number;
+  einnahmenCent: number;
+  ausgabenCent: number;
+  endeCent: number;
+}
+
+/**
+ * GET /buchhaltung/datev/vorpruefung?monat=JJJJ-MM: was ein Export dieses
+ * Monats jetzt enthielte. "art" ist "monat", solange der Monat noch nie
+ * exportiert wurde, sonst "nachtrag" (nur, was seitdem dazukam).
+ */
+export interface DatevVorpruefungDto {
+  monat: string;
+  art: "monat" | "nachtrag";
+  exportierbar: boolean;
+  punkte: DatevPruefpunktDto[];
+  zeilen: DatevVorschauZeileDto[];
+  /** Vor dem Export stornierte Buchungen: gehen nicht an DATEV. */
+  ausgelassen: number;
+  kassen: DatevKassenSummeDto[];
+  einnahmenCent: number;
+  ausgabenCent: number;
+}
+
+export interface DatevExportDto {
+  id: string;
+  /** "DX-0005" */
+  nummer: string;
+  monat: string;
+  art: "monat" | "nachtrag";
+  nachtragNr: number | null;
+  anzahlBuchungen: number;
+  umsatzCent: number;
+  dateiname: string;
+  dateiHash: string;
+  erstelltAm: string;
+  erstelltVonName: string | null;
+}
+
+/** Ein exportierter Monat, in dem sich seitdem etwas geändert hat. */
+export interface DatevOffenerNachtragDto {
+  monat: string;
+  neueBuchungen: number;
+  stornos: number;
+}
+
+/** GET /buchhaltung/datev/exporte */
+export interface DatevVerlaufDto {
+  exporte: DatevExportDto[];
+  offeneNachtraege: DatevOffenerNachtragDto[];
+  /** Ältester Monat mit Buchungen, der noch nie exportiert wurde. */
+  naechsterMonat: string | null;
+}
+
+export function datevExportNummer(nummer: number): string {
+  return `DX-${String(nummer).padStart(4, "0")}`;
 }

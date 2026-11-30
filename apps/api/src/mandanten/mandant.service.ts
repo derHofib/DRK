@@ -71,7 +71,7 @@ export class MandantService {
    * beim Speichern: was hier true ist, darf auch gespeichert werden.
    */
   async einstellungenRechte() {
-    const [erscheinungsbild, standortAnlegen, standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen] = await Promise.all([
+    const [erscheinungsbild, standortAnlegen, standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport] = await Promise.all([
       this.rechte.hatRecht("mandanten", "branding-bearbeiten"),
       this.rechte.hatRecht("standorte", "anlegen"),
       this.rechte.hatRecht("standorte", "bearbeiten"),
@@ -80,8 +80,10 @@ export class MandantService {
       this.rechte.hatRecht("protokolle", "formulare-verwalten"),
       this.rechte.hatRecht("stunden", "einstellungen-verwalten"),
       this.rechte.hatRecht("kalender", "typen-verwalten"),
+      this.rechte.hatRecht("buchhaltung", "einstellen"),
+      this.rechte.hatRecht("buchhaltung", "datev-export"),
     ]);
-    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen };
+    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport };
   }
 
   /**
