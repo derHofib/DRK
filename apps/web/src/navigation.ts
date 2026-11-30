@@ -125,7 +125,11 @@ export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptRei
 export type OrganisatorischRecht = "standorte" | "typen" | "formulare" | "rueckmeldungen";
 
 export const ORGANISATORISCH: (UnterpunktEintrag & { recht: OrganisatorischRecht; beschreibung: string })[] = [
-  { wert: "standorte-verwalten", label: "Standorte", icon: IStandort, recht: "standorte", beschreibung: "Standorte des Trägers anlegen, bearbeiten und stilllegen." },
+  // Label "Einrichtungen" statt "Standorte" (Rueckmeldungen aa35163c und
+  // dad178b5, 30.11.2026): "Standorte" stand sonst zweimal im Menue -- oben
+  // die Uebersicht, unten die Verwaltung. Interner Wert und Recht bleiben
+  // "standorte" (gemerkte Spruenge, Rechtenamen in der DB).
+  { wert: "standorte-verwalten", label: "Einrichtungen", icon: IStandort, recht: "standorte", beschreibung: "Einrichtungen des Trägers anlegen, bearbeiten und stilllegen." },
   // Interner Wert bleibt "buchungstypen" (gemerkte Spruenge zeigen darauf);
   // seit den Termintypen (migrations/0085) buendelt die Seite alle
   // Auswahllisten des Traegers -- Wunsch Dennis: "nur auf einer Seite".

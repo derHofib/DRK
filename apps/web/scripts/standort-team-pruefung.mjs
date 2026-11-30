@@ -62,7 +62,7 @@ const karte = (page, name) => page.locator(".zv-team-karte", { has: page.locator
 // --- Leitung, breit, dunkel ------------------------------------------------
 {
   const page = await anmelden(leitungEmail, { width: 1440, height: 1000 }, "dark");
-  await page.click('#zv-organisatorisch button:has-text("Standorte")');
+  await page.click('#zv-organisatorisch button:has-text("Einrichtungen")');
   await page.locator(".zv-standorte-liste .zv-info-karte", { hasText: standortName }).click();
   await page.waitForSelector(".zv-team-karte");
 
