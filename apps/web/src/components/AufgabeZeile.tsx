@@ -1,8 +1,8 @@
-import type { AufgabeDto, BenutzerListEintragDto } from "@zimmerakte/shared";
-import { AUFGABE_PRIORITAET_LABEL } from "@zimmerakte/shared";
+import type { AufgabeBezug, AufgabeDto, AufgabeWiederholung, BenutzerListEintragDto } from "@zimmerakte/shared";
+import { AUFGABE_PRIORITAET_LABEL, AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakte/shared";
 import { formatDatum, heuteBerlin } from "../format";
 import { AktionsMenue } from "./AktionsMenue";
-import { IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal } from "./icons";
+import { IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal } from "./icons";
 
 // Exportiert, damit andere Stellen (z.B. Dashboard.tsx) dieselbe Zuordnung
 // verwenden statt sie ein zweites Mal nachzubauen -- sonst laeuft eine
@@ -22,14 +22,65 @@ export const PRIORITAET_PILL_KLASSE = {
   niedrig: "zv-pill-vergeben",
 } as const;
 
-export function faelligkeitsHinweis(faelligAm: string | null): { text: string; klasse: string } | null {
+function jetztUhrzeitBerlin(): string {
+  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(new Date());
+}
+
+export function faelligkeitsHinweis(faelligAm: string | null, faelligUm: string | null = null): { text: string; klasse: string } | null {
   if (!faelligAm) return null;
   // Berliner Tag, nicht UTC: sonst stimmt "ueberfaellig" zwischen 0 und
   // 1/2 Uhr nicht mit der roten Zahl auf der Zimmerkarte (Server) ueberein.
   const heute = heuteBerlin();
+  const um = faelligUm ? `, ${faelligUm} Uhr` : "";
   if (faelligAm < heute) return { text: `überfällig seit ${formatDatum(faelligAm)}`, klasse: "zv-pill-danger" };
-  if (faelligAm === heute) return { text: "heute fällig", klasse: "zv-pill-offen" };
-  return { text: `fällig am ${formatDatum(faelligAm)}`, klasse: "zv-pill-vergeben" };
+  if (faelligAm === heute) {
+    // Mit Uhrzeit ist "heute 8:30" um 10 Uhr schon verpasst. Die Zaehler
+    // auf den Zimmerkarten rechnen weiter tagesgenau (Server) -- dort
+    // zaehlt erst der Folgetag als ueberfaellig, hier sieht man es frueher.
+    if (faelligUm && faelligUm < jetztUhrzeitBerlin()) return { text: `überfällig seit ${faelligUm} Uhr`, klasse: "zv-pill-danger" };
+    return { text: `heute fällig${um}`, klasse: "zv-pill-offen" };
+  }
+  return { text: `fällig am ${formatDatum(faelligAm)}${um}`, klasse: "zv-pill-vergeben" };
+}
+
+/** "Jede Woche", "Alle 2 Wochen" -- null ohne Wiederholung. */
+export function wiederholungText(wiederholung: AufgabeWiederholung | null, intervall = 1): string | null {
+  if (!wiederholung) return null;
+  const l = AUFGABE_WIEDERHOLUNG_LABEL[wiederholung];
+  return intervall <= 1 ? l.eins : `Alle ${intervall} ${l.einheit}`;
+}
+
+/**
+ * Wo eine Aufgabe haengt, als eine Zeile. An EINER Stelle, damit Liste,
+ * Einrichtung und Heute-Ansicht denselben Wortlaut zeigen.
+ */
+export function aufgabeOrtText(a: {
+  bezug: AufgabeBezug;
+  standortName: string | null;
+  raumName: string | null;
+  zimmerNummer: string | null;
+}): string {
+  switch (a.bezug) {
+    case "einrichtung":
+      return a.standortName ?? "Einrichtung";
+    case "raum":
+      return `${a.standortName} · ${a.raumName}`;
+    case "zimmer":
+      return `${a.standortName} · Zimmer ${a.zimmerNummer}`;
+    default:
+      return "Persönlich";
+  }
+}
+
+function WiederholungHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
+  const text = wiederholungText(aufgabe.wiederholung, aufgabe.wiederholungIntervall);
+  if (!text) return null;
+  return (
+    <span className="zv-aufgabe-wiederholung" title="Beim Erledigen entsteht die nächste Aufgabe der Reihe.">
+      <IAufgabeWiederholung />
+      {text}
+    </span>
+  );
 }
 
 export function AufgabeZeile({
@@ -50,7 +101,7 @@ export function AufgabeZeile({
   onLoeschen: () => void;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
-  const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm);
+  const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm, aufgabe.faelligUm);
   // Zuweisen ist die eine Ausnahme, die JEDE sichtbare Person darf (siehe
   // aufgabe.service.ts, Kommentar zu aktualisieren()) -- deshalb immer
   // anbieten. Erledigen/Loeschen dagegen nur nach dem Urteil des Servers
@@ -65,8 +116,8 @@ export function AufgabeZeile({
         {aufgabe.beschreibung && <div className="zv-sub-inline">{aufgabe.beschreibung}</div>}
       </span>
       {zeigeZimmer && (
-        <span className="zv-liste-zelle" data-label="Zimmer">
-          {aufgabe.zimmerNummer ? `${aufgabe.standortName} · Zimmer ${aufgabe.zimmerNummer}` : "Persönlich"}
+        <span className="zv-liste-zelle" data-label="Ort">
+          {aufgabeOrtText(aufgabe)}
         </span>
       )}
       <span className="zv-liste-zelle" data-label="Priorität">
@@ -76,13 +127,16 @@ export function AufgabeZeile({
         </span>
       </span>
       <span className="zv-liste-zelle" data-label="Fälligkeit">
-        {faelligkeit ? (
-          <span className={`zv-pill ${faelligkeit.klasse}`}>
-            <span className="zv-pill-text">{faelligkeit.text}</span>
-          </span>
-        ) : (
-          <span className="zv-sub-inline">ohne Termin</span>
-        )}
+        <span className="zv-aufgabe-frist">
+          {faelligkeit ? (
+            <span className={`zv-pill ${faelligkeit.klasse}`}>
+              <span className="zv-pill-text">{faelligkeit.text}</span>
+            </span>
+          ) : (
+            <span className="zv-sub-inline">ohne Termin</span>
+          )}
+          <WiederholungHinweis aufgabe={aufgabe} />
+        </span>
       </span>
       <span className="zv-liste-zelle" data-label="Zugewiesen">
         {aufgabe.erledigtAm ? (
@@ -147,7 +201,7 @@ export function AufgabeKompakt({
   onLoeschen: () => void;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
-  const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm);
+  const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm, aufgabe.faelligUm);
   const erledigt = Boolean(aufgabe.erledigtAm);
 
   return (
@@ -173,6 +227,7 @@ export function AufgabeKompakt({
               ) : (
                 <span>ohne Termin</span>
               )}
+              <WiederholungHinweis aufgabe={aufgabe} />
               <select
                 className="zv-aufgabe-kompakt-zuweisung"
                 value={aufgabe.zugewiesenAn ?? ""}
