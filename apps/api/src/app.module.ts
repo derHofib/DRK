@@ -29,6 +29,7 @@ import { ProfilModule } from "./profil/profil.module";
 import { SucheModule } from "./suche/suche.module";
 import { RueckmeldungModule } from "./rueckmeldung/rueckmeldung.module";
 import { StundenbuchungModule } from "./stunden/stundenbuchung.module";
+import { ArbeitszeitModule } from "./arbeitszeit/arbeitszeit.module";
 import { ProtokollModule } from "./protokolle/protokoll.module";
 import { VerlaufModule } from "./verlauf/verlauf.module";
 import { PdfExportModule } from "./pdf-export/pdf-export.module";
@@ -80,6 +81,7 @@ import { PdfExportModule } from "./pdf-export/pdf-export.module";
     SucheModule,
     RueckmeldungModule,
     StundenbuchungModule,
+    ArbeitszeitModule,
     ProtokollModule,
     VerlaufModule,
     PdfExportModule,
