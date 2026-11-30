@@ -1,0 +1,474 @@
+/* ==================================================================
+   Klientenliste: Ansichten Karten, Kompakt, Nach Standort, Belegung
+   (pages/klient/KlientenAnsichten.tsx; Tabelle bleibt .zv-karten-liste)
+   ==================================================================
+   Entwürfe: project-files/klientenliste-varianten (30.11.2026). Karten
+   sind der Standard, die übrigen hängen an der Pille „Ansicht“. */
+
+/* Pille direkt neben dem Seitentitel statt rechts bei „Neuer Klient“:
+   oben links ist die Stelle, an der man nach „wie sehe ich das“ sucht,
+   und rechts bleibt die eine Hauptaktion allein. */
+.zv-kl-titel {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* --- Bausteine ----------------------------------------------------- */
+
+/*
+ * Initialen-Kreis, Farbton je Standort über --zv-person-h (personFarbe.ts,
+ * goldener Winkel). Helligkeit und Buntheit stehen hier fest (CLAUDE.md,
+ * Regel 7): Fläche hell 0.93 / dunkel 0.34, Schrift hell 0.4 / dunkel 0.9.
+ * Gemessen über 24 Farbtöne in beiden Modi (klienten-ansichten-pruefung.mjs):
+ * schlechtester Wert 6,9:1.
+ */
+.zv-kl-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--zv-radius-pill);
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--zv-text-m);
+  font-weight: var(--zv-weight-bold);
+  letter-spacing: 0.02em;
+  background: light-dark(oklch(0.93 0.045 var(--zv-person-h)), oklch(0.34 0.06 var(--zv-person-h)));
+  color: light-dark(oklch(0.4 0.1 var(--zv-person-h)), oklch(0.9 0.06 var(--zv-person-h)));
+}
+.zv-kl-avatar-klein {
+  width: 32px;
+  height: 32px;
+  font-size: var(--zv-text-xs);
+}
+/* Ohne Zimmer kein Standort, also auch keine Standortfarbe. */
+.zv-kl-avatar-neutral {
+  background: var(--zv-tag-neutral-bg);
+  color: var(--zv-tag-neutral-text);
+}
+
+.zv-kl-punkt {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: var(--zv-radius-pill);
+  background: light-dark(oklch(0.58 0.15 var(--zv-person-h)), oklch(0.74 0.13 var(--zv-person-h)));
+}
+.zv-kl-punkt-neutral {
+  background: var(--zv-text-faint);
+}
+
+.zv-kl-wer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zv-kl-wer strong {
+  font-size: var(--zv-text-basis);
+  font-weight: var(--zv-weight-bold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-kl-wer .zv-mono,
+.zv-kl-wer .zv-sub-inline {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zv-kl-abschneiden {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-pill .zv-kl-abschneiden {
+  display: block;
+}
+.zv-kl-zimmer .zv-pill,
+.zv-kl-chips .zv-pill {
+  max-width: 100%;
+}
+
+.zv-kl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1);
+  min-width: 0;
+}
+.zv-kl-chips-rechts {
+  justify-content: flex-end;
+}
+.zv-kl-nur-handy {
+  display: none;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Gemeinsamer Zustand „diese Akte ist gerade daneben offen“ -- wie
+   .zv-info-karte-aktiv, damit alle Ansichten gleich antworten. */
+.zv-kl-karte,
+.zv-kl-zeile,
+.zv-kl-gruppe-zeile:not(.zv-kl-frei),
+.zv-kl-bewohner {
+  cursor: pointer;
+  transition: background var(--zv-transition-fast), box-shadow var(--zv-transition-fast);
+}
+.zv-kl-zeile:hover,
+.zv-kl-gruppe-zeile:not(.zv-kl-frei):hover,
+.zv-kl-bewohner:hover {
+  background: var(--zv-surface-3);
+}
+.zv-kl-aktiv,
+.zv-kl-aktiv:hover {
+  background: var(--zv-accent-soft);
+  box-shadow: inset 3px 0 0 var(--zv-accent);
+}
+
+/* --- Karten (Standard) ---------------------------------------------- */
+
+.zv-kl-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--zv-space-3);
+}
+
+.zv-kl-karte {
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  padding: var(--zv-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+  min-width: 0;
+}
+.zv-kl-karte:hover {
+  border-color: var(--zv-border-strong);
+}
+/* Bei der Karte keine Innenkante links: sie hat einen eigenen Rand. */
+.zv-kl-karte.zv-kl-aktiv {
+  box-shadow: none;
+  border-color: var(--zv-accent);
+}
+
+.zv-kl-karte-kopf {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-3);
+  min-width: 0;
+}
+
+.zv-kl-angaben {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--zv-space-1) var(--zv-space-3);
+  font-size: var(--zv-text-s);
+}
+.zv-kl-angaben dt {
+  color: var(--zv-text-muted);
+}
+.zv-kl-angaben dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zv-kl-karte .zv-kl-chips {
+  margin-top: auto;
+  padding-top: var(--zv-space-3);
+  border-top: 1px solid var(--zv-haarlinie);
+}
+
+/* --- Kompakt -------------------------------------------------------- */
+
+.zv-kl-kompakt,
+.zv-kl-gruppe {
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  overflow: hidden;
+}
+
+.zv-kl-zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--zv-space-4);
+  align-items: center;
+  padding: var(--zv-space-3) var(--zv-space-4);
+  border-top: 1px solid var(--zv-haarlinie);
+}
+.zv-kl-kompakt > .zv-kl-zeile:first-child,
+.zv-kl-buchstabe + .zv-kl-zeile {
+  border-top: 0;
+}
+.zv-kl-amt > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zv-kl-buchstabe {
+  padding: var(--zv-space-3) var(--zv-space-4) var(--zv-space-1);
+  font-size: var(--zv-text-xs);
+  font-weight: var(--zv-weight-bold);
+  letter-spacing: 0.06em;
+  color: var(--zv-text-muted);
+  border-top: 1px solid var(--zv-border);
+}
+.zv-kl-kompakt > .zv-kl-buchstabe:first-child {
+  border-top: 0;
+}
+
+/* --- Nach Standort -------------------------------------------------- */
+
+.zv-kl-gruppen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+}
+
+.zv-kl-gruppe-kopf {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  flex-wrap: wrap;
+  padding: var(--zv-space-3) var(--zv-space-4);
+}
+.zv-kl-gruppe-kopf h3 {
+  margin: 0;
+  font-size: var(--zv-text-basis);
+  font-weight: var(--zv-weight-bold);
+}
+.zv-kl-gruppe-kopf .zv-sub-inline {
+  margin-left: 0;
+}
+
+.zv-kl-auslastung {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+.zv-kl-balken {
+  width: 120px;
+  height: 6px;
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-surface-3);
+  overflow: hidden;
+}
+.zv-kl-balken i {
+  display: block;
+  height: 100%;
+  background: var(--zv-accent);
+}
+
+.zv-kl-gruppe-zeile {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  gap: var(--zv-space-3);
+  align-items: center;
+  padding: var(--zv-space-2) var(--zv-space-4);
+  border-top: 1px solid var(--zv-haarlinie);
+  min-height: 52px;
+}
+.zv-kl-zimmernr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-weight: var(--zv-weight-bold);
+  min-width: 0;
+}
+.zv-kl-name {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-weight: var(--zv-weight-semibold);
+  min-width: 0;
+}
+.zv-kl-hzl {
+  justify-self: end;
+}
+.zv-kl-frei {
+  color: var(--zv-text-faint);
+  font-style: italic;
+  min-height: 44px;
+}
+.zv-kl-frei .zv-kl-zimmernr {
+  color: var(--zv-text-muted);
+  font-style: normal;
+}
+
+/* --- Belegung (Zimmerplan) ------------------------------------------ */
+
+.zv-kl-plan {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--zv-space-3);
+  align-items: start;
+}
+
+.zv-kl-plan-spalte {
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  padding: var(--zv-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  min-width: 0;
+}
+.zv-kl-plan-spalte header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--zv-space-1) var(--zv-space-1) var(--zv-space-2);
+}
+.zv-kl-plan-spalte h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-size: var(--zv-text-basis);
+  font-weight: var(--zv-weight-bold);
+}
+.zv-kl-plan-spalte header .zv-sub-inline {
+  margin-left: 0;
+}
+
+.zv-kl-zimmer-kachel {
+  background: var(--zv-surface-2);
+  border: 1px solid var(--zv-haarlinie);
+  border-radius: var(--zv-radius-m);
+  padding: var(--zv-space-2) var(--zv-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+}
+/* Leeres Zimmer gestrichelt: die Lücke soll auffallen, ohne nach Fehler
+   auszusehen. Der Rand trägt die Information nicht allein -- „1 Platz frei“
+   steht als Text darunter. */
+.zv-kl-zimmer-leer {
+  background: transparent;
+  border: 1.5px dashed var(--zv-border-strong);
+}
+.zv-kl-zimmer-kopf {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: var(--zv-weight-bold);
+  font-size: var(--zv-text-s);
+}
+.zv-kl-zimmer-kachel > .zv-sub-inline {
+  margin-left: 0;
+}
+
+.zv-kl-bewohner {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  min-width: 0;
+  margin: 0 calc(-1 * var(--zv-space-2));
+  padding: var(--zv-space-1) var(--zv-space-2);
+  border-radius: var(--zv-radius-s);
+  font-size: var(--zv-text-m);
+}
+.zv-kl-bewohner > .zv-kl-abschneiden {
+  flex: 1;
+}
+
+.zv-kl-ohne-zimmer {
+  margin-top: var(--zv-space-3);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  padding: var(--zv-space-2) var(--zv-space-4);
+  display: flex;
+  flex-direction: column;
+}
+.zv-kl-ohne-zimmer .zv-kl-bewohner {
+  margin: 0 calc(-1 * var(--zv-space-2));
+  padding: var(--zv-space-2);
+}
+
+/* --- Schmal --------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .zv-kl-zeile {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .zv-kl-amt,
+  .zv-kl-zimmer {
+    display: none;
+  }
+  .zv-kl-gruppe-zeile {
+    grid-template-columns: 96px minmax(0, 1fr) auto;
+  }
+  .zv-kl-nur-breit {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .zv-kl-raster {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--zv-space-2);
+  }
+  /* Auf dem Handy reicht in der Karte, was man zum Erkennen braucht. */
+  .zv-kl-karte {
+    padding: var(--zv-space-3);
+    gap: var(--zv-space-2);
+  }
+  .zv-kl-karte .zv-kl-angaben {
+    display: none;
+  }
+  .zv-kl-nur-handy {
+    display: inline-flex;
+  }
+  .zv-kl-karte .zv-kl-chips {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .zv-kl-zeile {
+    padding: var(--zv-space-2) var(--zv-space-3);
+    gap: var(--zv-space-2);
+  }
+  .zv-kl-chips-rechts .zv-pill-info,
+  .zv-kl-chips-rechts .zv-pill-vergeben {
+    display: none;
+  }
+  .zv-kl-gruppe-zeile {
+    grid-template-columns: 72px minmax(0, 1fr);
+    padding: var(--zv-space-2) var(--zv-space-3);
+  }
+  .zv-kl-hzl {
+    display: none;
+  }
+  .zv-kl-auslastung {
+    margin-left: 0;
+    width: 100%;
+  }
+  .zv-kl-balken {
+    flex: 1;
+  }
+}
+
+/* Modern: die Karte hebt sich beim Zeigen über den Schatten, nicht über
+   einen Rand (siehe 23-design-modern.css, „Schatten statt Rahmen“). */
+[data-design="modern"] .zv-kl-karte:hover {
+  border-color: transparent;
+  box-shadow: var(--zv-shadow-2);
+}
+[data-design="modern"] .zv-kl-karte.zv-kl-aktiv {
+  border-color: var(--zv-accent);
+}

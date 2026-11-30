@@ -1,5 +1,5 @@
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { AnwaerterDto, AnwaerterStatus, HzlRhythmus, KlientListEintragDto } from "@zimmerakte/shared";
+import type { AnwaerterDto, AnwaerterStatus, HzlRhythmus, KlientListEintragDto, ZimmerListEintragDto } from "@zimmerakte/shared";
 import { ANWAERTER_STATUS_LABEL, HZL_RHYTHMUS_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { formatDatum, heuteBerlin } from "../format";
@@ -30,6 +30,15 @@ import {
 import { KlientDetail } from "./KlientDetail";
 import type { ProtokollSprung } from "../components/ProtokollSprung";
 import { Datumsfeld } from "../components/Datumsfeld";
+import {
+  AnsichtPille,
+  KlientBelegung,
+  KlientKarten,
+  KlientKompakt,
+  KlientNachStandort,
+  standortFarbtoene,
+  useListenAnsicht,
+} from "./klient/KlientenAnsichten";
 
 
 // Die Ansicht wird jetzt ausschliesslich ueber die Navigation gewaehlt
@@ -115,6 +124,24 @@ export function Klienten({
   const [hzlFilter, setHzlFilter] = useState("");
   const [standortFilter, setStandortFilter] = useState("");
   const [zimmerFilter, setZimmerFilter] = useState("");
+
+  const [listenAnsicht, setListenAnsicht] = useListenAnsicht(ansicht === "archiv");
+  // Nur für „Nach Standort“ und „Belegung“ (freie Plätze). Schlägt das Laden
+  // fehl, gruppieren beide trotzdem -- nur ohne freie Plätze.
+  const [zimmer, setZimmer] = useState<ZimmerListEintragDto[] | null>(null);
+  const brauchtZimmer = ansicht === "aktiv" && (listenAnsicht === "standort" || listenAnsicht === "belegung");
+  useEffect(() => {
+    if (!brauchtZimmer) return;
+    let abgebrochen = false;
+    api
+      .zimmerListe()
+      .then((z) => !abgebrochen && setZimmer(z))
+      .catch(() => !abgebrochen && setZimmer(null));
+    return () => {
+      abgebrochen = true;
+    };
+  }, [brauchtZimmer, klienten]);
+  const farbtoene = useMemo(() => standortFarbtoene(klienten, zimmer), [klienten, zimmer]);
 
   function laden() {
     api
@@ -332,7 +359,12 @@ export function Klienten({
       )}
 
       <div className="zv-seiten-kopf">
-        <h2>{ANSICHT_TITEL[ansicht]}</h2>
+        <div className="zv-kl-titel">
+          <h2>{ANSICHT_TITEL[ansicht]}</h2>
+          {ansicht !== "anwaerter" && klienten.length > 0 && (
+            <AnsichtPille ansicht={listenAnsicht} archiv={ansicht === "archiv"} onWaehlen={setListenAnsicht} />
+          )}
+        </div>
         {ansicht === "aktiv" && (
           <button
             className="zv-btn"
@@ -471,7 +503,8 @@ export function Klienten({
           )}
           {klienten.length > 0 && (
             <div className="zv-sub-inline" aria-live="polite" style={{ marginBottom: "var(--zv-space-3)" }}>
-              {sichtbareKlienten.length} {sichtbareKlienten.length === 1 ? "Klient:in" : "Klient:innen"} · {KLIENT_SORTIERUNG_LABEL[sortierung]}
+              {sichtbareKlienten.length} {sichtbareKlienten.length === 1 ? "Klient:in" : "Klient:innen"} ·{" "}
+              {listenAnsicht === "standort" || listenAnsicht === "belegung" ? "nach Standort und Zimmer" : KLIENT_SORTIERUNG_LABEL[sortierung]}
             </div>
           )}
           {klienten.length === 0 ? (
@@ -482,6 +515,38 @@ export function Klienten({
             )
           ) : sichtbareKlienten.length === 0 ? (
             <Leerzustand icon={ILeerKlienten}>Keine Klient:innen für diese Auswahl.</Leerzustand>
+          ) : listenAnsicht === "karten" ? (
+            <KlientKarten
+              klienten={sichtbareKlienten}
+              ausgewaehltId={ausgewaehlterKlientId}
+              onOeffnen={setAusgewaehlterKlientId}
+              farbtoene={farbtoene}
+              archiv={ansicht === "archiv"}
+            />
+          ) : listenAnsicht === "kompakt" ? (
+            <KlientKompakt
+              klienten={sichtbareKlienten}
+              ausgewaehltId={ausgewaehlterKlientId}
+              onOeffnen={setAusgewaehlterKlientId}
+              farbtoene={farbtoene}
+              archiv={ansicht === "archiv"}
+              buchstaben={sortierung === "name-az" || sortierung === "name-za"}
+            />
+          ) : listenAnsicht === "standort" || listenAnsicht === "belegung" ? (
+            (() => {
+              const Ansicht = listenAnsicht === "standort" ? KlientNachStandort : KlientBelegung;
+              return (
+                <Ansicht
+                  klienten={sichtbareKlienten}
+                  alle={klienten}
+                  zimmer={zimmer}
+                  filterAktiv={klientFilterAktiv}
+                  ausgewaehltId={ausgewaehlterKlientId}
+                  onOeffnen={setAusgewaehlterKlientId}
+                  farbtoene={farbtoene}
+                />
+              );
+            })()
           ) : (
             <div className="zv-karten-liste" style={{ "--zv-liste-spalten": "2fr 1fr 1fr 1fr 1.3fr" } as CSSProperties}>
               <div className="zv-liste-kopf">
