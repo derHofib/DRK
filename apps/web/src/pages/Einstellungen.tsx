@@ -7,6 +7,7 @@ import {
   KLIENT_LOESCHFRIST_MAX_TAGE,
   KLIENT_LOESCHFRIST_MIN_TAGE,
   PASTELL_PALETTEN,
+  type ArbeitszeitRechteDto,
   type EinstellungenRechteDto,
   type KalenderStundenEinstellungenDto,
   type MandantDto,
@@ -18,6 +19,7 @@ import { MeinProfil } from "../components/MeinProfil";
 import { KalenderStundenKonto, KalenderStundenTraeger, KalenderStundenVormerkungen } from "../components/StundenKalenderEinstellungen";
 import { Sicherheit } from "./Sicherheit";
 import { DokumentAngaben } from "./DokumentAngaben";
+import { ArbeitszeitEinstellungen } from "../components/ArbeitszeitEinstellungen";
 import {
   IAnpassen,
   IBestaetigen,
@@ -40,6 +42,7 @@ import {
   IZurueckPfeil,
   IZuruecksetzen,
   IStunden,
+  IArbeitszeit,
   type IconKomponente,
 } from "../components/icons";
 import {
@@ -52,7 +55,7 @@ import {
 } from "../navigation";
 
 type KontoBereich = "profil" | "darstellung" | "kalender-stunden" | "anmeldung";
-type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "rueckmeldungen";
+type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "arbeitszeit" | "rueckmeldungen";
 type Bereich = KontoBereich | TraegerBereich;
 
 interface BereichEintrag<B extends Bereich> {
@@ -75,12 +78,15 @@ const KONTO_BEREICHE: BereichEintrag<KontoBereich>[] = [
  * Rueckmeldungen haengt bewusst am Datenschutz-Recht: dieselbe Pruefung
  * schuetzt dort das Speichern (setzeRueckmeldungWeitergabe).
  */
-const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof EinstellungenRechteDto })[] = [
+// "arbeitszeit" kommt nicht aus EinstellungenRechteDto, sondern aus den
+// Rechten der Arbeitszeit selbst (Regelwerk oder Lohnexport).
+const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof EinstellungenRechteDto | "arbeitszeit" })[] = [
   { wert: "erscheinungsbild", label: "Erscheinungsbild", icon: ITraeger, recht: "erscheinungsbild", beschreibung: "Trägerfarbe und Grundfarbe des dunklen Designs." },
   // Wer die Traegerfarbe pflegt, pflegt auch Logos und Angaben (gleiches Recht im Service).
   { wert: "dokumente", label: "Angaben für Dokumente", icon: IDokument, recht: "erscheinungsbild", beschreibung: "Logos und Trägerangaben, die PDF-Exporte verwenden können." },
   { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Fristen, nach denen Daten endgültig gelöscht werden." },
   { wert: "stunden", label: "Stunden", icon: IStunden, recht: "stunden", beschreibung: "Ob Kalendertermine als Betreuungszeit gebucht werden dürfen." },
+  { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit, recht: "arbeitszeit", beschreibung: "Regelwerk (Tarif, Betriebsvereinbarung), Dienstarten und Angaben für den Lohnexport." },
   { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "datenschutz", beschreibung: "Ob freigegebene Ideen und Fehler an den Hersteller gehen." },
 ];
 
@@ -120,6 +126,11 @@ export function Einstellungen({
   const [ansicht, setAnsicht] = useState<"liste" | "bereich">("liste");
   const [rechte, setRechte] = useState<EinstellungenRechteDto>(KEINE_TRAEGER_RECHTE);
   const [stunden, setStunden] = useState<KalenderStundenEinstellungenDto | null>(null);
+  const [azRechte, setAzRechte] = useState<ArbeitszeitRechteDto | null>(null);
+
+  useEffect(() => {
+    api.arbeitszeitRechte().then(setAzRechte).catch(() => setAzRechte(null));
+  }, []);
 
   useEffect(() => {
     api.stundenKalenderEinstellungen().then(setStunden).catch(() => setStunden(null));
@@ -138,7 +149,9 @@ export function Einstellungen({
     };
   }, []);
 
-  const traegerBereiche = TRAEGER_BEREICHE.filter((b) => rechte[b.recht]);
+  const traegerBereiche = TRAEGER_BEREICHE.filter((b) =>
+    b.recht === "arbeitszeit" ? !!azRechte && (azRechte.regelwerk || azRechte.lohnexport) : rechte[b.recht]
+  );
   // "Kalender & Stunden" nur, wer ueberhaupt Stunden buchen darf.
   const kontoBereiche = KONTO_BEREICHE.filter((b) => b.wert !== "kalender-stunden" || stunden?.darfBuchen);
   const alle: BereichEintrag<Bereich>[] = [...kontoBereiche, ...traegerBereiche];
@@ -273,6 +286,7 @@ export function Einstellungen({
             <KlientLoeschfrist mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />
           </div>
         )}
+        {aktuell.wert === "arbeitszeit" && azRechte && <ArbeitszeitEinstellungen rechte={azRechte} />}
         {aktuell.wert === "rueckmeldungen" && mandant && (
           <div className="zv-einstellungen-raster">
             <RueckmeldungWeitergabe mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />

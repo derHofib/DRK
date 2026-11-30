@@ -55,6 +55,7 @@ import { terminTypenVergessen } from "../kalender/terminTypen";
 import { NeuerEintragFenster } from "../components/NeuerEintrag";
 import { Dokumentation } from "./Dokumentation";
 import { Stunden } from "./Stunden";
+import { Arbeitszeit } from "./Arbeitszeit";
 import { Aufgaben } from "./Aufgaben";
 import { Vertretung } from "./Vertretung";
 import { Organigramm } from "./Organigramm";
@@ -154,6 +155,7 @@ const BREITE_REITER = new Set<Tab>([
   "mitarbeitende",
   "tagesberichte",
   "stunden",
+  "arbeitszeit",
   "aufgaben",
   "vertretung",
   "organigramm",
@@ -1064,6 +1066,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           {tab === "kassenbuch" && <Kassenbuch key={navZiel.nonce} ansicht="buchungen" startFilterKlientId={navZiel.kassenbuchKlientId} startNeueBuchung={navZiel.neueBuchung} />}
           {tab === "hzl" && <Kassenbuch ansicht="hzl" onUebergabeStarten={onUebergabeStarten} />}
           {tab === "stunden" && <Stunden key={navZiel.nonce} />}
+          {tab === "arbeitszeit" && <Arbeitszeit key={navZiel.nonce} />}
           {tab === "tagesberichte" && (
             <ProtokollSprungKontext.Provider value={protokollSprungWege}>
               <Dokumentation key={navZiel.nonce} startKlientId={navZiel.tagesberichtKlientId} />

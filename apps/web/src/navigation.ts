@@ -5,6 +5,7 @@
  * brauchen.
  */
 import {
+  IArbeitszeit,
   IAuszahlen,
   IAufgaben,
   IDashboard,
@@ -36,6 +37,7 @@ export type HauptReiter =
   | "kassenbuch"
   | "tagesberichte"
   | "stunden"
+  | "arbeitszeit"
   | "einstellungen";
 
 /**
@@ -101,7 +103,7 @@ export interface ReiterEintrag {
 export type MenueGruppeId = "arbeit" | "menschen" | "haus";
 
 export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptReiter[] }[] = [
-  { id: "arbeit", label: "Arbeit", reiter: ["dashboard", "nachrichten", "kalender", "aufgaben"] },
+  { id: "arbeit", label: "Arbeit", reiter: ["dashboard", "nachrichten", "kalender", "aufgaben", "arbeitszeit"] },
   { id: "menschen", label: "Menschen", reiter: ["klienten", "mitarbeitende"] },
   { id: "haus", label: "Haus", reiter: ["standorte", "tagesberichte", "stunden", "kassenbuch"] },
 ];
@@ -156,6 +158,9 @@ export const STANDARD_REITER: ReiterEintrag[] = [
   { wert: "nachrichten", label: "Nachrichten", icon: INachrichten },
   { wert: "kalender", label: "Kalender", icon: IKalender },
   { wert: "aufgaben", label: "Aufgaben", icon: IAufgaben },
+  // Eigene Arbeitszeit der Mitarbeitenden (migrations/0088) -- nicht zu
+  // verwechseln mit "Stunden", der Betreuungszeit an Klient:innen.
+  { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit },
   { wert: "klienten", label: "Klienten", icon: IKlienten },
   { wert: "mitarbeitende", label: "Mitarbeitende", icon: IMitarbeitende },
   { wert: "standorte", label: "Standorte", icon: IStandort },

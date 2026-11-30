@@ -147,6 +147,10 @@ import {
   Grid3x3,
   Layers,
   LockOpen,
+  Timer,
+  Play,
+  Square,
+  ArrowLeftRight,
   type LucideProps,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -183,6 +187,8 @@ export const IKassenbuch = baue(Wallet);
 export const IMitarbeitende = baue(IdCard);
 export const ITagesberichte = baue(NotebookPen);
 export const IStunden = baue(Clock);
+// Timer statt Clock: "Stunden" (Betreuungszeit an Klient:innen) traegt die Uhr schon.
+export const IArbeitszeit = baue(Timer);
 export const IEinstellungen = baue(Settings);
 export const IAufgaben = baue(ListChecks);
 export const IOrganigramm = baue(Network);
@@ -405,3 +411,8 @@ export const IEntsperrt = baue(LockOpen);
 export const IAusrichtungLinks = baue(AlignLeft);
 export const IAusrichtungMitte = baue(AlignCenter);
 export const IAusrichtungRechts = baue(AlignRight);
+
+/* Arbeitszeit: Stempelknoepfe */
+export const IDienstBeginn = baue(Play);
+export const IDienstEnde = baue(Square);
+export const IWechsel = baue(ArrowLeftRight);
