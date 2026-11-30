@@ -144,6 +144,7 @@ import {
   Workflow,
   X,
   Redo2,
+  Repeat,
   Grid3x3,
   Layers,
   LockOpen,
@@ -404,6 +405,8 @@ export const ISperre = baue(Lock);
 /* PDF-Designer */
 export const IRueckgaengig = IZurueckziehen;
 export const IWiederholen = baue(Redo2);
+/* Aufgaben: wiederkehrend (nicht IWiederholen -- das ist "Redo" im Designer) */
+export const IAufgabeWiederholung = baue(Repeat);
 export const IRaster = baue(Grid3x3);
 export const IEbenen = baue(Layers);
 export const IEntsperrt = baue(LockOpen);

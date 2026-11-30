@@ -20,6 +20,7 @@ import { KalenderStundenKonto, KalenderStundenTraeger, KalenderStundenVormerkung
 import { Sicherheit } from "./Sicherheit";
 import { DokumentAngaben } from "./DokumentAngaben";
 import { ArbeitszeitEinstellungen } from "../components/ArbeitszeitEinstellungen";
+import { BuchhaltungEinstellungen } from "../components/BuchhaltungEinstellungen";
 import {
   IAnpassen,
   IBestaetigen,
@@ -35,6 +36,7 @@ import {
   ISpeichern,
   ITraeger,
   IDokument,
+  IKassenbuch,
   IVerschiebenHoch,
   IVerschiebenRunter,
   IZiehen,
@@ -55,7 +57,7 @@ import {
 } from "../navigation";
 
 type KontoBereich = "profil" | "darstellung" | "kalender-stunden" | "anmeldung";
-type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "arbeitszeit" | "rueckmeldungen";
+type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "buchhaltung" | "arbeitszeit" | "rueckmeldungen";
 type Bereich = KontoBereich | TraegerBereich;
 
 interface BereichEintrag<B extends Bereich> {
@@ -87,10 +89,13 @@ const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof Einstel
   { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Fristen, nach denen Daten endgültig gelöscht werden." },
   { wert: "stunden", label: "Stunden", icon: IStunden, recht: "stunden", beschreibung: "Ob Kalendertermine als Betreuungszeit gebucht werden dürfen." },
   { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit, recht: "arbeitszeit", beschreibung: "Regelwerk (Tarif, Betriebsvereinbarung), Dienstarten und Angaben für den Lohnexport." },
+  { wert: "buchhaltung", label: "Buchhaltung (DATEV)", icon: IKassenbuch, recht: "buchhaltung", beschreibung: "Wie das Kassenbuch an die Buchhaltung bzw. Steuerkanzlei geht." },
   { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "datenschutz", beschreibung: "Ob freigegebene Ideen und Fehler an den Hersteller gehen." },
 ];
 
-const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false };
+export const EINSTELLUNGEN_BEREICH_SPEICHER = "zv-einstellungen-bereich";
+
+const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false, buchhaltung: false, datevExport: false };
 
 /**
  * Zwei Gruppen statt einer Reiterleiste: "Mein Konto" gilt nur fuer die
@@ -120,7 +125,17 @@ export function Einstellungen({
   onMenuReihenfolgeAendern: (reihenfolge: HauptReiter[]) => void;
   onOrganisatorischOeffnen: (ziel: "standorte-verwalten" | "buchungstypen") => void;
 }) {
-  const [bereich, setBereich] = useState<Bereich>("profil");
+  // Ein Sprung von einer anderen Seite (z. B. "Konten einstellen" im
+  // DATEV-Export) legt den Zielbereich einmalig hier ab.
+  const [bereich, setBereich] = useState<Bereich>(() => {
+    try {
+      const ziel = sessionStorage.getItem(EINSTELLUNGEN_BEREICH_SPEICHER);
+      sessionStorage.removeItem(EINSTELLUNGEN_BEREICH_SPEICHER);
+      return (ziel as Bereich | null) ?? "profil";
+    } catch {
+      return "profil";
+    }
+  });
   // Nur auf schmalen Bildschirmen relevant: dort ist entweder die Liste oder
   // ein Bereich zu sehen (app.css, .zv-einstellungen[data-ansicht]).
   const [ansicht, setAnsicht] = useState<"liste" | "bereich">("liste");
@@ -287,6 +302,11 @@ export function Einstellungen({
           </div>
         )}
         {aktuell.wert === "arbeitszeit" && azRechte && <ArbeitszeitEinstellungen rechte={azRechte} />}
+        {aktuell.wert === "buchhaltung" && (
+          <div className="zv-einstellungen-raster">
+            <BuchhaltungEinstellungen />
+          </div>
+        )}
         {aktuell.wert === "rueckmeldungen" && mandant && (
           <div className="zv-einstellungen-raster">
             <RueckmeldungWeitergabe mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />

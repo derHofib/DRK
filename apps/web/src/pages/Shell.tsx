@@ -49,6 +49,8 @@ import { StandortRaeume } from "./StandortRaeume";
 import { Klienten } from "./Klienten";
 import { Mitarbeitende } from "./Mitarbeitende";
 import { Kassenbuch } from "./Kassenbuch";
+import { DatevExport } from "./DatevExport";
+import { EINSTELLUNGEN_BEREICH_SPEICHER } from "./Einstellungen";
 import type { UebergabeStart } from "./HzlUebergabe";
 import { Befehl, Befehlspalette, zuletztLoeschen, zuletztMerken } from "../components/Befehlspalette";
 import { terminTypenVergessen } from "../kalender/terminTypen";
@@ -149,6 +151,7 @@ const BREITE_REITER = new Set<Tab>([
   "standorte",
   "kassenbuch",
   "hzl",
+  "datev-export",
   "klienten",
   "nachrichten",
   "kalender",
@@ -266,7 +269,10 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   // Seitenleiste ein einziger Eintrag bleibt.
   // Leere Liste = alle Standorte (gruppiert), siehe StandortMehrfachFilter.
   const [belegungStandortIds, setBelegungStandortIds] = useState<string[]>([]);
-  const unterpunkteVon = (haupt: HauptReiter): UnterpunktEintrag[] | undefined => UNTERPUNKTE[haupt];
+  // DATEV-Export nur mit buchhaltung.datev-export; traegerRechte wird weiter
+  // unten geladen, die Funktion laeuft erst beim Rendern bzw. bei Klicks.
+  const unterpunktSichtbar = (u: UnterpunktEintrag) => u.wert !== "datev-export" || !!traegerRechte?.datevExport;
+  const unterpunkteVon = (haupt: HauptReiter): UnterpunktEintrag[] | undefined => UNTERPUNKTE[haupt]?.filter(unterpunktSichtbar);
   // Alle Hauptpunkte in Menuereihenfolge (Gruppen nacheinander, Einstellungen
   // zuletzt) -- Grundlage fuer "Mehr" auf dem Handy und fuer Panel-Titel.
   const REITER = [
@@ -566,6 +572,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     ...STANDARD_REITER.map((r) => ({ schluessel: `nav:${r.wert}`, titel: r.label, icon: r.icon, ausfuehren: () => geheZu(r.wert) })),
     ...Object.values(UNTERPUNKTE)
       .flat()
+      .filter(unterpunktSichtbar)
       .map((u) => ({ schluessel: `nav:${u.wert}`, titel: u.label, icon: u.icon, ausfuehren: () => geheZu(u.wert) })),
     ...organisatorisch.map((o) => ({ schluessel: `nav:${o.wert}`, titel: o.label, hinweis: "Organisatorisch", icon: o.icon, ausfuehren: () => geheZu(o.wert) })),
     ...standorte.map((st) => ({
@@ -1065,6 +1072,18 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           {tab === "klienten" && <Klienten key={navZiel.nonce} ansicht={klientenAnsicht} onAnsichtChange={setKlientenAnsicht} oeffneKlientId={navZiel.klientId} oeffneProtokoll={navZiel.protokollSprung} />}
           {tab === "kassenbuch" && <Kassenbuch key={navZiel.nonce} ansicht="buchungen" startFilterKlientId={navZiel.kassenbuchKlientId} startNeueBuchung={navZiel.neueBuchung} />}
           {tab === "hzl" && <Kassenbuch ansicht="hzl" onUebergabeStarten={onUebergabeStarten} />}
+          {tab === "datev-export" && (
+            <DatevExport
+              onEinstellungenOeffnen={
+                traegerRechte?.buchhaltung
+                  ? () => {
+                      sessionStorage.setItem(EINSTELLUNGEN_BEREICH_SPEICHER, "buchhaltung");
+                      geheZu("einstellungen");
+                    }
+                  : undefined
+              }
+            />
+          )}
           {tab === "stunden" && <Stunden key={navZiel.nonce} />}
           {tab === "arbeitszeit" && <Arbeitszeit key={navZiel.nonce} />}
           {tab === "tagesberichte" && (

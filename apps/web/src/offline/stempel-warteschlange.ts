@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiFehler, api, tokenBenutzerId, type ArbeitszeitStempelEingabe } from "../api/client";
 
 /**
- * Offline-Warteschlange fuer Stempeldruecke (Arbeitszeit, migrations/0088).
+ * Offline-Warteschlange fuer Stempeldruecke (Arbeitszeit, migrations/0090).
  *
  * Anders als beim Kassenbuch (offline/warteschlange.ts) geht ein Druck hier
  * ZUERST direkt an den Server: nur so steht er als "erfasst" mit der

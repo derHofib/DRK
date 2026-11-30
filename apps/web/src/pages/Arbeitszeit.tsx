@@ -50,7 +50,7 @@ import {
 import { stempeln, stempelVerwerfen, uebertragen, useStempelWarteschlange } from "../offline/stempel-warteschlange";
 
 /**
- * Arbeitszeit der Mitarbeitenden (migrations/0088, Konzept in
+ * Arbeitszeit der Mitarbeitenden (migrations/0090, Konzept in
  * /mnt/project-files/zeiterfassung). Vier Reiter: der eigene Dienst (stempeln),
  * der eigene Monat (Nachweis, Nachtrag, Bestaetigen), das Team (Leitung:
  * Hinweise, Abzeichnen, Korrektur) und der Lohnexport.

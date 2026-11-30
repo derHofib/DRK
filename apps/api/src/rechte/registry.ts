@@ -136,7 +136,7 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "kalender", aktion: "typen-verwalten" },
 
 
-  // Arbeitszeiterfassung der Mitarbeitenden (migrations/0088). "erfassen"
+  // Arbeitszeiterfassung der Mitarbeitenden (migrations/0090). "erfassen"
   // gilt fuer die eigene Zeit. Fremde Zeit sehen, korrigieren und Monate
   // abzeichnen ist sensibel: das sind Beschaeftigtendaten, und eine Korrektur
   // veraendert einen Nachweis, fuer den der Traeger haftet (ArbZG, § 22).
@@ -162,6 +162,14 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   // Heutiges ROLLEN_MIT_STATUSWECHSEL (rechnung.service.ts).
   { modul: "rechnungen", aktion: "ansehen" },
   { modul: "rechnungen", aktion: "status-wechseln" },
+
+  // DATEV-Export des Kassenbuchs (migrations/0088). Getrennt von
+  // "kassenbuch", weil die Kontenzuordnung Buchhaltungswissen ist und der
+  // Export die Buchungen ALLER Standorte enthaelt -- wer ihn erstellt, sieht
+  // mehr als mit "kassenbuch.ansehen". Beides sensibel: der Stapel verlaesst
+  // den Traeger, und Konten bestimmen, wie die Kanzlei das Geld verbucht.
+  { modul: "buchhaltung", aktion: "einstellen", sensibel: true },
+  { modul: "buchhaltung", aktion: "datev-export", sensibel: true },
 
   // Heutiges ROLLEN_MIT_BRANDING (mandant.service.ts) -- bewusst eigenes
   // Modul statt "organigramm.bearbeiten": Trägerfarbe/Branding ist fachlich

@@ -40,6 +40,11 @@ import type {
   ProtokollKurzDto,
   DokumentationsAngebotDto,
   AnwaerterDto,
+  DatevEinstellungDto,
+  DatevEinstellungenDto,
+  DatevExportDto,
+  DatevVerlaufDto,
+  DatevVorpruefungDto,
   EinstellungenRechteDto,
   RueckmeldungBerechtigungDto,
   RueckmeldungDetailDto,
@@ -81,6 +86,7 @@ import type {
   AufgabeDto,
   AufgabenAnzahlDto,
   AufgabePrioritaet,
+  AufgabeWiederholung,
   BelegungsverlaufEintragDto,
   BenutzerListEintragDto,
   DashboardDto,
@@ -653,6 +659,18 @@ export const api = {
   sammelPdf: (eintraege: { protokollId: string; exportId: string }[]) => pdfAnfordern("/protokolle/sammel-pdf", { eintraege }),
   einstellungenRechte: () => request<EinstellungenRechteDto>("/mandant/me/einstellungen-rechte"),
 
+  // DATEV-Export (Kassenbuch -> Buchhaltung, migrations/0088)
+  datevEinstellungen: () => request<DatevEinstellungenDto>("/buchhaltung/datev/einstellungen"),
+  datevEinstellungenSpeichern: (payload: {
+    einstellung: DatevEinstellungDto;
+    kassen: { standortId: string; konto: number | null }[];
+    typen: { typId: string; gegenkonto: number | null; buSchluessel: string | null }[];
+  }) => request<DatevEinstellungenDto>("/buchhaltung/datev/einstellungen", { method: "PUT", body: JSON.stringify(payload) }),
+  datevVorpruefung: (monat: string) => request<DatevVorpruefungDto>(`/buchhaltung/datev/vorpruefung?monat=${monat}`),
+  datevExportieren: (monat: string) => request<DatevExportDto>("/buchhaltung/datev/exporte", { method: "POST", body: JSON.stringify({ monat }) }),
+  datevVerlauf: () => request<DatevVerlaufDto>("/buchhaltung/datev/exporte"),
+  datevExportHerunterladen: (id: string, dateiname: string) => dateiHerunterladen(`/buchhaltung/datev/exporte/${id}/datei`, dateiname),
+
   // Rueckmeldungen (Idee/Fehler melden, Freigabe durch die Geschaeftsfuehrung)
   rueckmeldungMelden: (eingabe: {
     art: RueckmeldungArt;
@@ -1059,6 +1077,7 @@ export const api = {
 
   aufgabenListe: (filter?: {
     zimmerId?: string;
+    standortId?: string;
     zugewiesenAn?: string;
     nurEigene?: boolean;
     offen?: boolean;
@@ -1069,6 +1088,7 @@ export const api = {
   }) => {
     const params = new URLSearchParams();
     if (filter?.zimmerId) params.set("zimmerId", filter.zimmerId);
+    if (filter?.standortId) params.set("standortId", filter.standortId);
     if (filter?.zugewiesenAn) params.set("zugewiesenAn", filter.zugewiesenAn);
     if (filter?.nurEigene) params.set("nurEigene", "true");
     if (filter?.offen !== undefined) params.set("offen", String(filter.offen));
@@ -1085,7 +1105,12 @@ export const api = {
     beschreibung?: string;
     prioritaet?: AufgabePrioritaet;
     faelligAm?: string;
+    faelligUm?: string;
+    wiederholung?: AufgabeWiederholung;
+    wiederholungIntervall?: number;
     zimmerId?: string;
+    standortId?: string;
+    raumId?: string;
     zugewiesenAn?: string;
   }) => request<AufgabeDto>("/aufgaben", { method: "POST", body: JSON.stringify(payload) }),
   aufgabeAktualisieren: (
@@ -1094,6 +1119,9 @@ export const api = {
       titel?: string;
       beschreibung?: string | null;
       faelligAm?: string | null;
+      faelligUm?: string | null;
+      wiederholung?: AufgabeWiederholung | null;
+      wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
       zugewiesenAn?: string | null;
     }
@@ -1320,7 +1348,7 @@ export const api = {
     request<KlientEmailAenderungLinkDto>(`/klienten/${klientId}/zugang/email-aendern-link`, { method: "POST" }),
   klientZugangAktivSetzen: (klientId: string, aktiv: boolean) =>
     request<KlientZugangDto>(`/klienten/${klientId}/zugang`, { method: "PATCH", body: JSON.stringify({ aktiv }) }),
-  // Arbeitszeit der Mitarbeitenden (migrations/0088)
+  // Arbeitszeit der Mitarbeitenden (migrations/0090)
   arbeitszeitRechte: () => request<ArbeitszeitRechteDto>("/arbeitszeit/rechte"),
   arbeitszeitStatus: () => request<ArbeitszeitStatusDto>("/arbeitszeit/status"),
   // idempotenzSchluessel: von der Stempel-Warteschlange

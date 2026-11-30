@@ -1,12 +1,43 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { TenantContext, requireTenantContext } from "../common/tenant-context";
-import { ermittleErlaubteStandortIds } from "../common/standort-restriction";
+import { ermittleErlaubteStandortIds, standortIstErlaubt } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
 import { heuteBerlin } from "../common/heute";
 
 export type AufgabePrioritaet = "niedrig" | "normal" | "hoch";
+import type { AufgabeBezug, AufgabeWiederholung } from "@zimmerakte/shared";
+export type { AufgabeBezug, AufgabeWiederholung };
+
+const WIEDERHOLUNG_INTERVALL: Record<AufgabeWiederholung, string> = {
+  taeglich: "1 day",
+  woechentlich: "1 week",
+  monatlich: "1 month",
+  jaehrlich: "1 year",
+};
+
+/**
+ * Der Standort einer Aufgabe, egal an welcher Ebene sie haengt. Steht an
+ * EINER Stelle, weil Liste, Rechtepruefung und Zaehler dieselbe Ableitung
+ * brauchen -- erwartet die Aliase a (aufgabe), r (standort_raum), z (zimmer).
+ */
+const ORT_STANDORT_SQL = "COALESCE(a.standort_id, r.standort_id, z.standort_id)";
+const ORT_JOINS_SQL = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
+      LEFT JOIN standort_raum r ON r.id = a.raum_id`;
+
+/**
+ * Standort-Schranke (Ebene 2) mit einer Ausnahme: was mir zugewiesen ist
+ * oder was ich selbst angelegt habe, sehe ich immer. Sonst verschwaende
+ * eine Aufgabe, die die Leitung mir fuer eine andere Einrichtung zuweist,
+ * aus "Meine Aufgaben", waehrend die Badge sie mitzaehlt (zaehleOffene()
+ * richtet "eigene" schon immer nur nach der Zuweisung). Wer zugewiesen
+ * ist, muss Titel und Ort sehen, um die Aufgabe erledigen zu koennen.
+ */
+function sichtbarkeitSql(erlaubteParam: string, benutzerParam: string): string {
+  return `(${ORT_STANDORT_SQL} IS NULL OR ${ORT_STANDORT_SQL} = ANY(${erlaubteParam})
+           OR a.zugewiesen_an = ${benutzerParam} OR a.erstellt_von = ${benutzerParam})`;
+}
 
 export interface AufgabeEintrag {
   id: string;
@@ -14,8 +45,17 @@ export interface AufgabeEintrag {
   beschreibung: string | null;
   prioritaet: AufgabePrioritaet;
   faelligAm: string | null;
+  /** "HH:MM" oder null; nur zusammen mit faelligAm. */
+  faelligUm: string | null;
+  wiederholung: AufgabeWiederholung | null;
+  wiederholungIntervall: number;
+  bezug: AufgabeBezug;
   zimmerId: string | null;
   zimmerNummer: string | null;
+  raumId: string | null;
+  raumName: string | null;
+  /** Standort der Aufgabe, bei Raum/Zimmer abgeleitet. */
+  standortId: string | null;
   standortName: string | null;
   zugewiesenAn: string | null;
   zugewiesenAnName: string | null;
@@ -44,6 +84,8 @@ export interface AufgabenAnzahl {
 interface AufgabeFilter {
   id?: string;
   zimmerId?: string;
+  /** Alle Aufgaben einer Einrichtung, auf jeder Ebene (Einrichtung, Raum, Zimmer). */
+  standortId?: string;
   zugewiesenAn?: string;
   nurEigene?: boolean;
   offen?: boolean;
@@ -58,6 +100,7 @@ interface AufgabeRoh {
   zugewiesenAn: string | null;
   zimmerId: string | null;
   erledigtAm: string | null;
+  wiederholung: AufgabeWiederholung | null;
 }
 
 @Injectable()
@@ -119,20 +162,37 @@ export class AufgabeService {
     beschreibung?: string;
     prioritaet?: AufgabePrioritaet;
     faelligAm?: string;
+    faelligUm?: string;
+    wiederholung?: AufgabeWiederholung;
+    wiederholungIntervall?: number;
     zimmerId?: string;
+    standortId?: string;
+    raumId?: string;
     zugewiesenAn?: string;
   }): Promise<AufgabeEintrag> {
     const ctx = requireTenantContext();
+    pruefeTerminAngaben(input.faelligAm ?? null, input.faelligUm ?? null, input.wiederholung ?? null);
+    if ([input.zimmerId, input.standortId, input.raumId].filter(Boolean).length > 1) {
+      throw new BadRequestException("Eine Aufgabe hängt an genau einer Stelle: Einrichtung, Raum oder Zimmer.");
+    }
     return this.db.withTenant(async (client) => {
       if (input.zimmerId) {
         await this.pruefeZimmerErlaubt(client, ctx, input.zimmerId);
+      }
+      if (input.standortId && !(await standortIstErlaubt(client, ctx.benutzerId, input.standortId))) {
+        throw new NotFoundException("Einrichtung nicht gefunden.");
+      }
+      if (input.raumId) {
+        await this.pruefeRaumErlaubt(client, ctx, input.raumId);
       }
       if (input.zugewiesenAn) {
         await this.pruefeBenutzerErlaubt(client, input.zugewiesenAn);
       }
       const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, zimmer_id, zugewiesen_an, erstellt_von)
-         VALUES ($1, $2, $3, COALESCE($4::aufgabe_prioritaet, 'normal'), $5, $6, $7, $8)
+        `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, zimmer_id, zugewiesen_an, erstellt_von,
+                              standort_id, raum_id, faellig_um, wiederholung, wiederholung_intervall, wiederholung_anker)
+         VALUES ($1, $2, $3, COALESCE($4::aufgabe_prioritaet, 'normal'), $5, $6, $7, $8,
+                 $9, $10, $11, $12::aufgabe_wiederholung, $13, CASE WHEN $12::text IS NULL THEN NULL ELSE $5::date END)
          RETURNING id`,
         [
           ctx.mandantId,
@@ -143,6 +203,11 @@ export class AufgabeService {
           input.zimmerId ?? null,
           input.zugewiesenAn ?? null,
           ctx.benutzerId,
+          input.standortId ?? null,
+          input.raumId ?? null,
+          input.faelligUm ?? null,
+          input.wiederholung ?? null,
+          input.wiederholungIntervall ?? 1,
         ]
       );
       return this.findeEinzelne(client, ctx, rows[0].id);
@@ -165,6 +230,9 @@ export class AufgabeService {
       titel?: string;
       beschreibung?: string | null;
       faelligAm?: string | null;
+      faelligUm?: string | null;
+      wiederholung?: AufgabeWiederholung | null;
+      wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
       zugewiesenAn?: string | null;
     }
@@ -197,12 +265,41 @@ export class AufgabeService {
       if (input.titel !== undefined) setze("titel", input.titel);
       if ("beschreibung" in input) setze("beschreibung", input.beschreibung);
       if ("faelligAm" in input) setze("faellig_am", input.faelligAm);
+      if ("faelligUm" in input) setze("faellig_um", input.faelligUm);
+      if ("wiederholung" in input) setze("wiederholung", input.wiederholung);
+      if (input.wiederholungIntervall !== undefined) setze("wiederholung_intervall", input.wiederholungIntervall);
       if (input.prioritaet !== undefined) setze("prioritaet", input.prioritaet);
       if ("zugewiesenAn" in input) setze("zugewiesen_an", input.zugewiesenAn);
+      // Neuer Tag oder neue Regel: ab jetzt wird von diesem Tag aus
+      // gerechnet. Ohne Wiederholung kein Anker (CHECK in 0089).
+      if ("faelligAm" in input || "wiederholung" in input) {
+        const platz = (wert: unknown) => {
+          werte.push(wert);
+          return `$${werte.length}`;
+        };
+        const regel = "wiederholung" in input ? `${platz(input.wiederholung)}::text` : "wiederholung::text";
+        const tag = "faelligAm" in input ? `${platz(input.faelligAm)}::date` : "faellig_am";
+        felder.push(`wiederholung_anker = CASE WHEN ${regel} IS NULL THEN NULL ELSE ${tag} END`);
+      }
+      // Uhrzeit faellt weg, wenn der Tag entfernt wird -- sonst scheitert
+      // das Entfernen des Tages am CHECK, obwohl die Person nur "ohne
+      // Termin" wollte.
+      if ("faelligAm" in input && input.faelligAm === null && !("faelligUm" in input)) {
+        felder.push("faellig_um = NULL");
+      }
 
       if (felder.length > 0) {
         werte.push(id);
-        await client.query(`UPDATE aufgabe SET ${felder.join(", ")} WHERE id = $${werte.length}`, werte);
+        try {
+          await client.query(`UPDATE aufgabe SET ${felder.join(", ")} WHERE id = $${werte.length}`, werte);
+        } catch (err) {
+          // Die CHECKs aus 0089 (Uhrzeit/Wiederholung brauchen einen Tag)
+          // sind die Wahrheit; hier nur die Meldung lesbar machen statt 500.
+          if ((err as { code?: string }).code === "23514") {
+            throw new BadRequestException("Uhrzeit und Wiederholung brauchen ein Fälligkeitsdatum.");
+          }
+          throw err;
+        }
       }
       return this.findeEinzelne(client, ctx, id);
     });
@@ -232,6 +329,9 @@ export class AufgabeService {
       if (rowCount === 0) {
         throw new ConflictException("Diese Aufgabe wurde bereits erledigt.");
       }
+      if (roh.wiederholung) {
+        await this.naechsteAnlegen(client, id);
+      }
       return this.findeEinzelne(client, ctx, id);
     });
   }
@@ -245,6 +345,53 @@ export class AufgabeService {
       }
       await client.query("DELETE FROM aufgabe WHERE id = $1", [id]);
     });
+  }
+
+  /**
+   * Naechste Instanz einer wiederkehrenden Aufgabe. Gerechnet wird vom
+   * Anker aus in ganzen Schritten (Begruendung in 0089), und zwar bis zum
+   * ersten Termin NACH heute: wer eine woechentliche Aufgabe drei Wochen
+   * zu spaet erledigt, bekommt die naechste kommende, nicht drei
+   * ueberfaellige auf einmal. Erstellt_von bleibt die urspruengliche
+   * Person, damit eine persoenliche Aufgabe fuer dieselben Leute sichtbar
+   * bleibt (RLS in 0033/0089 haengt an erstellt_von).
+   *
+   * Ein Verlaufsbezug (klient_eintrag_id) wird nicht mitgenommen: der
+   * naechste Schritt aus einem Eintrag ist einmalig.
+   */
+  private async naechsteAnlegen(client: PoolClient, vorgaengerId: string): Promise<void> {
+    const { rows } = await client.query<{ wiederholung: AufgabeWiederholung; wiederholung_intervall: number; wiederholung_anker: string; faellig_am: string }>(
+      "SELECT wiederholung, wiederholung_intervall, wiederholung_anker, faellig_am FROM aufgabe WHERE id = $1",
+      [vorgaengerId]
+    );
+    const v = rows[0];
+    const schritt = WIEDERHOLUNG_INTERVALL[v.wiederholung];
+    // Mindestens ein Schritt nach dem bisherigen Termin, auch wenn er in
+    // der Zukunft lag (vorzeitig erledigt).
+    await client.query(
+      `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, faellig_um, zimmer_id, standort_id, raum_id,
+                            zugewiesen_an, erstellt_von, wiederholung, wiederholung_intervall, wiederholung_anker, vorgaenger_id)
+       SELECT a.mandant_id, a.titel, a.beschreibung, a.prioritaet, n.tag, a.faellig_um, a.zimmer_id, a.standort_id, a.raum_id,
+              a.zugewiesen_an, a.erstellt_von, a.wiederholung, a.wiederholung_intervall, a.wiederholung_anker, a.id
+       FROM aufgabe a,
+       LATERAL (
+         SELECT (a.wiederholung_anker + k * a.wiederholung_intervall * $2::interval)::date AS tag
+         FROM generate_series(1, 40000) k
+         WHERE (a.wiederholung_anker + k * a.wiederholung_intervall * $2::interval)::date > GREATEST(a.faellig_am, $3::date)
+         ORDER BY k LIMIT 1
+       ) n
+       WHERE a.id = $1
+       ON CONFLICT (vorgaenger_id) DO NOTHING`,
+      [vorgaengerId, schritt, heuteBerlin()]
+    );
+  }
+
+  private async pruefeRaumErlaubt(client: PoolClient, ctx: TenantContext, raumId: string): Promise<void> {
+    const erlaubteStandorte = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
+    const { rows } = await client.query<{ standort_id: string }>("SELECT standort_id FROM standort_raum WHERE id = $1", [raumId]);
+    if (rows.length === 0 || (erlaubteStandorte && !erlaubteStandorte.includes(rows[0].standort_id))) {
+      throw new NotFoundException("Raum nicht gefunden.");
+    }
   }
 
   // Wer eine fremde Zimmer-Aufgabe voll bearbeiten/loeschen/erledigen darf,
@@ -290,9 +437,11 @@ export class AufgabeService {
       zimmer_id: string | null;
       erledigt_am: string | null;
       standort_id: string | null;
+      wiederholung: AufgabeWiederholung | null;
     }>(
-      `SELECT a.erstellt_von, a.zugewiesen_an, a.zimmer_id, a.erledigt_am, z.standort_id
-       FROM aufgabe a LEFT JOIN zimmer z ON z.id = a.zimmer_id
+      `SELECT a.erstellt_von, a.zugewiesen_an, a.zimmer_id, a.erledigt_am, a.wiederholung,
+              ${ORT_STANDORT_SQL} AS standort_id
+       FROM aufgabe a ${ORT_JOINS_SQL}
        WHERE a.id = $1`,
       [id]
     );
@@ -301,13 +450,20 @@ export class AufgabeService {
     // faellt zu Recht auf denselben 404.
     if (rows.length === 0) throw new NotFoundException("Aufgabe nicht gefunden.");
     const r = rows[0];
-    if (r.standort_id) {
+    const eigene = r.erstellt_von === ctx.benutzerId || r.zugewiesen_an === ctx.benutzerId;
+    if (r.standort_id && !eigene) {
       const erlaubteStandorte = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
       if (erlaubteStandorte && !erlaubteStandorte.includes(r.standort_id)) {
         throw new NotFoundException("Aufgabe nicht gefunden.");
       }
     }
-    return { erstelltVon: r.erstellt_von, zugewiesenAn: r.zugewiesen_an, zimmerId: r.zimmer_id, erledigtAm: r.erledigt_am };
+    return {
+      erstelltVon: r.erstellt_von,
+      zugewiesenAn: r.zugewiesen_an,
+      zimmerId: r.zimmer_id,
+      erledigtAm: r.erledigt_am,
+      wiederholung: r.wiederholung,
+    };
   }
 
   private async findeEinzelne(client: PoolClient, ctx: TenantContext, id: string): Promise<AufgabeEintrag> {
@@ -336,10 +492,11 @@ export class AufgabeService {
     };
 
     if (erlaubteStandorte) {
-      bedingungen.push(`(a.zimmer_id IS NULL OR z.standort_id = ANY(${param(erlaubteStandorte)}))`);
+      bedingungen.push(sichtbarkeitSql(param(erlaubteStandorte), param(ctx.benutzerId)));
     }
     if (filter.id) bedingungen.push(`a.id = ${param(filter.id)}`);
     if (filter.zimmerId) bedingungen.push(`a.zimmer_id = ${param(filter.zimmerId)}`);
+    if (filter.standortId) bedingungen.push(`${ORT_STANDORT_SQL} = ${param(filter.standortId)}`);
     if (filter.zugewiesenAn) bedingungen.push(`a.zugewiesen_an = ${param(filter.zugewiesenAn)}`);
     if (filter.nurEigene) {
       const p = param(ctx.benutzerId);
@@ -358,21 +515,23 @@ export class AufgabeService {
     // nicht am Anfang -- NULLS LAST ist bei ASC nicht der SQL-Standard.
     const orderBy =
       filter.sortierung === "prioritaet"
-        ? "ORDER BY CASE a.prioritaet WHEN 'hoch' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, a.faellig_am ASC NULLS LAST"
-        : "ORDER BY a.faellig_am ASC NULLS LAST, CASE a.prioritaet WHEN 'hoch' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END";
+        ? "ORDER BY CASE a.prioritaet WHEN 'hoch' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, a.faellig_am ASC NULLS LAST, a.faellig_um ASC NULLS LAST"
+        : "ORDER BY a.faellig_am ASC NULLS LAST, a.faellig_um ASC NULLS LAST, CASE a.prioritaet WHEN 'hoch' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END";
 
     const { rows } = await client.query(
       `
       SELECT
         a.id, a.titel, a.beschreibung, a.prioritaet, a.faellig_am,
-        a.zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name,
+        to_char(a.faellig_um, 'HH24:MI') AS faellig_um, a.wiederholung, a.wiederholung_intervall,
+        a.standort_id AS eigener_standort_id, a.raum_id, r.name AS raum_name,
+        a.zimmer_id, z.nummer AS zimmer_nummer, s.id AS standort_id, s.name AS standort_name,
         a.zugewiesen_an, zb.name AS zugewiesen_an_name,
         a.erstellt_von, eb.name AS erstellt_von_name,
         a.erledigt_am, ab.name AS erledigt_von_name,
         a.erstellt_am
       FROM aufgabe a
-      LEFT JOIN zimmer z ON z.id = a.zimmer_id
-      LEFT JOIN standort s ON s.id = z.standort_id
+      ${ORT_JOINS_SQL}
+      LEFT JOIN standort s ON s.id = ${ORT_STANDORT_SQL}
       LEFT JOIN benutzer zb ON zb.id = a.zugewiesen_an
       JOIN benutzer eb ON eb.id = a.erstellt_von
       LEFT JOIN benutzer ab ON ab.id = a.erledigt_von
@@ -396,8 +555,15 @@ function zuEintrag(r: any, darfBearbeiten: boolean): AufgabeEintrag {
     beschreibung: r.beschreibung,
     prioritaet: r.prioritaet,
     faelligAm: r.faellig_am,
+    faelligUm: r.faellig_um,
+    wiederholung: r.wiederholung,
+    wiederholungIntervall: r.wiederholung_intervall,
+    bezug: r.zimmer_id ? "zimmer" : r.raum_id ? "raum" : r.eigener_standort_id ? "einrichtung" : "persoenlich",
     zimmerId: r.zimmer_id,
     zimmerNummer: r.zimmer_nummer,
+    raumId: r.raum_id,
+    raumName: r.raum_name,
+    standortId: r.standort_id,
     standortName: r.standort_name,
     zugewiesenAn: r.zugewiesen_an,
     zugewiesenAnName: r.zugewiesen_an_name,
@@ -408,4 +574,10 @@ function zuEintrag(r: any, darfBearbeiten: boolean): AufgabeEintrag {
     erstelltAm: r.erstellt_am,
     darfBearbeiten,
   };
+}
+
+function pruefeTerminAngaben(faelligAm: string | null, faelligUm: string | null, wiederholung: AufgabeWiederholung | null) {
+  if ((faelligUm || wiederholung) && !faelligAm) {
+    throw new BadRequestException("Uhrzeit und Wiederholung brauchen ein Fälligkeitsdatum.");
+  }
 }

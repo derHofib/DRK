@@ -1,5 +1,5 @@
 /**
- * Arbeitszeiterfassung (Migration 0088): Rechnung nach ArbZG, Stempeln,
+ * Arbeitszeiterfassung (Migration 0090): Rechnung nach ArbZG, Stempeln,
  * Nachtrag und Korrektur mit Rechten und Fristen, Unveraenderlichkeit und
  * Pruefkette in der Datenbank, Monatsabschluss, Lohnexport, Mandantentrennung.
  *

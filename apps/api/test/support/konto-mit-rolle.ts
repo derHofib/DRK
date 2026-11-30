@@ -60,7 +60,7 @@ const MITARBEITER_RECHTE: readonly RechtEintrag[] = [
   { modul: "verlauf", aktion: "anlegen", scope: "einrichtung" },
   { modul: "standorte", aktion: "ansehen", scope: "einrichtung" },
   { modul: "rechnungen", aktion: "ansehen", scope: "einrichtung" },
-  // Spiegel von Migration 0088.
+  // Spiegel von Migration 0090.
   { modul: "arbeitszeit", aktion: "erfassen", scope: "einrichtung" },
 ];
 
@@ -81,6 +81,9 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "kassenbuch", aktion: "typen-verwalten", scope: "einrichtung" },
   // Spiegel von Migration 0085: wer Buchungstypen verwaltet, verwaltet Termintypen.
   { modul: "kalender", aktion: "typen-verwalten", scope: "einrichtung" },
+  // Spiegel von Migration 0088.
+  { modul: "buchhaltung", aktion: "einstellen", scope: "einrichtung" },
+  { modul: "buchhaltung", aktion: "datev-export", scope: "einrichtung" },
   { modul: "standorte", aktion: "bearbeiten", scope: "einrichtung" },
   { modul: "rechnungen", aktion: "status-wechseln", scope: "einrichtung" },
   { modul: "anwaerter", aktion: "entscheiden", scope: "einrichtung" },
@@ -95,7 +98,7 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   // kapazitaetEntscheiden()) -- die "andere Leitungsrolle" von frueher ist
   // jetzt dieses eigene Recht.
   { modul: "zimmer", aktion: "kapazitaet-entscheiden", scope: "einrichtung" },
-  // Spiegel von Migration 0088.
+  // Spiegel von Migration 0090.
   { modul: "arbeitszeit", aktion: "team-sehen", scope: "einrichtung" },
   { modul: "arbeitszeit", aktion: "korrigieren", scope: "einrichtung" },
   { modul: "arbeitszeit", aktion: "abzeichnen", scope: "einrichtung" },

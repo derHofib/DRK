@@ -1,7 +1,8 @@
 import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StandortSichtDto } from "@zimmerakte/shared";
 import { SichtHinweis } from "../components/StandortSicht";
-import type { DashboardDto, ProtokollDto, ProtokollUnterschriftDto, StandortDto, StandortUebersichtDto, TerminDto, ZuUnterschreibenDto } from "@zimmerakte/shared";
+import { aufgabeOrtText, wiederholungText } from "../components/AufgabeZeile";
+import type { DashboardAufgabeDto, DashboardDto, ProtokollDto, ProtokollUnterschriftDto, StandortDto, StandortUebersichtDto, TerminDto, ZuUnterschreibenDto } from "@zimmerakte/shared";
 import { UnterschriftDialog } from "../components/UnterschriftDialog";
 import { DIENST_LABEL, dienstNachUhrzeit } from "@zimmerakte/shared";
 import { api } from "../api/client";
@@ -329,7 +330,7 @@ export function Dashboard({
           schluessel: `aufgabe:${a.id}`,
           art: "Aufgabe",
           titel: a.titel,
-          meta: a.zimmerNummer ? `${a.standortName}, Zimmer ${a.zimmerNummer}` : "Persönliche Aufgabe",
+          meta: aufgabeMeta(a),
           frist: a.faelligAm,
           fristText: "ohne Termin",
           zustaendigkeit: "meine",
@@ -349,7 +350,7 @@ export function Dashboard({
           schluessel: `zimmeraufgabe:${a.id}`,
           art: "Aufgabe",
           titel: a.titel,
-          meta: `${a.standortName}, Zimmer ${a.zimmerNummer}`,
+          meta: aufgabeMeta(a),
           frist: a.faelligAm,
           fristText: "ohne Termin",
           zustaendigkeit: "ohne",
@@ -1054,4 +1055,10 @@ function KuEnde({ eintrag: k, heute }: { eintrag: KuEintrag; heute: string }) {
 function tageVor(datum: string, tage: number): string {
   const [j, m, t] = datum.split("-").map(Number);
   return lokalesDatum(new Date(j, m - 1, t - tage));
+}
+
+/** Ort, Uhrzeit und Wiederholung in einer Zeile -- die Frist selbst steht daneben. */
+function aufgabeMeta(a: DashboardAufgabeDto): string {
+  const ort = a.bezug === "persoenlich" ? "Persönliche Aufgabe" : aufgabeOrtText(a);
+  return [ort, a.faelligUm ? `${a.faelligUm} Uhr` : null, wiederholungText(a.wiederholung)].filter(Boolean).join(" · ");
 }
