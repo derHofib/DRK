@@ -929,9 +929,9 @@ export const api = {
   belegungBearbeiten: (id: string, payload: { einzug: string; auszug: string | null }) =>
     request(`/belegungen/${id}/bearbeiten`, { method: "PATCH", body: JSON.stringify(payload) }),
 
-  kassenbuchungenListe: (filter?: { klientId?: string; standortId?: string; von?: string; bis?: string }) => {
+  kassenbuchungenListe: (filter?: { klientId?: string; standortId?: string; von?: string; bis?: string; anzahl?: number }) => {
     const query = new URLSearchParams();
-    for (const [k, v] of Object.entries(filter ?? {})) if (v) query.set(k, v);
+    for (const [k, v] of Object.entries(filter ?? {})) if (v) query.set(k, String(v));
     const text = query.toString();
     return request<KassenbuchungDto[]>(`/kassenbuchungen${text ? `?${text}` : ""}`);
   },

@@ -541,10 +541,18 @@ export class KassenbuchungService {
         params.push(filter.bis);
         bedingungen.push(`b.datum <= $${params.length}::date`);
       }
+      // „Letzte Buchungen“ statt Monat (Wunsch 03.12.2026: im Dezember stand
+      // sonst eine leere Seite da). Die Grenze ersetzt den Zeitraum als
+      // Schutz vor 50.000 Zeilen auf einmal.
+      let limit = "";
+      if (filter?.anzahl) {
+        params.push(filter.anzahl);
+        limit = ` LIMIT $${params.length}`;
+      }
       const { rows } = await client.query(
         `${BUCHUNG_SELECT}
          WHERE ${bedingungen.join(" AND ")}
-         ORDER BY b.datum DESC, b.erstellt_am DESC`,
+         ORDER BY b.datum DESC, b.erstellt_am DESC${limit}`,
         params
       );
       const teilnehmerNachBuchung = await holeTeilnehmer(client, rows.map((r) => r.id));

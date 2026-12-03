@@ -87,7 +87,8 @@ export class KassenbuchungController {
     @Query("klientId") klientId?: string,
     @Query("standortId") standortId?: string,
     @Query("von") von?: string,
-    @Query("bis") bis?: string
+    @Query("bis") bis?: string,
+    @Query("anzahl") anzahlRoh?: string
   ) {
     // safeParse statt parse: kein globaler ZodError-Filter, ein ZodError waere ein 500.
     if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
@@ -96,7 +97,11 @@ export class KassenbuchungController {
     if ((von !== undefined && !tagSchema.safeParse(von).success) || (bis !== undefined && !tagSchema.safeParse(bis).success)) {
       throw new BadRequestException("von/bis müssen ein Datum (JJJJ-MM-TT) sein.");
     }
-    return this.kassenbuch.findeAlle(klientId || standortId || von || bis ? { klientId, standortId, von, bis } : undefined);
+    const anzahl = anzahlRoh === undefined ? undefined : Number(anzahlRoh);
+    if (anzahl !== undefined && (!Number.isInteger(anzahl) || anzahl < 1 || anzahl > 1000)) {
+      throw new BadRequestException("anzahl muss eine ganze Zahl von 1 bis 1000 sein.");
+    }
+    return this.kassenbuch.findeAlle(klientId || standortId || von || bis || anzahl ? { klientId, standortId, von, bis, anzahl } : undefined);
   }
 
   /** Kassenstand und Saldo vor einem Stichtag -- fuer die zeitraumgefilterte Liste. */

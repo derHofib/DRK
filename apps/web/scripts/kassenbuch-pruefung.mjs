@@ -10,8 +10,9 @@
  *    958 px Inhalt in 356 px, Betrag erst nach Wischen sichtbar),
  *  - keine Ueberlappung innerhalb einer Zeile, kein Inhalt, der ueber seine
  *    Spalte ragt (so fiel das Typ-Etikett bei 1024 px auf),
- *  - Monatsrechnung: Einnahmen − Ausgaben = Summe der nicht stornierten
- *    Zeilen, Anfangsbestand + Einnahmen − Ausgaben = Endbestand.
+ *  - Startansicht zeigt Buchungen (die letzten, kein Monat), Kopf
+ *    „Konten der Klient:innen“ = Summe der Personenstaende, Stand im Konto
+ *    = Stand nach der neuesten Zeile.
  * Bricht ab, wenn weniger als 50 Werte gemessen wurden. GEGENPROBE=1 setzt
  * das alte, zu starre Spaltenraster wieder ein -- dann muss es rot werden.
  *
@@ -155,7 +156,7 @@ for (const [vw, vh, design, theme, name] of konf) {
       ).length;
       const gekappt = [
         ...document.querySelectorAll(
-          ".zv-kb-betrag, .zv-kb-rechnung dd.zv-mono, .zv-kb-stand-gross",
+          ".zv-kb-betrag, .zv-kb-rechnung dd.zv-mono, .zv-kb-stand-gross, .zv-kb-leiste .zv-segmented",
         ),
       ].filter(
         (e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1,
@@ -174,36 +175,12 @@ for (const [vw, vh, design, theme, name] of konf) {
       fehler.push(`${name}/${teil}: ${JSON.stringify(r)}`);
     console.log(name, teil, JSON.stringify(r));
   };
-  // Vormonat: dort liegen im Beispiel die meisten Buchungen
-  await p.locator(".zv-kb-rechnung-monat button").first().click();
-  await p.waitForTimeout(1200);
   await pruef("buchungen");
-  // Monatsrechnung = Summe der Zeilen
-  const summe = await p.evaluate(() => {
-    const zeilen = [
-      ...document.querySelectorAll(
-        ".zv-kb-liste .zv-kb-zeile:not(.zv-kb-storniert) .zv-kb-betrag",
-      ),
-    ].map((e) => e.textContent);
-    const dd = [...document.querySelectorAll(".zv-kb-rechnung dd.zv-mono")].map(
-      (e) => e.textContent,
-    );
-    return { zeilen, dd };
-  });
-  const zs = summe.zeilen.map(zahl).reduce((a, x) => a + x, 0);
-  const [anf, ein, aus, ende] = summe.dd.slice(0, 4).map(zahl);
-  const ok = ein - aus === zs && anf + ein - aus === ende;
+  // Startansicht = die letzten Buchungen, nicht ein Monat: es muessen
+  // Zeilen da sein, auch Anfang des Monats (Wunsch 03.12.2026).
+  const zeilenAnzahl = await p.locator(".zv-kb-liste .zv-kb-zeile").count();
   messungen++;
-  console.log(name, "rechnung", {
-    anf,
-    ein,
-    aus,
-    ende,
-    zeilensumme: zs,
-    zeilen: summe.zeilen.length,
-    ok,
-  });
-  if (!ok) fehler.push(name + " Monatsrechnung passt nicht zur Liste");
+  if (zeilenAnzahl === 0) fehler.push(name + " Startansicht ohne Buchungen");
   await p.screenshot({
     path: `${OUT}/${name}-buchungen.png`,
     fullPage: vw >= 500,
@@ -211,6 +188,15 @@ for (const [vw, vh, design, theme, name] of konf) {
   await p.locator(".zv-kb-leiste [role=radio]").nth(1).click();
   await p.waitForTimeout(500);
   await pruef("personen");
+  // Kopf „Konten der Klient:innen“ = Summe der Staende in der Personenliste
+  const kopf = await p.evaluate(() => ({
+    kopf: document.querySelector("[data-pruef=bestand-konten]")?.textContent ?? "",
+    staende: [...document.querySelectorAll(".zv-kb-konto-stand")].map((e) => e.textContent),
+  }));
+  const kopfSumme = kopf.staende.map(zahl).reduce((a, x) => a + x, 0);
+  messungen++;
+  console.log(name, "bestand", zahl(kopf.kopf), "summe", kopfSumme, kopf.staende.length);
+  if (zahl(kopf.kopf) !== kopfSumme || kopf.staende.length === 0) fehler.push(name + " Bestand passt nicht zur Personenliste");
   await p.screenshot({
     path: `${OUT}/${name}-personen.png`,
     fullPage: vw >= 500,
@@ -229,7 +215,13 @@ for (const [vw, vh, design, theme, name] of konf) {
         }
       : null;
   });
-  console.log(name, "konto", JSON.stringify(panel));
+  // Stand oben = Stand nach der neuesten Buchung (erste Zeile)
+  const ersterStand = await p.evaluate(
+    () => document.querySelector(".zv-kb-konto .zv-kb-stand")?.textContent?.replace("Stand", "") ?? "",
+  );
+  messungen++;
+  if (!panel || zahl(ersterStand) !== zahl(panel.stand)) fehler.push(name + " Konto: Stand oben passt nicht zur neuesten Zeile " + ersterStand);
+  console.log(name, "konto", JSON.stringify(panel), "neueste Zeile", ersterStand);
   if (!panel || panel.sw > panel.cw + 1)
     fehler.push(name + " Konto-Panel ueberlaeuft " + JSON.stringify(panel));
   await p.screenshot({ path: `${OUT}/${name}-konto.png` });

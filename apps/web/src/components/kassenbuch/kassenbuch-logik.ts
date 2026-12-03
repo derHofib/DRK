@@ -18,39 +18,6 @@ export function formatMitVorzeichen(cent: number): string {
   return betrag;
 }
 
-export interface Monatsrechnung {
-  anfangCent: number;
-  einnahmenCent: number;
-  ausgabenCent: number;
-  endeCent: number;
-  anzahlEinnahmen: number;
-  anzahlAusgaben: number;
-}
-
-/**
- * Kassenbuch-Rechnung eines Zeitraums: Anfangsbestand + Einnahmen − Ausgaben
- * = Endbestand. Der Anfangsbestand kommt vom Server (Summe vor dem Zeitraum),
- * Einnahmen und Ausgaben aus genau den Buchungen, die die Liste zeigt -- so
- * kann die Rechnung nie etwas enthalten, das in der Liste fehlt.
- */
-export function monatsrechnung(buchungen: KassenbuchungDto[], anfangCent: number): Monatsrechnung {
-  let einnahmenCent = 0;
-  let ausgabenCent = 0;
-  let anzahlEinnahmen = 0;
-  let anzahlAusgaben = 0;
-  for (const b of buchungen) {
-    if (b.storniert) continue;
-    if (b.betragCent > 0) {
-      einnahmenCent += b.betragCent;
-      anzahlEinnahmen++;
-    } else {
-      ausgabenCent += -b.betragCent;
-      anzahlAusgaben++;
-    }
-  }
-  return { anfangCent, einnahmenCent, ausgabenCent, endeCent: anfangCent + einnahmenCent - ausgabenCent, anzahlEinnahmen, anzahlAusgaben };
-}
-
 /**
  * Stand NACH jeder Buchung, chronologisch (Datum, dann Belegnummer). Nur fuer
  * EIN Konto sinnvoll (eine Person oder ein Haus): ueber gemischte Buchungen
@@ -108,13 +75,6 @@ export function tagTitel(datum: string, kurz = false): string {
   const tt = String(t).padStart(2, "0");
   const mm = String(m).padStart(2, "0");
   return kurz ? `${WOCHENTAG_KURZ[wt]} ${tt}.${mm}.` : `${WOCHENTAG[wt]}, ${tt}.${mm}.${j}`;
-}
-
-/** Erster und letzter Tag eines Monats "JJJJ-MM". */
-export function monatsGrenzen(monat: string): { von: string; bis: string } {
-  const [j, m] = monat.split("-").map(Number);
-  const letzter = new Date(Date.UTC(j, m, 0)).getUTCDate();
-  return { von: `${monat}-01`, bis: `${monat}-${String(letzter).padStart(2, "0")}` };
 }
 
 /** ISO-Woche (Donnerstagsregel) samt ISO-Jahr eines Tages "JJJJ-MM-TT". */

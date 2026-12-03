@@ -261,4 +261,19 @@ describe("Kassenbuch: Ueberblick und Verlauf", () => {
     expect(storniert.body.storniertVonName).toBe("Leitung");
     expect(storniert.body.storniertAm).not.toBeNull();
   });
+
+  it("anzahl: nur die neuesten n Buchungen, gleiche Reihenfolge wie ohne Grenze, Sichtbarkeit bleibt", async () => {
+    const alle = await get(tokenLeitung, "/kassenbuchungen");
+    const zwei = await get(tokenLeitung, "/kassenbuchungen?anzahl=2");
+    expect(zwei.status).toBe(200);
+    expect(alle.body.length).toBeGreaterThan(2);
+    expect(zwei.body.map((b: { id: string }) => b.id)).toEqual(alle.body.slice(0, 2).map((b: { id: string }) => b.id));
+    // Die Grenze darf keine Buchung eines fremden Standorts nach vorn holen.
+    const s1Alle = (await get(tokenS1, "/kassenbuchungen")).body.map((b: { id: string }) => b.id);
+    const s1Grenze = (await get(tokenS1, "/kassenbuchungen?anzahl=100")).body.map((b: { id: string }) => b.id);
+    expect(s1Grenze).toEqual(s1Alle);
+    for (const falsch of ["0", "abc", "1001", "2.5"]) {
+      expect((await get(tokenLeitung, `/kassenbuchungen?anzahl=${falsch}`)).status).toBe(400);
+    }
+  });
 });

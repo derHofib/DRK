@@ -6,12 +6,14 @@ import { IFehler, IHerunterladen, ILeerKassenbuch } from "../icons";
 import { formatBetrag, heuteBerlin } from "../../format";
 import { BuchungsListe, type BuchungsAktionen } from "./BuchungsListe";
 import { useBuchungsAktionen } from "./BuchungDetail";
-import { laufendeStaende, monatsGrenzen, monatsrechnung } from "./kassenbuch-logik";
-import { Monatsrechnung } from "./Monatsrechnung";
+import { laufendeStaende } from "./kassenbuch-logik";
+import { Monatsfeld } from "../Datumsfeld";
 
 /**
- * Konto EINER Klient:in: Stand gross, Monatsrechnung, Buchungen mit dem
- * Stand nach jeder Buchung, Monatsabschluss als PDF. Dieselbe Ansicht im
+ * Konto EINER Klient:in: Stand gross, alle Buchungen (neueste zuerst) mit
+ * dem Stand nach jeder Buchung, Monatsabschluss als PDF. Der Monat steht
+ * nur noch am Abschluss -- als Filter der Liste liess er Anfang des Monats
+ * ein leeres Konto stehen (Wunsch 03.12.2026). Dieselbe Ansicht im
  * Kassenbuch (Seitenpanel unter „Personen“) und in der Akte (Finanzen →
  * Kassenbuch) -- vorher zeigte die Akte eine eigene Kartenliste ganz ohne
  * Stand, und „Wie viel hat Mia?“ liess sich nur im Ueberblick ablesen.
@@ -47,7 +49,11 @@ export function KontoAnsicht({
 }) {
   const [buchungen, setBuchungen] = useState<KassenbuchungDto[] | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
-  const [monat, setMonat] = useState(() => heuteBerlin().slice(0, 7));
+  // Vormonat: ein Monatsabschluss wird nach Monatsende gemacht.
+  const [monat, setMonat] = useState(() => {
+    const [j, m] = heuteBerlin().slice(0, 7).split("-").map(Number);
+    return m === 1 ? `${j - 1}-12` : `${j}-${String(m - 1).padStart(2, "0")}`;
+  });
   const [abschlussLaeuft, setAbschlussLaeuft] = useState(false);
 
   const laden = useCallback(() => {
@@ -79,10 +85,6 @@ export function KontoAnsicht({
 
   const alle = buchungen ?? [];
   const stand = alle.filter((b) => !b.storniert).reduce((s, b) => s + b.betragCent, 0);
-  const { von, bis } = monatsGrenzen(monat);
-  const vorher = alle.filter((b) => !b.storniert && b.datum < von).reduce((s, b) => s + b.betragCent, 0);
-  const imMonat = alle.filter((b) => b.datum >= von && b.datum <= bis);
-  const rechnung = buchungen ? monatsrechnung(imMonat, vorher) : null;
   const staende = laufendeStaende(alle, 0);
   // Zukuenftige Monate gibt es noch nicht abzuschliessen; der laufende ist
   // erlaubt -- ein vorlaeufiger Abschluss wird fuer Amtsnachfragen gebraucht.
@@ -100,7 +102,15 @@ export function KontoAnsicht({
           </p>
         </div>
         <div className="zv-kb-knoepfe">
-          <button
+          {kopfAktionen}
+        </div>
+      </div>
+      <div className="zv-kb-abschluss">
+        <span id={`konto-${klientId}-monat-label`} className="zv-kb-klein">
+          Monatsabschluss
+        </span>
+        <Monatsfeld id={`konto-${klientId}-monat`} aria-labelledby={`konto-${klientId}-monat-label`} value={monat} onChange={setMonat} />
+        <button
             type="button"
             className="zv-btn zv-btn-sekundaer zv-btn-klein"
             onClick={monatsabschluss}
@@ -108,10 +118,8 @@ export function KontoAnsicht({
             title={abschlussMoeglich ? undefined : "Für einen künftigen Monat gibt es noch nichts abzuschließen."}
           >
             <IHerunterladen />
-            {abschlussLaeuft ? "Wird erstellt …" : "Monatsabschluss"}
+            {abschlussLaeuft ? "Wird erstellt …" : "PDF"}
           </button>
-          {kopfAktionen}
-        </div>
       </div>
       {stand < 0 && buchungen && (
         <div className="zv-hinweis zv-hinweis-achtung">
@@ -125,12 +133,11 @@ export function KontoAnsicht({
           {fehler}
         </div>
       )}
-      <Monatsrechnung monat={monat} onMonat={setMonat} rechnung={rechnung} idPrefix={`konto-${klientId}`} kompakt />
-      {buchungen && imMonat.length === 0 ? (
-        <Leerzustand icon={ILeerKassenbuch}>{alle.length === 0 ? "Noch keine Buchungen für diese Person." : "Keine Buchungen in diesem Monat."}</Leerzustand>
+      {buchungen && alle.length === 0 ? (
+        <Leerzustand icon={ILeerKassenbuch}>Noch keine Buchungen für diese Person.</Leerzustand>
       ) : (
         <BuchungsListe
-          buchungen={imMonat}
+          buchungen={alle}
           bezug="keiner"
           staende={staende}
           aktionen={aktionen}

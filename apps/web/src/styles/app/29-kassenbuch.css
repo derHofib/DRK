@@ -69,7 +69,7 @@
 }
 
 /* ------------------------------------------------------------------
-   Monatsrechnung: Anfangsbestand + Einnahmen − Ausgaben = Endbestand
+   Kopfzahlen (Klassen noch von der Monatsrechnung, jetzt „Bestand heute“)
    ------------------------------------------------------------------ */
 .zv-kb-rechnung {
   container-type: inline-size;
@@ -80,9 +80,6 @@
   border: 1px solid var(--zv-border);
   border-radius: var(--zv-radius-l);
   padding: var(--zv-space-4);
-}
-.zv-kb-rechnung-monat {
-  max-width: 16rem;
 }
 .zv-kb-rechnung-zahlen {
   display: grid;
@@ -114,12 +111,6 @@
 .zv-kb-rechnung-fuss {
   font-size: var(--zv-text-xs);
   color: var(--zv-text-muted);
-}
-.zv-kb-rechnung-kompakt {
-  padding: var(--zv-space-3);
-}
-.zv-kb-rechnung-kompakt .zv-kb-rechnung-zahlen dd.zv-mono {
-  font-size: var(--zv-text-m);
 }
 @container (max-width: 34rem) {
   .zv-kb-rechnung-zahlen {
@@ -194,6 +185,9 @@
 @media (max-width: 30rem) {
   .zv-kb-leiste .zv-segmented button > svg {
     display: none;
+  }
+  .zv-kb-leiste .zv-segmented button {
+    padding-inline: var(--zv-space-2);
   }
 }
 .zv-kb-anzahl {
@@ -690,4 +684,30 @@
 }
 .zv-kb-vorschau-text {
   flex-basis: 100%;
+}
+
+/* ------------------------------------------------------------------
+   Bestand heute (ersetzt die Monatsrechnung im Kopf, 03.12.2026) und
+   „Ältere Buchungen laden“
+   ------------------------------------------------------------------ */
+.zv-kb-bestaende .zv-kb-rechnung-zahlen {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@container (max-width: 34rem) {
+  .zv-kb-bestaende .zv-kb-rechnung-zahlen {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.zv-kb-mehr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zv-space-2);
+}
+.zv-kb-abschluss {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
 }

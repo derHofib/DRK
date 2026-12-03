@@ -12,6 +12,8 @@ export interface BuchungsFilter {
   standortId?: string;
   von?: string;
   bis?: string;
+  /** Nur die neuesten n Buchungen (Kassenbuch-Startansicht „letzte Buchungen“). */
+  anzahl?: number;
 }
 
 /**
