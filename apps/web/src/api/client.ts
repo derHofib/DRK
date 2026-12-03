@@ -79,6 +79,12 @@ import type {
   TerminAntwort,
   TerminDto,
   TerminTypAendernEingabe,
+  AbwesenheitGrundAendernEingabe,
+  AbwesenheitGrundDto,
+  AbwesenheitGrundEingabe,
+  LeistungsartAendernEingabe,
+  LeistungsartDto,
+  LeistungsartEingabe,
   TerminTypDto,
   TerminTypEingabe,
   AnwaerterStatus,
@@ -1363,6 +1369,21 @@ export const api = {
   terminTypenReihenfolge: (ids: string[]) =>
     request<TerminTypDto[]>("/kalender/typen/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
   terminTypLoeschen: (id: string) => request<void>(`/kalender/typen/${id}`, { method: "DELETE" }),
+  abwesenheitGruende: () => request<AbwesenheitGrundDto[]>("/kalender/abwesenheitsgruende"),
+  abwesenheitGrundAnlegen: (eingabe: AbwesenheitGrundEingabe) =>
+    request<AbwesenheitGrundDto>("/kalender/abwesenheitsgruende", { method: "POST", body: JSON.stringify(eingabe) }),
+  abwesenheitGrundAendern: (id: string, eingabe: AbwesenheitGrundAendernEingabe) =>
+    request<AbwesenheitGrundDto>(`/kalender/abwesenheitsgruende/${id}`, { method: "PATCH", body: JSON.stringify(eingabe) }),
+  abwesenheitGruendeReihenfolge: (ids: string[]) =>
+    request<AbwesenheitGrundDto[]>("/kalender/abwesenheitsgruende/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
+  abwesenheitGrundLoeschen: (id: string) => request<void>(`/kalender/abwesenheitsgruende/${id}`, { method: "DELETE" }),
+  leistungsarten: () => request<LeistungsartDto[]>("/leistungsarten"),
+  leistungsartAnlegen: (eingabe: LeistungsartEingabe) => request<LeistungsartDto>("/leistungsarten", { method: "POST", body: JSON.stringify(eingabe) }),
+  leistungsartAendern: (id: string, eingabe: LeistungsartAendernEingabe) =>
+    request<LeistungsartDto>(`/leistungsarten/${id}`, { method: "PATCH", body: JSON.stringify(eingabe) }),
+  leistungsartenReihenfolge: (ids: string[]) =>
+    request<LeistungsartDto[]>("/leistungsarten/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
+  leistungsartLoeschen: (id: string) => request<void>(`/leistungsarten/${id}`, { method: "DELETE" }),
   terminAbsagen: (id: string) => request<TerminDto>(`/kalender/termine/${id}/absagen`, { method: "POST" }),
   terminAntworten: (id: string, antwort: TerminAntwort, stundenErfassen?: boolean) =>
     request<TerminDto>(`/kalender/termine/${id}/antwort`, { method: "POST", body: JSON.stringify({ antwort, stundenErfassen }) }),

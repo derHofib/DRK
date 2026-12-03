@@ -1670,14 +1670,48 @@ export interface TerminAnlegenEingabe {
  * jemand fehlt; den Grund nur die Person selbst und wer
  * abwesenheiten.art-sehen hat. Fuer alle anderen ist art = null ("abwesend").
  */
-export type AbwesenheitArt = "urlaub" | "krank" | "frei" | "fortbildung";
+export type AbwesenheitArt = string;
 
-export const ABWESENHEIT_ART_LABEL: Record<AbwesenheitArt, string> = {
-  urlaub: "Urlaub",
-  krank: "krank",
-  frei: "frei / Überstunden",
-  fortbildung: "Fortbildung",
+/**
+ * Abwesenheitsgruende je Traeger (migrations/0092). art an einer Abwesenheit
+ * ist der Schluessel eines Grundes; die Bezeichnung steht nur in der Liste.
+ * Gesperrt (nicht umbenenn-, ausblend- oder loeschbar) sind urlaub, krank
+ * und frei -- an ihnen haengt Logik (Arbeitszeitkonto, Rangfolge).
+ */
+export type AbwesenheitGrundFarbe = "rot" | "gelb" | "hellblau" | "lila";
+
+export const ABWESENHEIT_GRUND_FARBEN: readonly AbwesenheitGrundFarbe[] = ["rot", "gelb", "hellblau", "lila"];
+
+export const ABWESENHEIT_GRUND_FARBE_LABEL: Record<AbwesenheitGrundFarbe, string> = {
+  rot: "Rot",
+  gelb: "Gelb",
+  hellblau: "Hellblau",
+  lila: "Lila",
 };
+
+export interface AbwesenheitGrundDto {
+  id: string;
+  schluessel: AbwesenheitArt;
+  bezeichnung: string;
+  farbe: AbwesenheitGrundFarbe;
+  /** Bekommt ein Werktag mit diesem Grund das Soll im Arbeitszeitkonto gutgeschrieben? */
+  gutschrift: boolean;
+  gesperrt: boolean;
+  aktiv: boolean;
+  reihenfolge: number;
+  /** Schon (nicht storniert) eingetragen? Dann bleibt die Gutschrift (das Konto wird live gerechnet). */
+  benutzt: boolean;
+}
+
+export interface AbwesenheitGrundEingabe {
+  bezeichnung: string;
+  farbe: AbwesenheitGrundFarbe;
+  gutschrift: boolean;
+}
+
+export interface AbwesenheitGrundAendernEingabe extends Partial<AbwesenheitGrundEingabe> {
+  aktiv?: boolean;
+}
 
 export interface AbwesenheitDto {
   id: string;
@@ -2039,17 +2073,31 @@ export function dienstNachUhrzeit(uhr: Date = new Date()): Dienst {
 
 // --- Stundenbuchung (Migration 0072) ---
 
-export type Leistungsart = "einzelbetreuung" | "gruppenangebot" | "begleitung" | "beratung" | "sonstiges";
+/**
+ * Schluessel einer Leistungsart des Traegers (migrations/0092). Gesperrt
+ * sind einzelbetreuung und gruppenangebot: auf sie zeigt die automatische
+ * Leistungsart der Kalenderbuchungen (terminStundenLeistungsart).
+ */
+export type Leistungsart = string;
 
-export const LEISTUNGSARTEN: readonly Leistungsart[] = ["einzelbetreuung", "gruppenangebot", "begleitung", "beratung", "sonstiges"];
+export interface LeistungsartDto {
+  id: string;
+  schluessel: Leistungsart;
+  bezeichnung: string;
+  gesperrt: boolean;
+  aktiv: boolean;
+  reihenfolge: number;
+  /** Sind schon Stunden darauf gebucht? Dann bleibt die Bezeichnung (Leistungsnachweis). */
+  benutzt: boolean;
+}
 
-export const LEISTUNGSART_LABEL: Record<Leistungsart, string> = {
-  einzelbetreuung: "Einzelbetreuung",
-  gruppenangebot: "Gruppenangebot",
-  begleitung: "Begleitung",
-  beratung: "Beratung",
-  sonstiges: "Sonstiges",
-};
+export interface LeistungsartEingabe {
+  bezeichnung: string;
+}
+
+export interface LeistungsartAendernEingabe extends Partial<LeistungsartEingabe> {
+  aktiv?: boolean;
+}
 
 /** Grenzen der Spalte stundenbuchung.minuten (CHECK in Migration 0072). */
 export const STUNDENBUCHUNG_MINUTEN_MAX = 1440;

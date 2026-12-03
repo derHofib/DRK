@@ -256,15 +256,18 @@ button.zv-kal-mini-tag:focus-visible {
 
 /* ------------------------------------------------------------------
    Arten im Kalender (Rueckmeldung "Filter Kalender", migrations/0074).
-   Die Klasse .zv-art-<art> setzt nur Farbton/Buntheit aus tokens.css; die
+   Die Klasse .zv-abw-<farbe> bzw. .zv-typ-<farbe> setzt nur Farbton/Buntheit aus tokens.css; die
    Helligkeit steht hier fest je Theme -- dieselben Werte wie bei
    .zv-person-flaeche bzw. .zv-person-farbe, damit Text darauf denselben
    gemessenen Kontrast behaelt (CLAUDE.md, Regel 7).
    ------------------------------------------------------------------ */
-.zv-art-krank { --zv-art-h: var(--zv-art-krank-h); --zv-art-c: var(--zv-art-krank-c); }
-.zv-art-urlaub { --zv-art-h: var(--zv-art-urlaub-h); --zv-art-c: var(--zv-art-urlaub-c); }
-.zv-art-frei { --zv-art-h: var(--zv-art-frei-h); --zv-art-c: var(--zv-art-frei-c); }
-.zv-art-fortbildung { --zv-art-h: var(--zv-art-fortbildung-h); --zv-art-c: var(--zv-art-fortbildung-c); }
+/* Abwesenheitsgruende (migrations/0092): die Klasse haengt an der Farbe des
+   Grundes, nicht an seinem Schluessel -- eigene Gruende waehlen einen der
+   vier Toene. */
+.zv-abw-rot { --zv-art-h: var(--zv-abw-rot-h); --zv-art-c: var(--zv-abw-rot-c); }
+.zv-abw-gelb { --zv-art-h: var(--zv-abw-gelb-h); --zv-art-c: var(--zv-abw-gelb-c); }
+.zv-abw-hellblau { --zv-art-h: var(--zv-abw-hellblau-h); --zv-art-c: var(--zv-abw-hellblau-c); }
+.zv-abw-lila { --zv-art-h: var(--zv-abw-lila-h); --zv-art-c: var(--zv-abw-lila-c); }
 .zv-art-abwesend { --zv-art-h: var(--zv-art-abwesend-h); --zv-art-c: var(--zv-art-abwesend-c); }
 /* Termintypen (migrations/0085): dieselben Flaechen-/Farbregeln wie die
    Abwesenheiten, nur Farbton/Buntheit kommen aus dem gewaehlten Ton. */

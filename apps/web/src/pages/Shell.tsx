@@ -55,6 +55,8 @@ import { EINSTELLUNGEN_BEREICH_SPEICHER } from "./Einstellungen";
 import type { UebergabeStart } from "./HzlUebergabe";
 import { Befehl, Befehlspalette, zuletztLoeschen, zuletztMerken } from "../components/Befehlspalette";
 import { terminTypenVergessen } from "../kalender/terminTypen";
+import { abwesenheitGruendeVergessen } from "../listen/abwesenheitGruende";
+import { leistungsartenVergessen } from "../listen/leistungsarten";
 import { NeuerEintragFenster } from "../components/NeuerEintrag";
 import { Dokumentation } from "./Dokumentation";
 import { Stunden } from "./Stunden";
@@ -594,6 +596,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     clearToken();
     zuletztLoeschen();
     terminTypenVergessen();
+    abwesenheitGruendeVergessen();
+    leistungsartenVergessen();
     onLoggedOut();
   }, [onLoggedOut]);
 

@@ -3,7 +3,8 @@ import type { AbwesenheitDto, TerminDto } from "@zimmerakte/shared";
 import { formatDatum, formatTerminUhrzeit, lokalesDatum } from "../format";
 import { personFarbStil } from "../personFarbe";
 import { IStunden } from "../components/icons";
-import { ABWESENHEIT_LABEL, abwesenheitArt } from "./eintraege";
+import { abwesenheitArt } from "./eintraege";
+import { useAbwesenheitGruende } from "../listen/abwesenheitGruende";
 import { abwesenheitsBalken, ganztagsBalken, startStunde, zeitBloecke } from "./zeitraster";
 
 const WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -49,6 +50,7 @@ export function WochenZeitraster({
   onAbwesenheitOeffnen?: (a: AbwesenheitDto) => void;
   onNeu: (tag: string, uhrzeit: string) => void;
 }) {
+  const gruende = useAbwesenheitGruende();
   const balken = useMemo(() => ganztagsBalken(termine, wochenTage), [termine, wochenTage]);
   const spuren = balken.reduce((n, b) => Math.max(n, b.spur + 1), 0);
   const abwBalken = useMemo(() => abwesenheitsBalken(abwesenheiten, wochenTage), [abwesenheiten, wochenTage]);
@@ -120,7 +122,7 @@ export function WochenZeitraster({
             const a = b.termin;
             const fi = farbIndizes?.get(a.benutzer.id);
             const artSchluessel = abwesenheitArt(a);
-            const art = ABWESENHEIT_LABEL[artSchluessel];
+            const art = gruende.label(artSchluessel);
             return (
               <button
                 key={a.id}
@@ -133,7 +135,7 @@ export function WochenZeitraster({
               >
                 <strong>{a.benutzer.name}</strong>
                 {/* Dieselbe Marke wie in der Zeile darueber: die Art traegt ihre Farbe, die Person den Rand. */}
-                <span className={`zv-art-marke zv-art-${artSchluessel}`}>{art}</span>
+                <span className={`zv-art-marke ${gruende.klasse(artSchluessel)}`}>{art}</span>
               </button>
             );
           })}

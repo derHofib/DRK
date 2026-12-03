@@ -1,5 +1,5 @@
-import type { AbwesenheitArt, AbwesenheitDto, TerminDto, TerminTypKurzDto } from "@zimmerakte/shared";
-import { ABWESENHEIT_ART_LABEL } from "@zimmerakte/shared";
+import type { AbwesenheitArt, AbwesenheitDto, AbwesenheitGrundDto, TerminDto, TerminTypKurzDto } from "@zimmerakte/shared";
+import { grundAnzeige } from "../listen/abwesenheitGruende";
 
 /** Abwesenheitsart oder "abwesend" -- so sieht eine Abwesenheit fuer alle aus, die den Grund nicht sehen duerfen. */
 export type AbwesenheitsArt = AbwesenheitArt | "abwesend";
@@ -7,29 +7,29 @@ export type AbwesenheitsArt = AbwesenheitArt | "abwesend";
 /**
  * Was eine Tageszelle des Kalenders "ist": eine Abwesenheitsart oder ein
  * Termintyp. Termintypen sind seit migrations/0085 je Traeger frei
- * angelegt; der Praefix "typ:" haelt sie von den festen Abwesenheitsarten
+ * angelegt; der Praefix "typ:" haelt sie von den Abwesenheitsgruenden
  * getrennt, auch wenn jemand einen Typ "Urlaub" nennt.
  */
 export type KalenderArt = AbwesenheitsArt | `typ:${string}`;
-
-export const ABWESENHEIT_LABEL: Record<AbwesenheitsArt, string> = {
-  ...ABWESENHEIT_ART_LABEL,
-  abwesend: "abwesend",
-};
 
 /**
  * Rangfolge fuer die Statusecke: treffen an einem Tag mehrere Arten
  * zusammen, zeigt die Ecke die wichtigste. "Wer fehlt" schlaegt "wer hat
  * einen Termin", und krank schlaegt alles -- das ist die Frage, mit der die
- * Leitung in den Jahreskalender schaut. Danach kommen die Termintypen in
- * der Reihenfolge, die der Traeger unter "Typen & Listen" festlegt.
- * Gleichzeitig die Reihenfolge in Filter und Legende.
+ * Leitung in den Jahreskalender schaut. Danach Urlaub und "abwesend" (Grund
+ * nicht sichtbar), dann die uebrigen Gruende in der Reihenfolge des Traegers
+ * (migrations/0092), dann die Termintypen. Gleichzeitig die Reihenfolge in
+ * Filter und Legende. krank und urlaub sind gesperrt, es gibt sie also immer.
  */
-const ABWESENHEIT_RANG: AbwesenheitsArt[] = ["krank", "urlaub", "abwesend", "frei", "fortbildung"];
+const ABWESENHEIT_VORNE: AbwesenheitsArt[] = ["krank", "urlaub", "abwesend"];
 
-export const ABWESENHEIT_ARTEN: AbwesenheitArt[] = ["urlaub", "krank", "frei", "fortbildung"];
-
-export function istAbwesenheitsArt(a: KalenderArt): a is AbwesenheitsArt {
+/**
+ * Kein Typwaechter mehr: seit migrations/0092 ist eine Abwesenheitsart ein
+ * beliebiger Schluessel (string), der Typ unterscheidet also nichts. Ein
+ * Schluessel kann nie mit "typ:" beginnen -- die Datenbank laesst nur
+ * a-z, 0-9 und "-" zu.
+ */
+export function istAbwesenheitsArt(a: KalenderArt): boolean {
   return !a.startsWith("typ:");
 }
 
@@ -41,7 +41,7 @@ export function abwesenheitArt(a: AbwesenheitDto): AbwesenheitsArt {
   return a.art ?? "abwesend";
 }
 
-/** Farbklasse: Abwesenheiten .zv-art-<art>, Termintypen .zv-typ-<farbe> (beide setzen nur Farbton/Buntheit, app.css). */
+/** Farbklasse: Abwesenheiten .zv-abw-<farbe> (bzw. .zv-art-abwesend), Termintypen .zv-typ-<farbe> (beide setzen nur Farbton/Buntheit, app.css). */
 export interface KalenderArten {
   /** Rangfolge: Abwesenheiten, dann Termintypen in Traeger-Reihenfolge. */
   liste: KalenderArt[];
@@ -54,16 +54,20 @@ export interface KalenderArten {
  * typen: die Typliste des Traegers (Reihenfolge) plus die Typen, die an
  * geladenen Terminen haengen -- Klient:innen laden keine Typliste, und ein
  * Termin kann einen Typ tragen, den die Liste (noch) nicht kennt.
+ * gruende: die Abwesenheitsgruende des Traegers, auch ausgeblendete (alte
+ * Eintraege tragen sie noch).
  */
-export function kalenderArten(typen: TerminTypKurzDto[]): KalenderArten {
+export function kalenderArten(typen: TerminTypKurzDto[], gruende: AbwesenheitGrundDto[]): KalenderArten {
   const nachId = new Map<string, TerminTypKurzDto>();
   for (const t of typen) if (!nachId.has(t.id)) nachId.set(t.id, t);
-  const liste: KalenderArt[] = [...ABWESENHEIT_RANG, ...[...nachId.keys()].map((id) => `typ:${id}` as const)];
+  const grund = grundAnzeige(gruende);
+  const abwesenheiten = [...ABWESENHEIT_VORNE, ...gruende.map((g) => g.schluessel).filter((s) => !ABWESENHEIT_VORNE.includes(s))];
+  const liste: KalenderArt[] = [...abwesenheiten, ...[...nachId.keys()].map((id) => `typ:${id}` as const)];
   const typVon = (a: KalenderArt) => (istAbwesenheitsArt(a) ? undefined : nachId.get(a.slice(4)));
   return {
     liste,
-    label: (a) => (istAbwesenheitsArt(a) ? ABWESENHEIT_LABEL[a] : (typVon(a)?.bezeichnung ?? "Termin")),
-    klasse: (a) => (istAbwesenheitsArt(a) ? `zv-art-${a}` : `zv-typ-${typVon(a)?.farbe ?? "grau"}`),
+    label: (a) => (istAbwesenheitsArt(a) ? grund.label(a) : (typVon(a)?.bezeichnung ?? "Termin")),
+    klasse: (a) => (istAbwesenheitsArt(a) ? grund.klasse(a) : `zv-typ-${typVon(a)?.farbe ?? "grau"}`),
     wichtigste: (arten) => {
       const menge = new Set(arten);
       return liste.find((a) => menge.has(a)) ?? null;

@@ -2,7 +2,7 @@
  * Browserpruefung "Eigene Termintypen" (Organisatorisch › Typen & Listen,
  * Termin-Dialog, Kalender) gegen laufende API + Dev-Server. Gemessen statt
  * angesehen:
- *   - die Seite buendelt alle vier Listen, die Typliste zeigt genau die
+ *   - die Seite buendelt alle vier Listen (keine mehr als Ganzes "fest"), die Typliste zeigt genau die
  *     Typen der API, der Standardtyp ist markiert;
  *   - ein Typ laesst sich ueber den Dialog anlegen (8 Farben, 3
  *     Betreuungszeit-Moeglichkeiten) und, solange unbenutzt, loeschen;
@@ -170,7 +170,8 @@ async function durchlauf(breite, hoehe, schema, typenApi, mitAnlegen) {
   await oeffneTypenSeite(page);
   const punkte = await page.locator(".zv-typen-nav-punkt").allTextContents();
   ok(["Termintypen", "Abwesenheitsgründe", "Buchungstypen", "Leistungsarten"].every((l) => punkte.some((p) => p.startsWith(l))), `Alle vier Listen auf einer Seite (${punkte.length})`);
-  ok(punkte.filter((p) => p.includes("fest")).length === 2, "Abwesenheitsgründe und Leistungsarten als „fest“ markiert");
+  // Seit migrations/0092 ist keine Liste mehr als Ganzes fest (dafuer: listen-pruefung.mjs).
+  ok(!punkte.some((p) => p.includes("fest")), "Keine Liste mehr als Ganzes „fest“ markiert");
   const zeilen = await page.locator(".zv-typen-liste .zv-info-karte .zv-liste-zelle-titel").allTextContents();
   ok(zeilen.length === typenApi.length, `Typliste zeigt alle ${typenApi.length} Typen der API (${zeilen.length})`);
   ok(zeilen[0].includes("Standard"), "Erster Typ ist der Standardtyp und so markiert");
@@ -179,8 +180,6 @@ async function durchlauf(breite, hoehe, schema, typenApi, mitAnlegen) {
   ok(u.s <= u.c, `Typen & Listen: kein horizontaler Ueberlauf (${u.s} <= ${u.c})`);
   const k1 = await kontrast(page, ".zv-typen-nav-punkt.aktiv");
   ok(k1 !== null && k1 >= 4.5, `Kontrast gewählte Liste ${k1} >= 4.5`);
-  const k2 = await kontrast(page, ".zv-typen-fest");
-  ok(k2 !== null && k2 >= 4.5, `Kontrast Hinweis „fest“ ${k2} >= 4.5`);
   await page.screenshot({ path: `${BILDER}/${name}-1-typen-und-listen.png`, fullPage: breite < 600 });
 
   await page.locator("button:has-text('Neuer Termintyp')").click();
@@ -256,8 +255,8 @@ await durchlauf(1440, 900, "hell", typenApi, false);
 await durchlauf(390, 844, "hell", typenApi, false);
 await browser.close();
 
-// 1. Lauf 28 Messungen (mit Anlegen/Loeschen), danach je 26.
-const ERWARTET = 28 + 2 * 26;
+// 1. Lauf 27 Messungen (mit Anlegen/Loeschen), danach je 25.
+const ERWARTET = 27 + 2 * 25;
 if (messungen < ERWARTET) {
   console.log(`\nNur ${messungen} von ${ERWARTET} Messungen -- Pruefung unvollstaendig.`);
   process.exit(1);

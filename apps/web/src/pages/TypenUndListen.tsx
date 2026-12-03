@@ -1,10 +1,7 @@
 import { useState } from "react";
 import type { EinstellungenRechteDto } from "@zimmerakte/shared";
-import { LEISTUNGSARTEN, LEISTUNGSART_LABEL } from "@zimmerakte/shared";
-import { ISperre } from "../components/icons";
-import { ABWESENHEIT_ARTEN, ABWESENHEIT_LABEL } from "../kalender/eintraege";
-import { ArtDreieck } from "../kalender/Abwesenheiten";
 import { KassenbuchTypen } from "./KassenbuchTypen";
+import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
 
 type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "leistungsarten";
@@ -13,8 +10,6 @@ interface ListenEintrag {
   wert: Liste;
   label: string;
   gruppe: string;
-  /** Fest = an der Liste haengt Logik oder Datenschutz; nur Ansicht. */
-  fest?: boolean;
 }
 
 /**
@@ -23,19 +18,21 @@ interface ListenEintrag {
  * Ort, links nach Bereich gruppiert. Neue Listen kommen hier dazu statt als
  * eigener Menuepunkt.
  *
- * Jede aenderbare Liste erscheint nur mit ihrem Recht -- verbindlich prueft
- * der jeweilige Service. Die festen Listen stehen da, damit man nicht
- * vergeblich nach ihnen sucht, und sagen, warum sie fest sind.
+ * Termin- und Buchungstypen erscheinen nur mit ihrem Recht. Abwesenheitsgruende
+ * und Leistungsarten zeigt die Seite allen, die hierher kommen -- seit
+ * migrations/0092 sind sie aenderbar, und wer das Recht nicht hat, sieht
+ * wenigstens, welche Eintraege es gibt und welche warum gesperrt sind.
+ * Verbindlich prueft jeweils der Service.
  */
 export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | null }) {
   const listen: ListenEintrag[] = [
     ...(rechte?.termintypen ? [{ wert: "termintypen" as const, label: "Termintypen", gruppe: "Kalender" }] : []),
-    { wert: "abwesenheit", label: "Abwesenheitsgründe", gruppe: "Kalender", fest: true },
+    { wert: "abwesenheit", label: "Abwesenheitsgründe", gruppe: "Kalender" },
     ...(rechte?.kassenbuch ? [{ wert: "buchungstypen" as const, label: "Buchungstypen", gruppe: "Geld" }] : []),
-    { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden", fest: true },
+    { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
   ];
   const [gewaehlt, setGewaehlt] = useState<Liste | null>(null);
-  const aktiv = listen.find((l) => l.wert === gewaehlt) ?? listen.find((l) => !l.fest) ?? listen[0];
+  const aktiv = listen.find((l) => l.wert === gewaehlt) ?? listen[0];
   const gruppen = [...new Set(listen.map((l) => l.gruppe))];
 
   return (
@@ -55,12 +52,6 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
                   onClick={() => setGewaehlt(l.wert)}
                 >
                   {l.label}
-                  {l.fest && (
-                    <span className="zv-typen-fest" title="Fest: nur Ansicht">
-                      <ISperre />
-                      fest
-                    </span>
-                  )}
                 </button>
               ))}
           </div>
@@ -74,46 +65,9 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
             <KassenbuchTypen />
           </>
         )}
-        {aktiv.wert === "abwesenheit" && (
-          <FesteListe
-            titel="Abwesenheitsgründe"
-            warum="„krank“ ist ein Gesundheitsdatum: den Grund sieht nur die Person selbst und wer das Recht dazu hat. Frei angelegte Gründe bräuchten dieselbe Schutzregel, deshalb ist diese Liste vorerst fest."
-            eintraege={ABWESENHEIT_ARTEN.map((a) => ({ schluessel: a, label: ABWESENHEIT_LABEL[a], marke: <ArtDreieck klasse={`zv-art-${a}`} /> }))}
-          />
-        )}
-        {aktiv.wert === "leistungsarten" && (
-          <FesteListe
-            titel="Leistungsarten"
-            warum="Leistungsarten stehen auf den Leistungsnachweisen für das Amt. Neue Arten sollten erst mit der Abrechnung abgestimmt werden, deshalb ist diese Liste vorerst fest."
-            eintraege={LEISTUNGSARTEN.map((l) => ({ schluessel: l, label: LEISTUNGSART_LABEL[l] }))}
-          />
-        )}
+        {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}
+        {aktiv.wert === "leistungsarten" && <LeistungsartenVerwaltung darf={!!rechte?.stunden} />}
       </section>
     </div>
-  );
-}
-
-function FesteListe({
-  titel,
-  warum,
-  eintraege,
-}: {
-  titel: string;
-  warum: string;
-  eintraege: { schluessel: string; label: string; marke?: React.ReactNode }[];
-}) {
-  return (
-    <>
-      <h3 className="zv-typen-titel">{titel}</h3>
-      <p className="zv-sub zv-typen-text">{warum}</p>
-      <ul className="zv-typen-feste-liste">
-        {eintraege.map((e) => (
-          <li key={e.schluessel}>
-            {e.marke}
-            {e.label}
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }

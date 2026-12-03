@@ -1,7 +1,12 @@
 import { z } from "zod";
-import { LEISTUNGSARTEN, type Leistungsart } from "@zimmerakte/shared";
 
-export const leistungsartSchema = z.enum(LEISTUNGSARTEN as unknown as [Leistungsart, ...Leistungsart[]]);
+/**
+ * Schluessel einer Leistungsart des Traegers (migrations/0092). Ob es ihn
+ * gibt und ob er eingeblendet ist, prueft der Service gegen die Liste
+ * (waehlbareLeistungsart) -- hier nur die Form, damit Unsinn ein 400 wird
+ * und nicht erst am Fremdschluessel scheitert.
+ */
+export const leistungsartSchema = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "Unbekannte Leistungsart.");
 
 
 export const terminTeilnehmerSchema = z.union([

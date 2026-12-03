@@ -19,6 +19,7 @@ import { aktuellerTeilnehmer, requireTenantContext, type Teilnehmer } from "../c
 import { DatabaseService } from "../database/database.service";
 import { StundenKalenderService } from "../stunden/stunden-kalender.service";
 import { terminAlsIcs } from "./ics";
+import { waehlbareLeistungsart } from "../stunden/leistungsart.service";
 import { waehlbarerTyp } from "./termin-typ.service";
 
 const MAX_SPANNE_TAGE = 400;
@@ -201,6 +202,9 @@ export class KalenderService {
     // duerfen gebuchte Stunden nicht nachtraeglich umwerfen.
     // Klient:innen waehlen keinen Typ -- ihre Termine bekommen immer den Standardtyp.
     const typ = eingabe.typId && ich.art === "benutzer" ? await waehlbarerTyp(client, eingabe.typId) : null;
+    // Nur eine ausdruecklich gewaehlte Art pruefen: die vom Typ kopierte darf
+    // inzwischen ausgeblendet sein (Ausblenden soll Bestehendes nicht brechen).
+    if (eingabe.stundenLeistungsart) await waehlbareLeistungsart(client, eingabe.stundenLeistungsart);
     const id = randomUUID();
     await client.query(
       `INSERT INTO termin (id, mandant_id, titel, beschreibung, ort, beginn, ende, ganztaegig,
@@ -273,6 +277,10 @@ export class KalenderService {
       );
       const leistungsart = eingabe.stundenLeistungsart !== undefined ? eingabe.stundenLeistungsart : neuerTyp ? neuerTyp.leistungsart : undefined;
       if (leistungsart !== undefined) {
+        if (eingabe.stundenLeistungsart) {
+          const { rows: bisher } = await client.query<{ art: string | null }>("SELECT stunden_leistungsart AS art FROM termin WHERE id = $1", [id]);
+          if (bisher[0]?.art !== eingabe.stundenLeistungsart) await waehlbareLeistungsart(client, eingabe.stundenLeistungsart);
+        }
         await client.query("UPDATE termin SET stunden_leistungsart = $2 WHERE id = $1", [id, leistungsart]);
       }
       if (eingabe.stundenErfassen !== undefined) await this.stunden.setzeVormerkung(client, id, eingabe.stundenErfassen);

@@ -289,14 +289,17 @@
    * (allgemein) und "abwesend" (Grund nicht sichtbar) sind bewusst fast
    * unbunt -- sie sagen nur "da ist etwas".
    */
-  --zv-art-krank-h: 25;
-  --zv-art-krank-c: 0.17;
-  --zv-art-urlaub-h: 85;
-  --zv-art-urlaub-c: 0.15;
-  --zv-art-frei-h: 235;
-  --zv-art-frei-c: 0.11;
-  --zv-art-fortbildung-h: 305;
-  --zv-art-fortbildung-c: 0.13;
+  /* Abwesenheitsgruende (migrations/0092): je Grund einer dieser vier Toene.
+     Rot/Gelb/Hellblau/Lila tragen ab Werk krank/Urlaub/frei/Fortbildung;
+     eigene Gruende waehlen daraus, Termintypen nie. */
+  --zv-abw-rot-h: 25;
+  --zv-abw-rot-c: 0.17;
+  --zv-abw-gelb-h: 85;
+  --zv-abw-gelb-c: 0.15;
+  --zv-abw-hellblau-h: 235;
+  --zv-abw-hellblau-c: 0.11;
+  --zv-abw-lila-h: 305;
+  --zv-abw-lila-c: 0.13;
   --zv-art-abwesend-h: 270;
   --zv-art-abwesend-c: 0.03;
   /* Termintypen (Migration 0085): der Traeger waehlt je Typ einen dieser

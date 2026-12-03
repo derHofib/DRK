@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { AbwesenheitDto, AbwesenheitRechteDto, ChatKontaktDto, KalenderStundenEinstellungenDto, TerminAnlegenEingabe, TerminDto } from "@zimmerakte/shared";
-import { LEISTUNGSART_LABEL, TERMIN_ANTWORT_LABEL, formatMinutenAlsStunden, terminStundenLeistungsart } from "@zimmerakte/shared";
+import { TERMIN_ANTWORT_LABEL, formatMinutenAlsStunden, terminStundenLeistungsart } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
 import { FilterMehrfachAuswahl, FilterPille } from "../components/Filterleiste";
 import { Filterleiste } from "../components/Listenfilter";
@@ -10,7 +10,6 @@ import { TerminFormular } from "../components/TerminFormular";
 import { IBearbeiten, IDarstellung, IFehler, IHerunterladen, IInfo, ILeerKalender, INeu, IPerson, IStornieren, IStunden, ITag, IVor, IZurueckPfeil } from "../components/icons";
 import { AbwesenheitDetail, AbwesenheitEintragen, AbwesenheitsZeile, ArtDreieck } from "../kalender/Abwesenheiten";
 import {
-  ABWESENHEIT_LABEL,
   KEIN_FILTER,
   abwesenheitArt,
   abwesenheitPasst,
@@ -25,6 +24,8 @@ import {
 import { WochenZeitraster } from "../kalender/WochenZeitraster";
 import { abwesenheitsBalken } from "../kalender/zeitraster";
 import { useTerminTypen } from "../kalender/terminTypen";
+import { useAbwesenheitGruende } from "../listen/abwesenheitGruende";
+import { useLeistungsarten } from "../listen/leistungsarten";
 import { personFarbStil, useMitarbeitendeMitFarbe } from "../personFarbe";
 import { formatDatum, formatTagTrenner, formatTerminUhrzeit, formatTerminZeit, kalenderwoche, lokalesDatum, terminTag } from "../format";
 
@@ -239,7 +240,8 @@ export function Kalender({
   // Typen an geladenen Terminen -- auch ausgeblendete oder, fuer
   // Klient:innen, gar nicht ladbare Typen bekommen so Name und Farbe.
   const typListe = useTerminTypen();
-  const ka = useMemo(() => kalenderArten([...typListe, ...termine.map((t) => t.typ)]), [typListe, termine]);
+  const gruende = useAbwesenheitGruende();
+  const ka = useMemo(() => kalenderArten([...typListe, ...termine.map((t) => t.typ)], gruende.liste), [typListe, termine, gruende]);
   /** Personenfarbe eines Termins: nur fuer von Mitarbeitenden angelegte Termine, deren Konto die Liste kennt. */
   const farbIndexVon = (t: TerminDto): number | undefined =>
     t.erstelltVon.art === "benutzer" ? farbIndizes.get(t.erstelltVon.id) : undefined;
@@ -577,7 +579,7 @@ export function Kalender({
                     const offen = vorschau?.tag === tag;
                     const zustand = tagAnzahl === 0 ? " abgesagt" : sammel ? " belegt sammel" : ` belegt${farbig ? " personfarbe" : ""}`;
                     const namen = [...new Set(aktiv.map((t) => t.erstelltVon.name))].join(", ");
-                    const abwesendText = abw.map((a) => (a.art ? `${a.benutzer.name} (${ABWESENHEIT_LABEL[a.art]})` : a.benutzer.name)).join(", ");
+                    const abwesendText = abw.map((a) => (a.art ? `${a.benutzer.name} (${ka.label(a.art)})` : a.benutzer.name)).join(", ");
                     // Die Ecke traegt nur im Personenmodus Information: im Artmodus ist die Flaeche selbst schon die Art.
                     const mitEcke = farbModus === "person" && ecke !== null && tagAnzahl > 0;
                     return (
@@ -829,6 +831,7 @@ function TagesVorschau({
   farbIndexVon: (t: TerminDto) => number | undefined;
   farbIndizes: Map<string, number>;
 }) {
+  const gruende = useAbwesenheitGruende();
   // Abwesenheiten zuerst: "wer fehlt" ist die Frage, mit der man in den Jahresueberblick schaut.
   const platzFuerTermine = Math.max(0, VORSCHAU_MAX - abwesenheiten.length);
   const rest = termine.length - platzFuerTermine;
@@ -856,7 +859,7 @@ function TagesVorschau({
               )}
               <span className="zv-kal-vorschau-zeit">ganztägig</span>
               <span className="zv-kal-vorschau-text">
-                <strong>{a.benutzer.name}</strong> <span className={`zv-art-marke zv-art-${art}`}>{ABWESENHEIT_LABEL[art]}</span>
+                <strong>{a.benutzer.name}</strong> <span className={`zv-art-marke ${gruende.klasse(art)}`}>{gruende.label(art)}</span>
               </span>
             </li>
           );
@@ -1124,7 +1127,8 @@ function TerminStunden({ termin, laeuft, onVormerken }: { termin: TerminDto; lae
   const automatisch = s.buchungen.filter((b) => b.stornoAutomatisch);
   const vorbei = new Date(termin.ende).getTime() <= Date.now();
   const klientAnzahl = termin.teilnehmer.filter((t) => t.art === "klient" && t.antwort !== "abgelehnt").length;
-  const leistung = LEISTUNGSART_LABEL[terminStundenLeistungsart(termin.stundenLeistungsart, klientAnzahl)];
+  const leistungsarten = useLeistungsarten();
+  const leistung = leistungsarten.label(terminStundenLeistungsart(termin.stundenLeistungsart, klientAnzahl));
   const abgesagt = !!termin.abgesagtAm;
   return (
     <section className="zv-termin-stunden">
@@ -1133,7 +1137,7 @@ function TerminStunden({ termin, laeuft, onVormerken }: { termin: TerminDto; lae
         <div className="zv-hinweis zv-hinweis-info">
           <IInfo />
           <span>
-            Gebucht: {gueltig.map((b) => `${formatMinutenAlsStunden(b.minuten)} ${LEISTUNGSART_LABEL[b.leistungsart]} für ${b.klientName}`).join(", ")}.
+            Gebucht: {gueltig.map((b) => `${formatMinutenAlsStunden(b.minuten)} ${leistungsarten.label(b.leistungsart)} für ${b.klientName}`).join(", ")}.
             {automatisch.length > 0 && " Automatisch neu gebucht, weil der Termin geändert wurde."}
           </span>
         </div>
