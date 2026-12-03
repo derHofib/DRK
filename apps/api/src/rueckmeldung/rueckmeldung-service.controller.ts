@@ -5,12 +5,12 @@ import { isPgError } from "../common/pg-error";
 import { DatabaseService } from "../database/database.service";
 import { ServiceTokenGuard } from "./service-token.guard";
 
-const idSchema = z.string().uuid();
+const idSchema = z.uuid();
 const statusFilterSchema = z.enum(["freigegeben", "in_arbeit", "umgesetzt"]);
 const statusSchema = z.object({
   status: z.enum(["in_arbeit", "umgesetzt", "freigegeben", "rueckfrage"]),
   notiz: z.string().trim().min(1).max(2000).optional(),
-  prUrl: z.string().url().startsWith("https://").max(500).optional(),
+  prUrl: z.url().startsWith("https://").max(500).optional(),
 });
 
 /**

@@ -13,8 +13,8 @@ const anlegenSchema = z
     // (fuer Aufrufer, die an diesem Controller vorbeikommen); hier sitzt
     // sie zusaetzlich, damit eine falsche Kombination bereits als 400
     // und nicht erst tiefer im Code auffaellt.
-    klientId: z.string().uuid().optional(),
-    standortId: z.string().uuid().optional(),
+    klientId: z.uuid().optional(),
+    standortId: z.uuid().optional(),
     datum: z.string().date(),
     // Grenzen der Postgres-Spalte betrag_cent (integer, 32-Bit signed) --
     // ohne sie wirft ein zu grosser Betrag "numeric field overflow" erst in
@@ -34,12 +34,12 @@ const anlegenSchema = z
     // Zod-Regel nicht mehr wissen, deshalb hier nur noch optional und die
     // eigentliche Pruefung in kassenbuchung.service.ts::anlegen().
     verwendungszweck: z.string().trim().optional(),
-    typId: z.string().uuid(),
+    typId: z.uuid(),
     isoJahr: z.number().int().min(2000).max(2100).optional(),
     isoWoche: z.number().int().min(1).max(53).optional(),
     unterschriftBase64: z.string().optional(),
-    teilnehmerKlientIds: z.array(z.string().uuid()).optional(),
-    teilnehmerBenutzerIds: z.array(z.string().uuid()).optional(),
+    teilnehmerKlientIds: z.array(z.uuid()).optional(),
+    teilnehmerBenutzerIds: z.array(z.uuid()).optional(),
   })
   .refine((v) => Boolean(v.klientId) !== Boolean(v.standortId), {
     message: "Entweder klientId oder standortId angeben, nicht beides und nicht keins.",
@@ -57,14 +57,14 @@ const stornoEntscheidenSchema = z.object({
 const wochenuebersichtSchema = z.object({
   jahr: z.coerce.number().int().min(2000).max(2100),
   kw: z.coerce.number().int().min(1).max(53),
-  standortId: z.string().uuid().optional(),
+  standortId: z.uuid().optional(),
 });
 
 // Wie beim Login: 10/min laesst Vertippen zu, macht Durchprobieren unwirtschaftlich.
 const RATEN_SCHRANKE = { default: { limit: 10, ttl: 60_000 } };
 
 const monatsabschlussSchema = z.object({
-  klientId: z.string().uuid(),
+  klientId: z.uuid(),
   monat: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "monat muss das Format JJJJ-MM haben."),
 });
 
@@ -90,7 +90,7 @@ export class KassenbuchungController {
     @Query("bis") bis?: string
   ) {
     // safeParse statt parse: kein globaler ZodError-Filter, ein ZodError waere ein 500.
-    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+    if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
       throw new BadRequestException("standortId muss eine gültige ID sein.");
     }
     if ((von !== undefined && !tagSchema.safeParse(von).success) || (bis !== undefined && !tagSchema.safeParse(bis).success)) {
@@ -102,7 +102,7 @@ export class KassenbuchungController {
   /** Kassenstand und Saldo vor einem Stichtag -- fuer die zeitraumgefilterte Liste. */
   @Get("salden")
   async salden(@Query("standortId") standortId?: string, @Query("vor") vor?: string) {
-    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+    if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
       throw new BadRequestException("standortId muss eine gültige ID sein.");
     }
     if (vor !== undefined && !tagSchema.safeParse(vor).success) {
@@ -114,7 +114,7 @@ export class KassenbuchungController {
   /** Staende je Person und Hauskasse plus offene Storno-Antraege (Kopf des Kassenbuchs). */
   @Get("ueberblick")
   async ueberblick(@Query("standortId") standortId?: string, @Query("vor") vor?: string) {
-    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+    if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
       throw new BadRequestException("standortId muss eine gültige ID sein.");
     }
     if (vor !== undefined && !tagSchema.safeParse(vor).success) {
@@ -165,7 +165,7 @@ export class KassenbuchungController {
     @Headers("idempotency-key") idempotenzSchluessel: string | undefined,
     @Res({ passthrough: true }) res: Response
   ) {
-    if (idempotenzSchluessel !== undefined && !z.string().uuid().safeParse(idempotenzSchluessel).success) {
+    if (idempotenzSchluessel !== undefined && !z.uuid().safeParse(idempotenzSchluessel).success) {
       throw new BadRequestException("Idempotency-Key muss eine UUID sein.");
     }
     const { buchung, wiederholt } = await this.kassenbuch.anlegenIdempotent(anlegenSchema.parse(body), idempotenzSchluessel);
@@ -190,7 +190,7 @@ export class KassenbuchungController {
 
   @Get(":id/verlauf")
   async verlauf(@Param("id") id: string) {
-    if (!z.string().uuid().safeParse(id).success) throw new NotFoundException("Buchung nicht gefunden.");
+    if (!z.uuid().safeParse(id).success) throw new NotFoundException("Buchung nicht gefunden.");
     return this.kassenbuch.verlauf(id);
   }
 

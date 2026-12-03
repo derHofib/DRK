@@ -5,14 +5,14 @@ import { BenutzerService } from "./benutzer.service";
 
 const anlegenSchema = z.object({
   name: z.string().min(1),
-  email: z.string().email(),
+  email: z.email(),
   // Mindestlaenge wie bei jedem neu vergebenen Passwort -- die eigentliche
   // Staerkepruefung bleibt der Person ueberlassen, die es einrichtet.
   passwort: z.string().min(8),
 });
 
 const standorteSetzenSchema = z.object({
-  standortIds: z.array(z.string().uuid()),
+  standortIds: z.array(z.uuid()),
 });
 
 const standortRegelSchema = z.object({ ausRang: z.boolean() });
@@ -22,10 +22,10 @@ const aktivSetzenSchema = z.object({ aktiv: z.boolean() });
 // null = Person verliert jede Position (und damit alle Rechte).
 // accountTypId waehlt einen Rang auch dann, wenn es dafuer noch keine Position gibt.
 const positionWechselnSchema = z.union([
-  z.object({ positionId: z.string().uuid().nullable() }),
+  z.object({ positionId: z.uuid().nullable() }),
   // einheitIds = die Einrichtungen, an denen die Person arbeitet (ersetzt den
   // bisherigen Stand); ohne Angabe bleiben ihre Standorte unveraendert.
-  z.object({ accountTypId: z.string().uuid(), einheitIds: z.array(z.string().uuid()).optional() }),
+  z.object({ accountTypId: z.uuid(), einheitIds: z.array(z.uuid()).optional() }),
 ]);
 
 @Controller("benutzer")

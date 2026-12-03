@@ -20,9 +20,9 @@ const werteSchema = z.record(z.string().max(63), feldWert);
 // Klient:in ODER Standort ODER nichts -- welches passt, entscheidet die
 // Zuordnung des Formulars im Service (und der Trigger aus 0083).
 const anlegenSchema = z.object({
-  formularId: z.string().uuid(),
-  klientId: z.string().uuid().nullish(),
-  standortId: z.string().uuid().nullish(),
+  formularId: z.uuid(),
+  klientId: z.uuid().nullish(),
+  standortId: z.uuid().nullish(),
 });
 const speichernSchema = z.object({ werte: werteSchema });
 const korrigierenSchema = z.object({
@@ -41,7 +41,7 @@ const anheftpunktSchema = z.enum(Object.keys(ANHEFTPUNKTE) as [Anheftpunkt, ...A
 const einstellungenSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
   beschreibung: z.string().trim().max(500).nullish(),
-  standortIds: z.array(z.string().uuid()).max(200),
+  standortIds: z.array(z.uuid()).max(200),
   anheftungen: z
     .array(z.object({
         anheftpunkt: anheftpunktSchema,
@@ -54,7 +54,7 @@ const einstellungenSchema = z.object({
   // Default fuer aeltere Oberflaechen, die das Feld noch nicht schicken.
   aufDokumentation: z.boolean().default(true),
 });
-const angebotSchema = z.object({ klientId: z.string().uuid(), anheftpunkt: anheftpunktSchema.optional() });
+const angebotSchema = z.object({ klientId: z.uuid(), anheftpunkt: anheftpunktSchema.optional() });
 // Die Base64-Grenze liegt ueber dem Bildlimit im Service (300 KB -> ~400 KB Base64).
 const unterschreibenSchema = z.object({
   baustein: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, "Ungültiger Baustein."),
@@ -63,7 +63,7 @@ const unterschreibenSchema = z.object({
   ort: z.string().trim().max(80, "Der Ort ist zu lang.").nullish(),
   name: z.string().trim().max(120, "Der Name ist zu lang.").nullish(),
 });
-const listeSchema = z.object({ klientId: z.string().uuid().optional(), formularId: z.string().uuid().optional() });
+const listeSchema = z.object({ klientId: z.uuid().optional(), formularId: z.uuid().optional() });
 
 @Controller()
 @Authenticated()

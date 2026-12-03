@@ -4,13 +4,13 @@ import { Authenticated } from "../common/authenticated.decorator";
 import { DelegationService } from "./delegation.service";
 
 const anlegenSchema = z.object({
-  vertreterBenutzerId: z.string().uuid(),
+  vertreterBenutzerId: z.uuid(),
   von: z.string().date(),
   bis: z.string().date(),
   umfang: z.enum(["alle", "auswahl"]),
   sensibleRechteEingeschlossen: z.boolean().optional(),
   rechte: z.array(z.object({ modul: z.string().min(1), aktion: z.string().min(1) })).optional(),
-  standortIds: z.array(z.string().uuid()).max(100).optional(),
+  standortIds: z.array(z.uuid()).max(100).optional(),
 });
 
 /**

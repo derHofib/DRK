@@ -10,9 +10,7 @@ const bezeichnungSchema = z
   .trim()
   .min(1, "Bezeichnung darf nicht leer sein.")
   .max(60, "Bezeichnung ist zu lang (höchstens 60 Zeichen).");
-const farbeSchema = z.enum(TERMIN_TYP_FARBEN as unknown as [TerminTypFarbe, ...TerminTypFarbe[]], {
-  errorMap: () => ({ message: "Unbekannte Farbe." }),
-});
+const farbeSchema = z.enum(TERMIN_TYP_FARBEN as unknown as [TerminTypFarbe, ...TerminTypFarbe[]], { error: "Unbekannte Farbe." });
 const betreuungszeitSchema = z.enum(TERMIN_TYP_BETREUUNGSZEITEN as unknown as [TerminTypBetreuungszeit, ...TerminTypBetreuungszeit[]]);
 
 const anlegenSchema = z
@@ -35,7 +33,7 @@ const aendernSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
 
-const reihenfolgeSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }).strict();
+const reihenfolgeSchema = z.object({ ids: z.array(z.uuid()).min(1).max(200) }).strict();
 
 /**
  * Nur Mitarbeitende: Klient:innen waehlen keinen Typ (ihre Termine bekommen
@@ -64,12 +62,12 @@ export class TerminTypController {
 
   @Patch(":id")
   async aendern(@Param("id") id: string, @Body() body: unknown) {
-    return this.typen.aendern(z.string().uuid("Ungültiger Termintyp.").parse(id), aendernSchema.parse(body));
+    return this.typen.aendern(z.uuid("Ungültiger Termintyp.").parse(id), aendernSchema.parse(body));
   }
 
   @Delete(":id")
   @HttpCode(204)
   async loeschen(@Param("id") id: string) {
-    await this.typen.loeschen(z.string().uuid("Ungültiger Termintyp.").parse(id));
+    await this.typen.loeschen(z.uuid("Ungültiger Termintyp.").parse(id));
   }
 }

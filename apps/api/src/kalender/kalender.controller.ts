@@ -13,7 +13,7 @@ const aendernSchema = z
     beginn: z.string().optional(),
     ende: z.string().optional(),
     ganztaegig: z.boolean().optional(),
-    typId: z.string().uuid("Unbekannter Termintyp.").optional(),
+    typId: z.uuid("Unbekannter Termintyp.").optional(),
     stundenErfassen: z.boolean().optional(),
     stundenLeistungsart: leistungsartSchema.nullable().optional(),
   })
@@ -24,8 +24,8 @@ const antwortSchema = z.object({ antwort: z.enum(["offen", "zugesagt", "abgelehn
 const stundenSchema = z.object({ erfassen: z.boolean() }).strict();
 
 const zeitraumSchema = z.object({
-  von: z.string({ required_error: "„von“ ist erforderlich." }),
-  bis: z.string({ required_error: "„bis“ ist erforderlich." }),
+  von: z.string({ error: "„von“ ist erforderlich." }),
+  bis: z.string({ error: "„bis“ ist erforderlich." }),
 });
 
 @Controller("kalender")

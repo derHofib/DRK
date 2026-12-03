@@ -28,7 +28,7 @@ const stammdatenSchema = z.object({
   geburtsort: z.string().optional(),
   nationalitaet: z.string().optional(),
   sorgeberechtigt: z.string().optional(),
-  bezugsbetreuerId: z.string().uuid().optional(),
+  bezugsbetreuerId: z.uuid().optional(),
   betreuungsstunden: z.string().optional(),
   telefon: z.string().optional(),
   sprachen: z.string().optional(),
@@ -80,8 +80,8 @@ const kontaktAktualisierenSchema = z.object({
   telefon: z.string().optional(),
 });
 
-const zugangEinladenSchema = z.object({ email: z.string().email() });
-const zugangNeuEinladenSchema = z.object({ email: z.string().email().optional() });
+const zugangEinladenSchema = z.object({ email: z.email() });
+const zugangNeuEinladenSchema = z.object({ email: z.email().optional() });
 const zugangAktivSchema = z.object({ aktiv: z.boolean() });
 
 @Controller("klienten")

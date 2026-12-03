@@ -27,7 +27,7 @@ const positionenSchema = z.object({
     .array(
       z.object({
         art: z.enum(["zimmer", "raum"]),
-        id: z.string().uuid(),
+        id: z.uuid(),
         x: z.number().min(0).max(100),
         y: z.number().min(0).max(100),
       })

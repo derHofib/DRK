@@ -13,22 +13,22 @@ import { OrganigrammService } from "./organigramm.service";
 const orgUnitAnlegenSchema = z.object({
   typ: z.enum(["bereich", "team"]),
   name: z.string().trim().min(1, "Name darf nicht leer sein."),
-  parentId: z.string().uuid(),
+  parentId: z.uuid(),
 });
 
 const orgUnitAktualisierenSchema = z
   .object({
     name: z.string().trim().min(1, "Name darf nicht leer sein.").optional(),
-    parentId: z.string().uuid().optional(),
+    parentId: z.uuid().optional(),
   })
   .refine((v) => v.name !== undefined || v.parentId !== undefined, "Mindestens ein Feld muss angegeben werden.");
 
 const positionAnlegenSchema = z.object({
-  orgUnitId: z.string().uuid(),
+  orgUnitId: z.uuid(),
   titel: z.string().trim().min(1, "Titel darf nicht leer sein."),
   typ: z.enum(["linie", "stabsstelle"]).optional(),
-  accountTypId: z.string().uuid(),
-  parentPositionId: z.string().uuid().optional(),
+  accountTypId: z.uuid(),
+  parentPositionId: z.uuid().optional(),
   sollBesetzung: z.number().int().min(1).optional(),
   gueltigAb: z.string().date().optional(),
   gueltigBis: z.string().date().optional(),
@@ -37,8 +37,8 @@ const positionAnlegenSchema = z.object({
 const positionAktualisierenSchema = z
   .object({
     titel: z.string().trim().min(1, "Titel darf nicht leer sein.").optional(),
-    accountTypId: z.string().uuid().optional(),
-    parentPositionId: z.string().uuid().optional(),
+    accountTypId: z.uuid().optional(),
+    parentPositionId: z.uuid().optional(),
     sollBesetzung: z.number().int().min(1).optional(),
     gueltigBis: z.string().date().nullable().optional(),
     istGeplant: z.boolean().optional(),
@@ -46,7 +46,7 @@ const positionAktualisierenSchema = z
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
 
 const besetzenSchema = z.object({
-  benutzerId: z.string().uuid(),
+  benutzerId: z.uuid(),
   gueltigAb: z.string().date().optional(),
 });
 
@@ -58,26 +58,26 @@ const besetzungBeendenSchema = z.object({
 });
 
 const stabsstelleScopeSchema = z.object({
-  orgUnitIds: z.array(z.string().uuid()),
+  orgUnitIds: z.array(z.uuid()),
 });
 
 const weitereEinheitenSchema = z.object({
-  orgUnitIds: z.array(z.string().uuid()),
+  orgUnitIds: z.array(z.uuid()),
 });
 
 const geordneteIdsSchema = z
-  .array(z.string().uuid())
+  .array(z.uuid())
   .min(1)
   .refine((v) => new Set(v).size === v.length, "Keine doppelten Ids.");
 
 const orgUnitReihenfolgeSchema = z.object({
-  elternId: z.string().uuid(),
+  elternId: z.uuid(),
   geordneteIds: geordneteIdsSchema,
 });
 
 const positionenReihenfolgeSchema = z.object({
-  orgUnitId: z.string().uuid(),
-  parentPositionId: z.string().uuid().nullable(),
+  orgUnitId: z.uuid(),
+  parentPositionId: z.uuid().nullable(),
   geordneteIds: geordneteIdsSchema,
 });
 

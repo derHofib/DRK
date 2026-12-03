@@ -40,7 +40,7 @@ const optText = (max: number) =>
 // zeichnen. Hoechstens EIN Fliessbereich je Seitenart -- zwei waeren
 // mehrdeutig (in welchen fliesst der Inhalt zuerst?).
 const mm = (min: number, max: number) => z.number().min(min).max(max).refine((v) => Number.isInteger(v * 2), "Bitte in Schritten von 0,5 mm.");
-const freiBausteinSchema: z.ZodType<PdfFreiBaustein, z.ZodTypeDef, unknown> = z
+const freiBausteinSchema: z.ZodType<PdfFreiBaustein, unknown> = z
   .object({
     id: z.string().regex(/^[a-z0-9]{1,24}$/),
     art: z.enum(["feld", "ankreuz", "text", "logo", "linie", "flaeche", "unterschrift", "anschrift", "fluss"]),
@@ -68,14 +68,14 @@ const freiSeite = z
   .max(PDF_FREI_MAX_BAUSTEINE)
   .refine((l) => l.filter((e) => e.art === "fluss").length <= 1, "Höchstens ein Fließbereich je Seite.")
   .refine((l) => new Set(l.map((e) => e.id)).size === l.length, "Doppelte Baustein-Id.");
-const freiSchema: z.ZodType<PdfFrei, z.ZodTypeDef, unknown> = z.object({
+const freiSchema: z.ZodType<PdfFrei, unknown> = z.object({
   raster: z.union([z.literal(0.5), z.literal(1), z.literal(2), z.literal(5)]),
   hilfslinien: z.enum(["din5008b", "din5008a", "keine"]),
   erste: freiSeite,
   folge: freiSeite,
 });
 
-const gestaltungSchema: z.ZodType<PdfGestaltung, z.ZodTypeDef, unknown> = z.object({
+const gestaltungSchema: z.ZodType<PdfGestaltung, unknown> = z.object({
   vorlage: z.enum(["akte", "brief", "frei"] as [PdfVorlage, ...PdfVorlage[]]),
   felder: z.union([z.literal("alle"), z.array(z.string().max(63)).max(500)]),
   titel: text(300),
@@ -111,14 +111,14 @@ const gestaltungSchema: z.ZodType<PdfGestaltung, z.ZodTypeDef, unknown> = z.obje
 const speichernSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
   zielgruppe: z.enum(["intern", "extern"]),
-  logoId: z.string().uuid().nullable(),
+  logoId: z.uuid().nullable(),
   gestaltung: gestaltungSchema,
 });
 
 const vorschauSchema = speichernSchema.extend({
   name: z.string().trim().max(120),
-  protokollId: z.string().uuid().nullish().transform((v) => v ?? null),
-  standortId: z.string().uuid().nullish().transform((v) => v ?? null),
+  protokollId: z.uuid().nullish().transform((v) => v ?? null),
+  standortId: z.uuid().nullish().transform((v) => v ?? null),
   empfaenger: optText(1000),
 });
 
@@ -127,7 +127,7 @@ const pruefenSchema = vorschauSchema.extend({ laengste: z.boolean() });
 const anlegenSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
   vorlage: z.enum(["akte", "brief", "frei"]).optional(),
-  kopieVon: z.string().uuid().optional(),
+  kopieVon: z.uuid().optional(),
 });
 
 const stilllegenSchema = z.object({ stillgelegt: z.boolean() });
@@ -136,14 +136,14 @@ const stilllegenSchema = z.object({ stillgelegt: z.boolean() });
 // sind ein Monat Teambesprechungen mehrerer Standorte, mehr ist eher ein Versehen.
 const sammelSchema = z.object({
   eintraege: z
-    .array(z.object({ protokollId: z.string().uuid(), exportId: z.string().uuid() }))
+    .array(z.object({ protokollId: z.uuid(), exportId: z.uuid() }))
     .min(1)
     .max(50)
     .refine((l) => new Set(l.map((e) => e.protokollId)).size === l.length, "Jedes Dokument nur einmal."),
 });
 
 const erzeugenSchema = z.object({
-  exportId: z.string().uuid(),
+  exportId: z.uuid(),
   empfaenger: optText(1000),
 });
 

@@ -14,7 +14,7 @@ function pruefe<T>(schema: z.ZodType<T>, wert: unknown): T {
 }
 
 const zeitart = z.enum(ARBEITSZEIT_ZEITARTEN as [string, ...string[]]) as unknown as z.ZodType<(typeof ARBEITSZEIT_ZEITARTEN)[number]>;
-const zeitpunkt = z.string().datetime({ offset: true });
+const zeitpunkt = z.iso.datetime({ offset: true });
 const monat = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Monat im Format JJJJ-MM.");
 const uhrzeit = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Uhrzeit im Format HH:MM.");
 const grund = z.string().trim().min(1, "Grund darf nicht leer sein.").max(1000);
@@ -23,8 +23,8 @@ const stempelSchema = z
   .object({
     aktion: z.enum(["beginn", "wechsel", "ende"]),
     zeitart: zeitart.optional(),
-    dienstartId: z.string().uuid().nullable().optional(),
-    standortId: z.string().uuid().nullable().optional(),
+    dienstartId: z.uuid().nullable().optional(),
+    standortId: z.uuid().nullable().optional(),
     geraetezeit: zeitpunkt.optional(),
     pause: z.object({ beginn: zeitpunkt, ende: zeitpunkt }).nullable().optional(),
     keinePauseMoeglich: z.boolean().optional(),
@@ -33,9 +33,9 @@ const stempelSchema = z
 
 const dienstSchema = z
   .object({
-    benutzerId: z.string().uuid().optional(),
-    dienstartId: z.string().uuid().nullable().optional(),
-    standortId: z.string().uuid().nullable().optional(),
+    benutzerId: z.uuid().optional(),
+    dienstartId: z.uuid().nullable().optional(),
+    standortId: z.uuid().nullable().optional(),
     abschnitte: z.array(z.object({ zeitart, beginn: zeitpunkt, ende: zeitpunkt }).strict()).min(1).max(40),
     grund,
   })
@@ -122,7 +122,7 @@ export class ArbeitszeitController {
   @Post("stempeln")
   @HttpCode(200)
   async stempeln(@Body() body: unknown, @Headers("idempotency-key") schluessel: string | undefined, @Res({ passthrough: true }) res: Response) {
-    if (schluessel !== undefined && !z.string().uuid().safeParse(schluessel).success) throw new BadRequestException("Idempotency-Key muss eine UUID sein.");
+    if (schluessel !== undefined && !z.uuid().safeParse(schluessel).success) throw new BadRequestException("Idempotency-Key muss eine UUID sein.");
     const e = pruefe(stempelSchema, body);
     if (e.aktion === "wechsel" && !e.zeitart) throw new BadRequestException("Beim Wechsel fehlt die Zeitart.");
     const { status, wiederholt } = await this.az.stempeln(e, schluessel);
@@ -132,7 +132,7 @@ export class ArbeitszeitController {
 
   @Get("monat")
   monat(@Query("monat") m: unknown, @Query("benutzerId") benutzerId: unknown) {
-    return this.az.monat(pruefe(monat, m), benutzerId ? pruefe(z.string().uuid(), benutzerId) : undefined);
+    return this.az.monat(pruefe(monat, m), benutzerId ? pruefe(z.uuid(), benutzerId) : undefined);
   }
 
   @Get("team")
@@ -168,7 +168,7 @@ export class ArbeitszeitController {
   begruenden(@Body() body: unknown) {
     return this.az.begruenden(
       pruefe(
-        z.object({ benutzerId: z.string().uuid(), dienstId: z.string().uuid(), regel: z.string().regex(/^[a-z0-9_]{1,40}$/), text: grund }).strict(),
+        z.object({ benutzerId: z.uuid(), dienstId: z.uuid(), regel: z.string().regex(/^[a-z0-9_]{1,40}$/), text: grund }).strict(),
         body
       )
     );
@@ -183,13 +183,13 @@ export class ArbeitszeitController {
   @Post("monat/:monat/abzeichnen")
   @HttpCode(200)
   abzeichnen(@Param("monat") m: string, @Body() body: unknown) {
-    return this.az.abzeichnen(pruefe(monat, m), pruefe(z.object({ benutzerId: z.string().uuid() }).strict(), body).benutzerId);
+    return this.az.abzeichnen(pruefe(monat, m), pruefe(z.object({ benutzerId: z.uuid() }).strict(), body).benutzerId);
   }
 
   @Post("monat/:monat/zurueckgeben")
   @HttpCode(200)
   zurueckgeben(@Param("monat") m: string, @Body() body: unknown) {
-    const e = pruefe(z.object({ benutzerId: z.string().uuid(), notiz: grund }).strict(), body);
+    const e = pruefe(z.object({ benutzerId: z.uuid(), notiz: grund }).strict(), body);
     return this.az.zurueckgeben(pruefe(monat, m), e.benutzerId, e.notiz);
   }
 

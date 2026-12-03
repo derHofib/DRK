@@ -20,11 +20,11 @@ const einstellungenSchema = z.object({
     kost2Aktenzeichen: z.boolean(),
     festschreiben: z.boolean(),
   }),
-  kassen: z.array(z.object({ standortId: z.string().uuid(), konto: kontoSchema })).max(500),
+  kassen: z.array(z.object({ standortId: z.uuid(), konto: kontoSchema })).max(500),
   typen: z
     .array(
       z.object({
-        typId: z.string().uuid(),
+        typId: z.uuid(),
         gegenkonto: kontoSchema,
         buSchluessel: z.string().trim().regex(/^[0-9]{0,4}$/, "Der BU-Schlüssel hat höchstens 4 Ziffern.").nullable(),
       })

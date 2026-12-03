@@ -23,7 +23,7 @@ import { RechteService } from "./rechte.service";
  * selbst.
  */
 const simulationQuerySchema = z
-  .object({ benutzerId: z.string().uuid().optional(), positionId: z.string().uuid().optional() })
+  .object({ benutzerId: z.uuid().optional(), positionId: z.uuid().optional() })
   .refine((v) => (v.benutzerId ? 1 : 0) + (v.positionId ? 1 : 0) === 1, "Genau eines von benutzerId oder positionId angeben.");
 
 @Controller("rechte")

@@ -4,7 +4,7 @@ import { Authenticated } from "../common/authenticated.decorator";
 import { DashboardService } from "./dashboard.service";
 
 const ermittelnSchema = z.object({
-  standortId: z.string().uuid().optional(),
+  standortId: z.uuid().optional(),
 });
 
 /**

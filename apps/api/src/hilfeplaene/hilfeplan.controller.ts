@@ -7,7 +7,7 @@ const datum = z.string().date();
 
 const planAnlegenSchema = z
   .object({
-    klientId: z.string().uuid(),
+    klientId: z.uuid(),
     von: datum,
     bis: datum.optional(),
     naechstesGespraech: datum.optional(),
@@ -41,7 +41,7 @@ const zielAendernSchema = z.object({
 const verlaufSchema = z.object({
   fortschritt: z.number().int().min(0).max(100),
   notiz: z.string().trim().max(2000).optional(),
-  tagesberichtId: z.string().uuid().optional(),
+  tagesberichtId: z.uuid().optional(),
 });
 
 function pruefe<T>(schema: z.ZodType<T>, body: unknown): T {
