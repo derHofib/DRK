@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatBelegnummer } from "@zimmerakte/shared";
 import type {
   BenutzerListEintragDto,
-  KassenbuchSaldenDto,
   KassenbuchUeberblickDto,
   KassenbuchungDto,
   KassenbuchungTypDto,
@@ -36,15 +35,17 @@ import {
 } from "../components/icons";
 import { Filterleiste, OptionenFilter, StandortFilter, trifftSuche } from "../components/Listenfilter";
 import type { UebergabeStart } from "./HzlUebergabe";
-import { formatBetrag, formatDatum, heuteBerlin, kontextzeile } from "../format";
+import { formatBetrag, formatDatum, kontextzeile } from "../format";
 import { BuchungFormular, type BuchungVorbelegung } from "../components/kassenbuch/BuchungFormular";
 import { BuchungsListe } from "../components/kassenbuch/BuchungsListe";
 import { useBuchungsAktionen } from "../components/kassenbuch/BuchungDetail";
 import { KontoAnsicht } from "../components/kassenbuch/KontoAnsicht";
-import { Monatsrechnung } from "../components/kassenbuch/Monatsrechnung";
-import { formatMitVorzeichen, laufendeStaende, monatsGrenzen, monatsrechnung } from "../components/kassenbuch/kassenbuch-logik";
+import { Bestaende } from "../components/kassenbuch/Bestaende";
+import { laufendeStaende } from "../components/kassenbuch/kassenbuch-logik";
 
 type Teil = "buchungen" | "personen" | "hauskasse";
+/** Buchungen je Ladeschritt („Ältere Buchungen laden“). */
+const SCHRITT = 100;
 type Richtung = "einnahmen" | "ausgaben" | "stornos";
 const RICHTUNG_LABEL: Record<Richtung, string> = { einnahmen: "Einnahmen", ausgaben: "Ausgaben", stornos: "Stornos und Anträge" };
 
@@ -102,7 +103,7 @@ function formatKwSpanne(jahr: number, woche: number): string {
 /**
  * Kassenbuch (Kassenbuch-Umbau 03.12.2026, Konzept und Entwuerfe unter
  * /mnt/project-files/kassenbuch/). „Erst die Antwort, dann die Liste“:
- *  1. Monatsrechnung (Anfangsbestand + Einnahmen − Ausgaben = Endbestand),
+ *  1. Bestand heute (Konten der Klient:innen, Hauskassen),
  *  2. „Wartet auf Sie“ (Storno-Antraege, offene HZL der Woche),
  *  3. drei Ansichten: Buchungen · Personen (Konto) · Hauskasse.
  * Vorher gab es einen Gesamtsaldo, zwei Tabellen untereinander und eine
@@ -136,12 +137,12 @@ export function Kassenbuch({
 
   // ---- Buchungen ----
   const [teil, setTeil] = useState<Teil>("buchungen");
-  // Laufender Monat als Standard (Entscheidung 03.12.2026) statt „letzte 30
-  // Tage“: Monatsabschluss und DATEV-Export denken in Monaten, die
-  // Monatsrechnung oben auch.
-  const [monat, setMonat] = useState(() => heuteBerlin().slice(0, 7));
+  // Die letzten Buchungen statt eines Monats (Wunsch 03.12.2026, zuerst
+  // war der laufende Monat Standard): Anfang Dezember stand sonst eine
+  // leere Seite da. Monate braucht nur noch der Monatsabschluss im Konto.
+  // „Ältere laden“ hebt die Grenze schrittweise.
+  const [anzahl, setAnzahl] = useState(SCHRITT);
   const [buchungen, setBuchungen] = useState<KassenbuchungDto[] | null>(null);
-  const [salden, setSalden] = useState<KassenbuchSaldenDto | null>(null);
   const [ueberblick, setUeberblick] = useState<KassenbuchUeberblickDto | null>(null);
   const [hzlWoche, setHzlWoche] = useState<WochenuebersichtEintragDto[]>([]);
   const [suche, setSuche] = useState("");
@@ -159,29 +160,25 @@ export function Kassenbuch({
   const [uebersichtWoche, setUebersichtWoche] = useState(initialeWoche.woche);
   const [uebersicht, setUebersicht] = useState<WochenuebersichtEintragDto[]>([]);
 
-  const { von, bis } = monatsGrenzen(monat);
-
   const ladeBuchungen = useCallback(() => {
     if (ansicht === "hzl") return;
     const standortId = filterStandortId || undefined;
     const jetzt = aktuelleIsoWoche();
-    // Alles zusammen setzen: sonst stuende kurz eine Monatsrechnung neben
-    // Buchungen aus dem vorigen Monat.
+    // Die Person filtert der Server: unter den letzten Buchungen aller
+    // stuende sonst nur ein Teil ihrer Buchungen.
     Promise.all([
-      api.kassenbuchungenListe({ standortId, von, bis }),
-      api.kassenbuchSalden({ standortId, vor: von }),
-      api.kassenbuchUeberblick({ standortId, vor: von }),
+      api.kassenbuchungenListe({ standortId, klientId: personFilter || undefined, anzahl }),
+      api.kassenbuchUeberblick({ standortId }),
       api.wochenuebersicht(jetzt.jahr, jetzt.woche, standortId).catch(() => [] as WochenuebersichtEintragDto[]),
     ])
-      .then(([liste, s, u, w]) => {
+      .then(([liste, u, w]) => {
         setBuchungen(liste);
-        setSalden(s);
         setUeberblick(u);
         setHzlWoche(w);
         setKontoStand((n) => n + 1);
       })
       .catch((err) => setFehler(err.message));
-  }, [ansicht, filterStandortId, von, bis]);
+  }, [ansicht, filterStandortId, personFilter, anzahl]);
 
   function ladeUebersicht(jahr: number, woche: number, standortId: string = filterStandortId) {
     if (ansicht !== "hzl") return;
@@ -285,11 +282,12 @@ export function Kassenbuch({
   // 0030) -- deshalb eigene Ansicht statt in der Personen-Rechnung mitgezaehlt.
   const personenBuchungen = alle.filter((b) => b.klientId !== null);
   const hausBuchungen = alle.filter((b) => b.standortId !== null);
-  const rechnung = buchungen && salden ? monatsrechnung(personenBuchungen, salden.klientVorherCent) : null;
+  // Die Grenze schneidet die aelteste Buchung ab; „Ältere laden“ zeigen,
+  // solange sie gegriffen haben kann.
+  const mehrVorhanden = buchungen !== null && buchungen.length >= anzahl;
   const staende = new Map((ueberblick?.konten ?? []).map((k) => [k.klientId, k.standCent]));
 
   const passtFilter = (b: KassenbuchungDto) =>
-    (!personFilter || b.klientId === personFilter) &&
     (!typFilter || b.typId === typFilter) &&
     (!gebuchtVonFilter || b.gebuchtVonName === gebuchtVonFilter) &&
     (richtung === ""
@@ -325,15 +323,6 @@ export function Kassenbuch({
   const hzlOffen = hzlWoche.filter((e) => !e.bezahlt).length;
   const jetzt = aktuelleIsoWoche();
 
-  // Monatswerte je Person (Ansicht „Personen“) aus der geladenen Monatsliste.
-  const monatJePerson = new Map<string, { rein: number; raus: number }>();
-  for (const b of personenBuchungen) {
-    if (b.storniert || !b.klientId) continue;
-    const m = monatJePerson.get(b.klientId) ?? { rein: 0, raus: 0 };
-    if (b.betragCent > 0) m.rein += b.betragCent;
-    else m.raus += -b.betragCent;
-    monatJePerson.set(b.klientId, m);
-  }
   const hzlJePerson = new Map(hzlWoche.map((e) => [e.klientId, e.bezahlt]));
   const konten = (ueberblick?.konten ?? []).filter((k) => trifftSuche(suche, [k.klientName, k.standortName]));
   const kontoOffen = kontoKlientId ? (ueberblick?.konten.find((k) => k.klientId === kontoKlientId) ?? null) : null;
@@ -537,15 +526,7 @@ export function Kassenbuch({
 
       {ansicht === "buchungen" && (
         <>
-          {teil !== "hauskasse" && (
-            <Monatsrechnung
-              monat={monat}
-              onMonat={setMonat}
-              rechnung={rechnung}
-              idPrefix="kb"
-              hinweisEnde={standortName ? `Klient:innen in ${standortName}` : "alle Klient:innen"}
-            />
-          )}
+          <Bestaende ueberblick={ueberblick} hinweis={standortName ? `in ${standortName}` : undefined} />
 
           {(zuEntscheiden.length > 0 || andereOffen > 0 || hzlOffen > 0) && (
             <div className="zv-kb-wartet" aria-label="Wartet auf Sie">
@@ -671,10 +652,20 @@ export function Kassenbuch({
                     ) : undefined
                   }
                 >
-                  {personenBuchungen.length === 0 ? "In diesem Monat gibt es noch keine Buchungen." : "Keine Buchung passt zu diesem Filter."}
+                  {personenBuchungen.length === 0 ? "Es gibt noch keine Buchungen." : "Keine Buchung passt zu diesem Filter."}
                 </Leerzustand>
               ) : (
-                <BuchungsListe buchungen={sichtbar} bezug="person" aktionen={aktionen} ausgewaehltId={ausgewaehltId} label="Buchungen des Monats" />
+                <BuchungsListe buchungen={sichtbar} bezug="person" aktionen={aktionen} ausgewaehltId={ausgewaehltId} label="Letzte Buchungen" />
+              )}
+              {mehrVorhanden && (
+                <div className="zv-kb-mehr">
+                  <span className="zv-kb-klein">
+                    Die letzten {buchungen?.length} Buchungen{filterAktiv ? " · Filter und Suche gelten für diese" : ""}
+                  </span>
+                  <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={() => setAnzahl((n) => n + SCHRITT)}>
+                    Ältere Buchungen laden
+                  </button>
+                </div>
               )}
             </>
           )}
@@ -696,12 +687,11 @@ export function Kassenbuch({
                   <div className="zv-kb-konto-zeile zv-kb-konten-kopf" role="row">
                     <span role="columnheader">Person</span>
                     <span role="columnheader">Stand heute</span>
-                    <span role="columnheader">Einnahmen im Monat</span>
-                    <span role="columnheader">Ausgaben im Monat</span>
+                    <span role="columnheader">Letzte Buchung</span>
+                    <span role="columnheader">Buchungen</span>
                     <span role="columnheader">HZL KW {jetzt.woche}</span>
                   </div>
                   {konten.map((k) => {
-                    const m = monatJePerson.get(k.klientId);
                     const hzl = hzlJePerson.get(k.klientId);
                     return (
                       <div key={k.klientId} role="row" className={`zv-kb-konto-zeile${kontoKlientId === k.klientId ? " zv-kb-ausgewaehlt" : ""}`}>
@@ -714,11 +704,11 @@ export function Kassenbuch({
                         <span role="cell" className={`zv-mono zv-kb-konto-stand${k.standCent < 0 ? " zv-kb-negativ" : ""}`}>
                           {formatBetrag(k.standCent)}
                         </span>
-                        <span role="cell" className="zv-mono zv-kb-einnahme" data-label="Einnahmen">
-                          {m && m.rein ? formatMitVorzeichen(m.rein) : "–"}
+                        <span role="cell" className="zv-mono" data-label="Letzte Buchung">
+                          {k.letzteBuchung ? formatDatum(k.letzteBuchung) : "–"}
                         </span>
-                        <span role="cell" className="zv-mono" data-label="Ausgaben">
-                          {m && m.raus ? formatMitVorzeichen(-m.raus) : "–"}
+                        <span role="cell" className="zv-mono" data-label="Buchungen">
+                          {k.anzahlBuchungen}
                         </span>
                         <span role="cell">
                           {hzl === undefined ? (
@@ -751,8 +741,6 @@ export function Kassenbuch({
             <>
               <div className="zv-kb-hauskassen">
                 {(ueberblick?.hauskassen ?? []).map((h) => {
-                  const imMonat = hausBuchungen.filter((b) => b.standortId === h.standortId);
-                  const r = monatsrechnung(imMonat, h.standVorherCent);
                   return (
                     <section key={h.standortId} className="zv-kb-hauskasse" aria-label={`Hauskasse ${h.standortName}`}>
                       <h3>
@@ -761,41 +749,30 @@ export function Kassenbuch({
                       </h3>
                       <p className="zv-kb-stand-gross zv-mono">{formatBetrag(h.standCent)}</p>
                       <p className="zv-kb-klein">
-                        Im Monat: <span className="zv-kb-einnahme">{formatMitVorzeichen(r.einnahmenCent)}</span> /{" "}
-                        {formatMitVorzeichen(-r.ausgabenCent)} · Endbestand {formatBetrag(r.endeCent)}
+                        {h.anzahlBuchungen} {h.anzahlBuchungen === 1 ? "Buchung" : "Buchungen"}
                       </p>
                     </section>
                   );
                 })}
               </div>
-              <Monatsrechnung
-                monat={monat}
-                onMonat={setMonat}
-                idPrefix="kb-haus"
-                kompakt
-                rechnung={
-                  ueberblick && buchungen
-                    ? monatsrechnung(
-                        hausBuchungen,
-                        ueberblick.hauskassen.reduce((s, h) => s + h.standVorherCent, 0)
-                      )
-                    : null
-                }
-              />
               {buchungen && hausBuchungen.length === 0 ? (
-                <Leerzustand icon={ILeerKassenbuch}>In diesem Monat gibt es keine Buchungen der Hauskasse.</Leerzustand>
+                <Leerzustand icon={ILeerKassenbuch}>Unter den letzten Buchungen ist keine der Hauskasse.</Leerzustand>
               ) : (
                 (ueberblick?.hauskassen ?? [])
                   .filter((h) => hausBuchungen.some((b) => b.standortId === h.standortId))
                   .map((h) => {
                     const eigene = hausBuchungen.filter((b) => b.standortId === h.standortId);
+                    // Geladen sind nur die neuesten Buchungen: der Stand vor
+                    // der aeltesten geladenen ergibt sich rueckwaerts aus dem
+                    // Stand heute.
+                    const vorher = h.standCent - eigene.filter((b) => !b.storniert).reduce((sum, b) => sum + b.betragCent, 0);
                     return (
                       <div key={h.standortId} className="zv-kb-haus-liste">
                         <h3 className="zv-abschnittstitel">{h.standortName}</h3>
                         <BuchungsListe
                           buchungen={eigene}
                           bezug="keiner"
-                          staende={laufendeStaende(eigene, h.standVorherCent)}
+                          staende={laufendeStaende(eigene, vorher)}
                           aktionen={aktionen}
                           ausgewaehltId={ausgewaehltId}
                           label={`Hauskasse ${h.standortName}`}
