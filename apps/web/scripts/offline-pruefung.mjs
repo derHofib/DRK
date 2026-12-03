@@ -94,17 +94,23 @@ async function unterschreiben() {
 }
 
 async function auszahlungErfassen({ typ, zweck, betrag, isoJahr, isoWoche }) {
+  // Formular seit dem Kassenbuch-Umbau (03.12.2026): Buchungsart, Konto,
+  // Buchungstyp als Knoepfe; die HZL-Woche folgt aus dem Datum, eine andere
+  // gibt es ueber „andere Woche“.
   await page.getByRole("button", { name: "Neue Buchung" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.locator("select[name=klientId]").selectOption({ index: 1 });
-  await dialog.locator("#kassenbuch-typ").selectOption({ label: typ });
-  await dialog.locator("select[name=richtung]").selectOption("auszahlung");
-  if (isoJahr) await dialog.locator("input[name=isoJahr]").fill(String(isoJahr));
-  if (isoWoche) await dialog.locator("input[name=isoWoche]").fill(String(isoWoche));
-  await dialog.locator("input[name=betrag]").fill(betrag);
-  await dialog.locator("#kassenbuch-verwendungszweck").fill(zweck);
+  const dialog = page.getByRole("dialog", { name: "Neue Buchung" });
+  await dialog.getByRole("radio", { name: /^Ausgabe/ }).click();
+  await dialog.locator("#kb-konto-person").selectOption({ index: 1 });
+  await dialog.getByRole("radio", { name: typ, exact: true }).click();
+  await dialog.locator("#kb-betrag").fill(betrag);
+  if (isoJahr || isoWoche) {
+    await dialog.getByRole("button", { name: "andere Woche" }).click();
+    if (isoJahr) await dialog.locator("#kb-iso-jahr").fill(String(isoJahr));
+    if (isoWoche) await dialog.locator("#kb-iso-woche").fill(String(isoWoche));
+  }
+  await dialog.locator("#kb-zweck").fill(zweck);
   await unterschreiben();
-  await dialog.getByRole("button", { name: "Buchung speichern" }).click();
+  await dialog.getByRole("button", { name: /^Ausgabe buchen/ }).click();
 }
 
 // --- Anmelden, Kassenbuch oeffnen -----------------------------------------
@@ -127,7 +133,9 @@ await context.setOffline(true);
 pruefe(!(await page.evaluate(() => navigator.onLine)), "Flugmodus: navigator.onLine ist false");
 await auszahlungErfassen({ typ: "Sonstiges", zweck, betrag: "12,34" });
 await leiste.waitFor();
-pruefe(!(await page.getByRole("dialog").isVisible().catch(() => false)), "Flugmodus: Formular schliesst nach dem Speichern");
+// Nach Namen: das (geschlossene) Seitenpanel der Buchungsdetails bleibt
+// als role=dialog im DOM und zaehlte sonst als offenes Formular.
+pruefe(!(await page.getByRole("dialog", { name: "Neue Buchung" }).isVisible().catch(() => false)), "Flugmodus: Formular schliesst nach dem Speichern");
 const text = (await leiste.innerText()).replace(/\s+/g, " ");
 pruefe(text.includes("1 Buchung noch nicht übertragen") && text.includes("Keine Verbindung"), `Leiste meldet den wartenden Eintrag: "${text.slice(0, 70)}…"`);
 pruefe(text.includes("12,34") && text.includes(zweck), "Leiste nennt Betrag und Zweck");

@@ -26,9 +26,11 @@ import {
   StickyNote,
   ArchiveRestore,
   ArrowDown,
+  ArrowDownLeft,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpRight,
   Ban,
   Lock,
   Banknote,
@@ -421,6 +423,10 @@ export const IAusrichtungRechts = baue(AlignRight);
 export const IDienstBeginn = baue(Play);
 export const IDienstEnde = baue(Square);
 export const IWechsel = baue(ArrowLeftRight);
+// Kassenbuch: Buchungsart. Pfeil aus der Kasse heraus bzw. in sie hinein,
+// zusaetzlich zum Wort -- nie nur die Richtung des Pfeils als Information.
+export const IAusgabe = baue(ArrowUpRight);
+export const IEinnahme = baue(ArrowDownLeft);
 
 /* Ansichten der Klientenliste (Pille „Ansicht“ oben links, Klienten.tsx). */
 export const IAnsichtKarten = baue(LayoutGrid);

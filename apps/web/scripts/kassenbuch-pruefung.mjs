@@ -1,101 +1,278 @@
-// Einmaliges, manuelles Pruefskript fuer das Kassenbuch-Redesign (Seitenkopf,
-// HZL-Box mit KW-Spanne, Auszahlungs-Spalte, Gesamtsaldo/Summe-Kacheln,
-// Klient-Filter, Mitarbeiter-Spalte). Nicht Teil der CI.
-import { chromium } from "playwright";
+/**
+ * Kassenbuch nach dem Umbau (03.12.2026) im echten Browser messen, nicht
+ * ansehen. Ersetzt das alte Einmal-Pruefskript zum frueheren Redesign
+ * (Kacheln, Tabelle), dessen Selektoren es nicht mehr gibt.
+ *
+ * Gemessen wird in fuenf Kombinationen (1440/1024/390 px, Classic/Modern,
+ * hell/dunkel), in allen drei Ansichten und im Konto-Panel:
+ *  - kein horizontaler Seitenueberlauf,
+ *  - jeder Betrag liegt vollstaendig im Bild (der Fehler der alten Tabelle:
+ *    958 px Inhalt in 356 px, Betrag erst nach Wischen sichtbar),
+ *  - keine Ueberlappung innerhalb einer Zeile, kein Inhalt, der ueber seine
+ *    Spalte ragt (so fiel das Typ-Etikett bei 1024 px auf),
+ *  - Monatsrechnung: Einnahmen − Ausgaben = Summe der nicht stornierten
+ *    Zeilen, Anfangsbestand + Einnahmen − Ausgaben = Endbestand.
+ * Bricht ab, wenn weniger als 50 Werte gemessen wurden. GEGENPROBE=1 setzt
+ * das alte, zu starre Spaltenraster wieder ein -- dann muss es rot werden.
+ *
+ * Aufruf (aus apps/web, API + Dev-Server laufen, Monat davor hat Buchungen):
+ *   node scripts/kassenbuch-pruefung.mjs <slug> <email> <passwort> [ausgabeordner]
+ */
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
 
-const [, , slug, email, passwort] = process.argv;
-if (!slug || !email || !passwort) {
-  console.error("Nutzung: node kassenbuch-pruefung.mjs <slug> <email> <passwort>");
+const require = createRequire(import.meta.url);
+function ladePlaywright() {
+  for (const pfad of [
+    process.env.PLAYWRIGHT_PFAD,
+    "playwright",
+    "/opt/node22/lib/node_modules/playwright",
+  ].filter(Boolean)) {
+    try {
+      return require(pfad);
+    } catch {
+      /* naechster Kandidat */
+    }
+  }
+  throw new Error("Playwright nicht gefunden (PLAYWRIGHT_PFAD setzen).");
+}
+const { chromium } = ladePlaywright();
+
+const [, , SLUG, EMAIL, PASSWORT, ordner] = process.argv;
+if (!SLUG || !EMAIL || !PASSWORT) {
+  console.error(
+    "Nutzung: node scripts/kassenbuch-pruefung.mjs <slug> <email> <passwort> [ausgabeordner]",
+  );
   process.exit(1);
 }
-
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
-const page = await browser.newPage();
-const fehler = [];
-
-function pruefe(bedingung, beschreibung) {
-  if (!bedingung) fehler.push(beschreibung);
-  console.log(`${bedingung ? "OK  " : "FAIL"} ${beschreibung}`);
+const BASIS = process.env.BASIS_URL || "http://localhost:5173";
+const OUT = ordner || "kassenbuch-pruefung";
+mkdirSync(OUT, { recursive: true });
+const zahl = (t) => {
+  t = t
+    .replace(/\s|€|\u00a0/g, "")
+    .replace("\u2212", "-")
+    .replace(/\./g, "")
+    .replace(",", ".");
+  return Math.round(parseFloat(t) * 100);
+};
+const b = await chromium.launch().catch(() => chromium.launch({ executablePath: process.env.CHROMIUM_PFAD || "/opt/pw-browsers/chromium" }));
+let messungen = 0,
+  fehler = [];
+const konf = [
+  [1440, 1000, "classic", "light", "desk-classic-hell"],
+  [1440, 1000, "modern", "dark", "desk-modern-dunkel"],
+  [390, 844, "classic", "light", "handy-classic-hell"],
+  [390, 844, "modern", "dark", "handy-modern-dunkel"],
+  [1024, 800, "classic", "dark", "tablet-classic-dunkel"],
+];
+for (const [vw, vh, design, theme, name] of konf) {
+  const c = await b.newContext({
+    viewport: { width: vw, height: vh },
+    locale: "de-DE",
+    timezoneId: "Europe/Berlin",
+    deviceScaleFactor: vw < 500 ? 2 : 1,
+  });
+  const p = await c.newPage();
+  p.on("pageerror", (e) => fehler.push(name + " pageerror " + e.message));
+  p.on("console", (m) => {
+    if (m.type() === "error") fehler.push(name + " console " + m.text());
+  });
+  await p.goto(BASIS, { waitUntil: "networkidle" });
+  await p.evaluate(
+    ([d, t]) => {
+      localStorage.setItem("zimmerakte_design", d);
+      localStorage.setItem(
+        "zimmerakte_theme",
+        t === "dark" ? "dunkel" : "hell",
+      );
+    },
+    [design, theme],
+  );
+  await p.reload({ waitUntil: "networkidle" });
+  await p.fill("#mandantSlug", SLUG);
+  await p.fill("#email", EMAIL);
+  await p.fill("#passwort", PASSWORT);
+  await p.click('button[type="submit"]');
+  await p.waitForSelector(".zv-content", { timeout: 15000 });
+  if (process.env.GEGENPROBE)
+    await p.addStyleTag({
+      content:
+        '.zv-kb-zeile{grid-template-columns:4.5rem minmax(7rem,11rem) minmax(0,1fr) minmax(0,12rem) 7rem 2.5rem!important} @container (max-width: 48rem){.zv-kb-zeile{grid-template-areas:"beleg name zweck meta betrag menue"!important;grid-template-columns:4.5rem minmax(7rem,11rem) minmax(0,1fr) minmax(0,12rem) 7rem 2.5rem!important}} .zv-kb-zweck>.zv-pill{flex-shrink:0!important;overflow:visible!important}',
+    });
+  const seitenleiste = p.locator(
+    '.zv-sidebar-label:text-is("Kassenbuch") >> visible=true',
+  );
+  if (await seitenleiste.count()) await seitenleiste.first().click();
+  else {
+    await p.locator('button:has-text("Mehr")').last().click();
+    await p.waitForTimeout(400);
+    await p
+      .locator(':is(button,a):has-text("Kassenbuch") >> visible=true')
+      .last()
+      .click();
+  }
+  await p.waitForSelector(".zv-kb-liste", { timeout: 10000 });
+  await p.waitForTimeout(800);
+  const pruef = async (teil) => {
+    const r = await p.evaluate(() => {
+      const de = document.documentElement;
+      const ue = de.scrollWidth - de.clientWidth;
+      const betraege = [...document.querySelectorAll(".zv-kb-betrag")].filter(
+        (e) => e.offsetParent,
+      );
+      const ausserhalb = betraege.filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.right > de.clientWidth + 0.5 || r.width < 10;
+      }).length;
+      // Inhalte einer Zeile, die sich ueberlagern
+      let ueberlapp = 0;
+      for (const z of document.querySelectorAll(".zv-kb-zeile")) {
+        const kinder = [...z.children].filter(
+          (k) => k.offsetParent && k.getBoundingClientRect().width > 0,
+        );
+        for (let i = 0; i < kinder.length; i++)
+          for (let j = i + 1; j < kinder.length; j++) {
+            const a = kinder[i].getBoundingClientRect(),
+              bb = kinder[j].getBoundingClientRect();
+            if (
+              a.left < bb.right - 1 &&
+              bb.left < a.right - 1 &&
+              a.top < bb.bottom - 1 &&
+              bb.top < a.bottom - 1
+            )
+              ueberlapp++;
+          }
+      }
+      // Inhalt, der ueber seine Spalte hinausragt (z. B. Typ-Etikett im Zweck)
+      const ragt = [
+        ...document.querySelectorAll(".zv-kb-zweck, .zv-kb-meta, .zv-kb-name"),
+      ].filter(
+        (e) =>
+          e.offsetParent &&
+          e.scrollWidth > e.clientWidth + 1 &&
+          getComputedStyle(e).overflow === "visible",
+      ).length;
+      const gekappt = [
+        ...document.querySelectorAll(
+          ".zv-kb-betrag, .zv-kb-rechnung dd.zv-mono, .zv-kb-stand-gross",
+        ),
+      ].filter(
+        (e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1,
+      ).length;
+      return {
+        ue,
+        betraege: betraege.length,
+        ausserhalb,
+        ueberlapp,
+        gekappt,
+        ragt,
+      };
+    });
+    messungen += 1 + r.betraege;
+    if (r.ue > 0 || r.ausserhalb || r.ueberlapp || r.gekappt || r.ragt)
+      fehler.push(`${name}/${teil}: ${JSON.stringify(r)}`);
+    console.log(name, teil, JSON.stringify(r));
+  };
+  // Vormonat: dort liegen im Beispiel die meisten Buchungen
+  await p.locator(".zv-kb-rechnung-monat button").first().click();
+  await p.waitForTimeout(1200);
+  await pruef("buchungen");
+  // Monatsrechnung = Summe der Zeilen
+  const summe = await p.evaluate(() => {
+    const zeilen = [
+      ...document.querySelectorAll(
+        ".zv-kb-liste .zv-kb-zeile:not(.zv-kb-storniert) .zv-kb-betrag",
+      ),
+    ].map((e) => e.textContent);
+    const dd = [...document.querySelectorAll(".zv-kb-rechnung dd.zv-mono")].map(
+      (e) => e.textContent,
+    );
+    return { zeilen, dd };
+  });
+  const zs = summe.zeilen.map(zahl).reduce((a, x) => a + x, 0);
+  const [anf, ein, aus, ende] = summe.dd.slice(0, 4).map(zahl);
+  const ok = ein - aus === zs && anf + ein - aus === ende;
+  messungen++;
+  console.log(name, "rechnung", {
+    anf,
+    ein,
+    aus,
+    ende,
+    zeilensumme: zs,
+    zeilen: summe.zeilen.length,
+    ok,
+  });
+  if (!ok) fehler.push(name + " Monatsrechnung passt nicht zur Liste");
+  await p.screenshot({
+    path: `${OUT}/${name}-buchungen.png`,
+    fullPage: vw >= 500,
+  });
+  await p.locator(".zv-kb-leiste [role=radio]").nth(1).click();
+  await p.waitForTimeout(500);
+  await pruef("personen");
+  await p.screenshot({
+    path: `${OUT}/${name}-personen.png`,
+    fullPage: vw >= 500,
+  });
+  await p.locator(".zv-kb-konto-zeile .zv-kb-oeffnen").first().click();
+  await p.waitForTimeout(1200);
+  await pruef("konto");
+  const panel = await p.evaluate(() => {
+    const k = document.querySelector(".zv-kb-konto");
+    return k
+      ? {
+          sw: k.scrollWidth,
+          cw: k.clientWidth,
+          stand: document.querySelector("[data-pruef=konto-stand]")
+            ?.textContent,
+        }
+      : null;
+  });
+  console.log(name, "konto", JSON.stringify(panel));
+  if (!panel || panel.sw > panel.cw + 1)
+    fehler.push(name + " Konto-Panel ueberlaeuft " + JSON.stringify(panel));
+  await p.screenshot({ path: `${OUT}/${name}-konto.png` });
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(400);
+  await p.locator(".zv-kb-leiste [role=radio]").nth(2).click();
+  await p.waitForTimeout(500);
+  await pruef("hauskasse");
+  await p.screenshot({
+    path: `${OUT}/${name}-hauskasse.png`,
+    fullPage: vw >= 500,
+  });
+  await p.locator(".zv-kb-leiste [role=radio]").nth(0).click();
+  await p.waitForTimeout(300);
+  await p
+    .locator(".zv-kb-liste .zv-kb-oeffnen >> visible=true")
+    .first()
+    .click({ timeout: 5000 })
+    .catch(async (e) => {
+      await p.screenshot({ path: `${OUT}/${name}-FEHLER.png` });
+      fehler.push(name + " Detail nicht erreichbar");
+    });
+  await p.waitForTimeout(1000);
+  await p.screenshot({ path: `${OUT}/${name}-detail.png` });
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(400);
+  const neu = p
+    .locator('button:has-text("Buchung")')
+    .filter({ hasNotText: "Buchungen" })
+    .first();
+  await neu.click();
+  await p.waitForTimeout(800);
+  await p.screenshot({ path: `${OUT}/${name}-formular.png` });
+  await c.close();
 }
-
-await page.goto("http://localhost:5173/");
-await page.getByLabel(/Träger-Kennung/i).fill(slug);
-await page.getByLabel(/E-Mail/i).fill(email);
-await page.locator("#passwort").fill(passwort);
-await page.getByRole("button", { name: /Anmelden/i }).click();
-await page.waitForTimeout(1500);
-const loginFehler = await page.locator(".zv-hinweis-fehler").first().textContent().catch(() => null);
-if (loginFehler) {
-  console.error("Login fehlgeschlagen:", loginFehler);
-  await browser.close();
+await b.close();
+console.log("Messungen", messungen);
+if (messungen < 50) {
+  console.log("ZU WENIG MESSUNGEN");
+  process.exit(2);
+}
+if (fehler.length) {
+  console.log("FEHLER\n" + fehler.join("\n"));
   process.exit(1);
 }
-
-await page.getByRole("button", { name: /^Kassenbuch$/ }).first().click();
-await page.waitForTimeout(800);
-
-// --- Seitenkopf -----------------------------------------------------------
-const titel = await page.locator(".zv-seiten-kopf h2").first().textContent();
-pruefe(titel?.trim() === "Kassenbuch", "Seitenkopf zeigt 'Kassenbuch' als Titel");
-const untertitel = await page.getByText("Alle Buchungen aller Klienten").isVisible();
-pruefe(untertitel, "Untertitel 'Alle Buchungen aller Klienten' sichtbar");
-
-// --- HZL-Box: KW-Spanne + Subtitle -----------------------------------------
-const kwOption = await page.locator('select[aria-label="Kalenderwoche"] option:checked').textContent();
-console.log("Gewaehlte KW-Option:", kwOption);
-pruefe(/^KW \d+ - \d{2}\.\d{2}\.-\d{2}\.\d{2}\.\d{4} \(aktuell\)$/.test(kwOption?.trim() ?? ""), "KW-Select zeigt Nummer + Datumsspanne + '(aktuell)'");
-
-const ausgezahltText = await page.getByText(/wöchentlichen Klient\*innen für diese Woche ausgezahlt\./).textContent();
-console.log("Ausgezahlt-Subtitle:", ausgezahltText);
-pruefe(/^1 von 2 wöchentlichen/.test(ausgezahltText?.trim() ?? ""), "Subtitle zeigt korrektes Verhaeltnis (1 von 2)");
-
-// --- Auszahlungs-Spalte -----------------------------------------------------
-const auszahlungSpalte = await page.locator(".zv-liste-kopf span", { hasText: /^Auszahlung$/ }).count();
-pruefe(auszahlungSpalte > 0, "Spaltenkopf 'Auszahlung' vorhanden");
-const bezahltZeileText = await page.locator(".zv-info-karte", { hasText: "Sophie Bergmann" }).first().innerText();
-console.log("Sophie-Bergmann-Zeile:", bezahltZeileText.replace(/\n/g, " | "));
-pruefe(/-20,00\s?€ am \d{2}\.\d{2}\.\d{4}/.test(bezahltZeileText), "Bezahlte Zeile zeigt Betrag + Datum der Auszahlung");
-const offenZeileText = await page.locator(".zv-info-karte", { hasText: "Hannah Schulz" }).first().innerText();
-pruefe(offenZeileText.includes("Jetzt auszahlen"), "Offene Zeile zeigt weiterhin den 'Jetzt auszahlen'-Knopf");
-
-// --- Stat-Kacheln ------------------------------------------------------------
-const kacheln = await page.locator(".zv-stat-karte").allTextContents();
-console.log("Stat-Kacheln:", kacheln);
-pruefe(kacheln.some((k) => k.includes("Gesamtsaldo alle Klienten")), "Kachel 'Gesamtsaldo alle Klienten' vorhanden");
-pruefe(kacheln.some((k) => k.includes("Summe (Filter)")), "Kachel 'Summe (Filter)' vorhanden");
-// -20 (HZL) + 50 (Einzahlung) - 15 (Sonstiges) = +15,00 EUR
-pruefe(kacheln.some((k) => k.includes("15,00")), "Gesamtsaldo-Kachel zeigt erwarteten Betrag (15,00 €)");
-pruefe(kacheln.some((k) => k.includes("3 Buchungen gesamt")), "Gesamtsaldo-Kachel zeigt korrekte Buchungsanzahl (3)");
-
-// --- Klient-Filter -----------------------------------------------------------
-await page.getByLabel("Nach Klient filtern").selectOption({ label: "Sophie Bergmann" });
-await page.waitForTimeout(400);
-const kachelnGefiltert = await page.locator(".zv-stat-karte").allTextContents();
-console.log("Stat-Kacheln nach Filter:", kachelnGefiltert);
-pruefe(kachelnGefiltert.some((k) => k.includes("Summe (Filter)") && k.includes("2 Buchungen")), "Summe (Filter) zeigt nach Klient-Filter nur 2 Buchungen (Sophie Bergmann)");
-// Scoped auf die Buchungsliste (erkennbar an der Mitarbeiter-Spalte) --
-// .zv-liste-zelle-titel existiert auch in der unabhaengigen HZL-Box, die
-// vom Klient-Filter bewusst NICHT betroffen ist.
-const buchungsListe = page.locator(".zv-karten-liste", { has: page.locator(".zv-liste-kopf span", { hasText: /^Mitarbeiter$/ }) });
-const zeilenNachFilter = await buchungsListe.locator(".zv-liste-zelle-titel").allTextContents();
-pruefe(zeilenNachFilter.every((t) => t === "Sophie Bergmann"), "Buchungsliste zeigt nach Filter nur Zeilen von Sophie Bergmann");
-await page.getByLabel("Nach Klient filtern").selectOption({ label: "Alle Klienten" });
-await page.waitForTimeout(400);
-
-// --- Mitarbeiter-Spalte -------------------------------------------------------
-const mitarbeiterSpalte = await page.locator(".zv-liste-kopf span", { hasText: /^Mitarbeiter$/ }).count();
-pruefe(mitarbeiterSpalte > 0, "Spaltenkopf 'Mitarbeiter' vorhanden");
-const mitarbeiterWerte = await page.locator('.zv-liste-zelle[data-label="Mitarbeiter"]').allTextContents();
-console.log("Mitarbeiter-Werte:", mitarbeiterWerte);
-pruefe(mitarbeiterWerte.every((w) => w.trim() === "Julia Herrmann"), "Mitarbeiter-Spalte zeigt den Namen der buchenden Person");
-
-// --- Datumformat (DD.MM.YYYY statt ISO) --------------------------------------
-const datumZellen = await page.locator('.zv-liste-zelle[data-label="Datum"]').allTextContents();
-console.log("Datum-Zellen:", datumZellen);
-pruefe(datumZellen.every((d) => /^\d{2}\.\d{2}\.\d{4}$/.test(d.trim())), "Datum-Spalte zeigt TT.MM.JJJJ statt ISO-Format");
-
-console.log("\n" + (fehler.length === 0 ? "ALLE PRUEFUNGEN OK" : `${fehler.length} PRUEFUNG(EN) FEHLGESCHLAGEN:`));
-fehler.forEach((f) => console.log(" - " + f));
-
-await browser.close();
-process.exit(fehler.length === 0 ? 0 : 1);
+console.log("OK");

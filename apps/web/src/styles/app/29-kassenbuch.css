@@ -1,0 +1,693 @@
+/* ==================================================================
+   Kassenbuch (Umbau 03.12.2026, Konzept /mnt/project-files/kassenbuch/
+   konzept-kassenbuch.md)
+
+   Liste, Monatsrechnung und Konto schalten per Container-Abfrage um, nicht
+   per Fensterbreite: dieselbe Liste steht im breiten Hauptbereich und im
+   schmalen Seitenpanel des Kontos. Eine Medienabfrage wuerde im Panel bei
+   1440 px Fenster die breite Zeile waehlen und den Betrag abschneiden --
+   genau der Fehler der alten Tabelle (958 px Inhalt in 356 px Platz).
+   ================================================================== */
+
+.zv-kb-seite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-4);
+  min-width: 0;
+}
+
+.zv-kb-klein {
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+
+.zv-kb-einnahme {
+  color: var(--zv-status-ok);
+}
+
+.zv-kb-negativ {
+  color: var(--zv-status-danger);
+}
+
+.zv-kb-fuss {
+  margin: 0;
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+
+.zv-kb-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  align-items: center;
+}
+
+/* Zeilen und Karten, die als Ganzes klickbar sind: der eigentliche Knopf
+   spannt per ::after ueber die Flaeche, Menues liegen darueber. */
+.zv-kb-oeffnen {
+  all: unset;
+  cursor: pointer;
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-kb-oeffnen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.zv-kb-oeffnen:focus-visible {
+  outline: none;
+}
+.zv-kb-oeffnen:focus-visible::after {
+  outline: 2px solid var(--zv-accent-ring);
+  outline-offset: -2px;
+  border-radius: var(--zv-radius-s);
+}
+
+/* ------------------------------------------------------------------
+   Monatsrechnung: Anfangsbestand + Einnahmen − Ausgaben = Endbestand
+   ------------------------------------------------------------------ */
+.zv-kb-rechnung {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  padding: var(--zv-space-4);
+}
+.zv-kb-rechnung-monat {
+  max-width: 16rem;
+}
+.zv-kb-rechnung-zahlen {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--zv-space-3);
+  margin: 0;
+}
+.zv-kb-rechnung-zahlen > div {
+  min-width: 0;
+}
+.zv-kb-rechnung-zahlen dt {
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+.zv-kb-rechnung-zahlen dd {
+  margin: 0;
+}
+.zv-kb-rechnung-zahlen dd.zv-mono {
+  font-size: var(--zv-text-l);
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-kb-rechnung-ende {
+  border-left: 1px solid var(--zv-border);
+  padding-left: var(--zv-space-3);
+}
+.zv-kb-rechnung-ende dd.zv-mono {
+  font-weight: var(--zv-weight-bold);
+}
+.zv-kb-rechnung-fuss {
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+}
+.zv-kb-rechnung-kompakt {
+  padding: var(--zv-space-3);
+}
+.zv-kb-rechnung-kompakt .zv-kb-rechnung-zahlen dd.zv-mono {
+  font-size: var(--zv-text-m);
+}
+@container (max-width: 34rem) {
+  .zv-kb-rechnung-zahlen {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .zv-kb-rechnung-ende {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+/* ------------------------------------------------------------------
+   „Wartet auf Sie“
+   ------------------------------------------------------------------ */
+.zv-kb-wartet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-kb-wartet-eintrag {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-2) var(--zv-space-3);
+  border-radius: var(--zv-radius-m);
+  border-left: 3px solid var(--zv-status-info);
+  background: var(--zv-status-info-bg);
+  color: var(--zv-text);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-wartet-eintrag > span {
+  flex: 1;
+  min-width: 0;
+}
+.zv-kb-wartet-eintrag > svg {
+  flex-shrink: 0;
+  color: var(--zv-status-info);
+}
+.zv-kb-wartet-achtung {
+  border-left-color: var(--zv-status-warn);
+  background: var(--zv-status-warn-bg);
+}
+.zv-kb-wartet-achtung > svg {
+  color: var(--zv-status-warn);
+}
+.zv-kb-wartet-eintrag .zv-link-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+}
+
+/* ------------------------------------------------------------------
+   Umschalter Buchungen / Personen / Hauskasse
+   ------------------------------------------------------------------ */
+.zv-kb-leiste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  align-items: center;
+  max-width: 100%;
+}
+.zv-kb-leiste .zv-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.zv-kb-leiste .zv-segmented button {
+  white-space: nowrap;
+}
+/* Am Handy passen drei Knoepfe mit Symbol und Zahl nicht nebeneinander;
+   das Symbol ist dort entbehrlich, die Zahl nicht. */
+@media (max-width: 30rem) {
+  .zv-kb-leiste .zv-segmented button > svg {
+    display: none;
+  }
+}
+.zv-kb-anzahl {
+  font-size: var(--zv-text-xs);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text-muted);
+  background: var(--zv-surface-2);
+  border-radius: var(--zv-radius-pill);
+  padding: 0 var(--zv-space-2);
+  margin-left: var(--zv-space-1);
+}
+
+/* ------------------------------------------------------------------
+   Buchungsliste: nach Tagen, eine Zeile je Buchung
+   ------------------------------------------------------------------ */
+.zv-kb-liste {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+  min-width: 0;
+}
+.zv-kb-tag {
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  overflow: hidden;
+}
+.zv-kb-tag-kopf {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--zv-space-3);
+  padding: var(--zv-space-2) var(--zv-space-3);
+  background: var(--zv-surface-2);
+  font-size: var(--zv-text-s);
+  border-bottom: 1px solid var(--zv-border);
+}
+.zv-kb-tag-anzahl {
+  color: var(--zv-text-muted);
+}
+.zv-kb-zeilen {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Breit: eine Zeile. Spalten Beleg | Name | Zweck | Meta | Betrag | (Stand) | Menue */
+.zv-kb-zeile {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4.5rem minmax(6rem, 1fr) minmax(10rem, 2.5fr) minmax(0, 1.2fr) 7rem 2.5rem;
+  grid-template-areas: "beleg name zweck meta betrag menue";
+  align-items: center;
+  column-gap: var(--zv-space-3);
+  padding: var(--zv-space-2) var(--zv-space-3);
+  border-bottom: 1px solid var(--zv-haarlinie);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-zeile:last-child {
+  border-bottom: 0;
+}
+.zv-kb-zeile:hover {
+  background: var(--zv-surface-gedaempft);
+}
+.zv-kb-mit-stand .zv-kb-zeile {
+  grid-template-columns: 4.5rem minmax(6rem, 1fr) minmax(10rem, 2.5fr) minmax(0, 1.2fr) 7rem 8.5rem 2.5rem;
+  grid-template-areas: "beleg name zweck meta betrag stand menue";
+}
+.zv-kb-ohne-bezug .zv-kb-zeile {
+  grid-template-columns: 4.5rem minmax(10rem, 2.5fr) minmax(0, 1.2fr) 7rem 2.5rem;
+  grid-template-areas: "beleg zweck meta betrag menue";
+}
+.zv-kb-ohne-bezug.zv-kb-mit-stand .zv-kb-zeile {
+  grid-template-columns: 4.5rem minmax(10rem, 2.5fr) minmax(0, 1.2fr) 7rem 8.5rem 2.5rem;
+  grid-template-areas: "beleg zweck meta betrag stand menue";
+}
+.zv-kb-ausgewaehlt {
+  background: var(--zv-accent-soft);
+}
+.zv-kb-ausgewaehlt:hover {
+  background: var(--zv-accent-soft-strong);
+}
+.zv-kb-beleg {
+  grid-area: beleg;
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-xs);
+}
+.zv-kb-name {
+  grid-area: name;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-kb-zweck {
+  grid-area: zweck;
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  min-width: 0;
+}
+.zv-kb-zweck > .zv-pill {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-kb-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  color: var(--zv-text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-kb-meta > svg {
+  flex-shrink: 0;
+}
+.zv-kb-betrag {
+  grid-area: betrag;
+  text-align: right;
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-kb-stand {
+  grid-area: stand;
+  text-align: right;
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-xs);
+}
+.zv-kb-menue {
+  grid-area: menue;
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+}
+.zv-kb-storniert .zv-kb-betrag,
+.zv-kb-storniert .zv-kb-oeffnen,
+.zv-kb-durchgestrichen {
+  text-decoration: line-through;
+  color: var(--zv-text-muted);
+}
+
+/* Schmal (Handy, Seitenpanel): zwei Zeilen. Oben Zweck + Betrag, unten
+   Beleg, Name, Meta und Stand -- der Betrag steht immer im Bild. */
+/* Ab hier zwei Zeilen; mit Stand-Spalte braucht die Zeile mehr Platz. */
+@container (max-width: 40rem) {
+  .zv-kb-zeile,
+  .zv-kb-mit-stand .zv-kb-zeile,
+  .zv-kb-ohne-bezug .zv-kb-zeile,
+  .zv-kb-ohne-bezug.zv-kb-mit-stand .zv-kb-zeile {
+    grid-template-columns: auto minmax(0, 1fr) auto 2.5rem;
+    grid-template-areas:
+      "zweck zweck betrag menue"
+      "beleg unten stand  menue";
+    row-gap: var(--zv-space-1);
+  }
+  .zv-kb-zeile > .zv-kb-name,
+  .zv-kb-zeile > .zv-kb-meta {
+    grid-area: unten;
+    color: var(--zv-text-muted);
+  }
+  /* Im Konto einer Person steht kein Stand je Zeile in der Mitte,
+     sondern rechts unter dem Betrag; ohne Stand bleibt die Zelle leer. */
+  .zv-kb-zeile:has(> .zv-kb-name) > .zv-kb-meta {
+    display: none;
+  }
+  .zv-kb-zweck {
+    flex-wrap: wrap;
+    row-gap: var(--zv-space-1);
+  }
+  .zv-kb-oeffnen {
+    white-space: normal;
+  }
+  .zv-kb-zweck > .zv-kb-typ {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Personen (Konten) und Hauskassen
+   ------------------------------------------------------------------ */
+.zv-kb-konten {
+  container-type: inline-size;
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  overflow: hidden;
+}
+.zv-kb-konto-zeile {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--zv-space-3);
+  padding: var(--zv-space-2) var(--zv-space-3);
+  border-bottom: 1px solid var(--zv-haarlinie);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-konto-zeile:last-child {
+  border-bottom: 0;
+}
+.zv-kb-konto-zeile:not(.zv-kb-konten-kopf):hover {
+  background: var(--zv-surface-gedaempft);
+}
+.zv-kb-konto-zeile > [role="cell"] {
+  min-width: 0;
+}
+.zv-kb-konto-zeile > .zv-mono {
+  text-align: right;
+}
+.zv-kb-konten-kopf {
+  background: var(--zv-surface-2);
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-xs);
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-kb-konten-kopf > :nth-child(2),
+.zv-kb-konten-kopf > :nth-child(3),
+.zv-kb-konten-kopf > :nth-child(4) {
+  text-align: right;
+}
+.zv-kb-konto-name {
+  display: flex;
+  flex-direction: column;
+}
+.zv-kb-konto-stand {
+  font-weight: var(--zv-weight-bold);
+}
+@container (max-width: 40rem) {
+  .zv-kb-konto-zeile {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .zv-kb-konto-zeile > :nth-child(n + 3) {
+    display: none;
+  }
+}
+
+.zv-kb-hauskassen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: var(--zv-space-3);
+}
+.zv-kb-hauskasse {
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  padding: var(--zv-space-4);
+  min-width: 0;
+}
+.zv-kb-hauskasse h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: 0;
+  font-size: var(--zv-text-m);
+}
+.zv-kb-hauskasse p {
+  margin: var(--zv-space-1) 0 0;
+}
+.zv-kb-haus-liste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+
+/* ------------------------------------------------------------------
+   Konto einer Person (Seitenpanel und Akte)
+   ------------------------------------------------------------------ */
+.zv-kb-konto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+  min-width: 0;
+}
+.zv-kb-konto-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--zv-space-3);
+}
+.zv-kb-konto-kopf p {
+  margin: 0;
+}
+.zv-kb-stand-gross {
+  font-size: var(--zv-text-2xl);
+  font-weight: var(--zv-weight-bold);
+  line-height: var(--zv-leading-tight);
+}
+
+/* ------------------------------------------------------------------
+   Buchung im Detail
+   ------------------------------------------------------------------ */
+.zv-kb-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-3);
+  min-width: 0;
+}
+.zv-kb-detail > p {
+  margin: 0;
+}
+.zv-kb-detail-titel {
+  margin: 0;
+  font-size: var(--zv-text-xl);
+  line-height: var(--zv-leading-tight);
+  overflow-wrap: anywhere;
+}
+.zv-kb-detail-betrag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-size: var(--zv-text-2xl);
+  font-weight: var(--zv-weight-bold);
+}
+.zv-kb-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-3);
+  border-radius: var(--zv-radius-m);
+  border-left: 3px solid var(--zv-status-info);
+  background: var(--zv-status-info-bg);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-box p {
+  margin: 0;
+}
+.zv-kb-box-achtung {
+  border-left-color: var(--zv-status-warn);
+  background: var(--zv-status-warn-bg);
+}
+.zv-kb-felder {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--zv-space-2) var(--zv-space-4);
+  margin: 0;
+  font-size: var(--zv-text-s);
+}
+.zv-kb-felder dt {
+  color: var(--zv-text-muted);
+}
+.zv-kb-felder dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.zv-kb-abschnitt {
+  margin: var(--zv-space-2) 0 0;
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text-muted);
+  letter-spacing: var(--zv-laufweite-label);
+  text-transform: uppercase;
+}
+/* Unterschrift ist Papier: in beiden Themes hell, wie im Unterschriftenfeld. */
+.zv-kb-unterschrift {
+  background: var(--zv-signature-paper);
+  color: var(--zv-signature-ink);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  padding: var(--zv-space-2);
+  min-height: 5rem;
+}
+.zv-kb-unterschrift img {
+  display: block;
+  max-width: 100%;
+  max-height: 10rem;
+  margin: 0 auto;
+}
+.zv-kb-verlauf {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--zv-space-3);
+  border-left: 2px solid var(--zv-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-verlauf-achtung {
+  color: var(--zv-achtung-text);
+}
+
+/* ------------------------------------------------------------------
+   Buchungsformular
+   ------------------------------------------------------------------ */
+.zv-kb-formular {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-4);
+}
+.zv-kb-feldgruppe {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  min-width: 0;
+}
+.zv-kb-feldgruppe > legend {
+  padding: 0;
+  margin-bottom: var(--zv-space-2);
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text-muted);
+}
+.zv-kb-art {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--zv-space-2);
+}
+.zv-kb-art-wahl {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-3);
+  text-align: left;
+  background: var(--zv-surface);
+  color: var(--zv-text);
+  border: 1px solid var(--zv-border-knopf);
+  border-radius: var(--zv-radius-m);
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+}
+.zv-kb-art-wahl > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.zv-kb-art-wahl > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.zv-kb-art-wahl small {
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+}
+.zv-kb-art-wahl.active {
+  border-color: var(--zv-accent);
+  background: var(--zv-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--zv-accent);
+}
+.zv-kb-art-wahl:focus-visible,
+.zv-kb-chip:focus-visible {
+  outline: 2px solid var(--zv-accent-ring);
+  outline-offset: 2px;
+}
+.zv-kb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+}
+.zv-kb-chip {
+  font: inherit;
+  font-size: var(--zv-text-s);
+  padding: var(--zv-space-1) var(--zv-space-3);
+  border-radius: var(--zv-radius-pill);
+  border: 1px solid var(--zv-border-knopf);
+  background: var(--zv-surface);
+  color: var(--zv-text);
+  cursor: pointer;
+}
+.zv-kb-chip.active {
+  background: var(--zv-accent);
+  border-color: var(--zv-accent);
+  color: var(--zv-accent-contrast);
+}
+.zv-kb-betrag-eingabe {
+  font-family: var(--zv-font-mono);
+  font-size: var(--zv-text-l);
+  font-weight: var(--zv-weight-semibold);
+  text-align: right;
+}
+.zv-kb-vorschau {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-3);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-surface-2);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-vorschau-warnung {
+  background: var(--zv-status-warn-bg);
+}
+.zv-kb-vorschau-text {
+  flex-basis: 100%;
+}

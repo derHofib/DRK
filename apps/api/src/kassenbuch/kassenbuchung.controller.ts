@@ -111,6 +111,18 @@ export class KassenbuchungController {
     return this.kassenbuch.salden({ standortId, vor });
   }
 
+  /** Staende je Person und Hauskasse plus offene Storno-Antraege (Kopf des Kassenbuchs). */
+  @Get("ueberblick")
+  async ueberblick(@Query("standortId") standortId?: string, @Query("vor") vor?: string) {
+    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+      throw new BadRequestException("standortId muss eine gültige ID sein.");
+    }
+    if (vor !== undefined && !tagSchema.safeParse(vor).success) {
+      throw new BadRequestException("vor muss ein Datum (JJJJ-MM-TT) sein.");
+    }
+    return this.kassenbuch.ueberblick({ standortId, vor });
+  }
+
   @Get("wochenuebersicht")
   async wochenuebersicht(@Query() query: unknown) {
     const { jahr, kw, standortId } = wochenuebersichtSchema.parse(query);
@@ -174,6 +186,12 @@ export class KassenbuchungController {
   async stornoEntscheiden(@Param("antragId") antragId: string, @Body() body: unknown) {
     const { entscheidung, grund } = stornoEntscheidenSchema.parse(body);
     return this.kassenbuch.stornoEntscheiden(antragId, entscheidung, grund);
+  }
+
+  @Get(":id/verlauf")
+  async verlauf(@Param("id") id: string) {
+    if (!z.string().uuid().safeParse(id).success) throw new NotFoundException("Buchung nicht gefunden.");
+    return this.kassenbuch.verlauf(id);
   }
 
   @Get(":id/unterschrift")
