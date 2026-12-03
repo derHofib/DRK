@@ -10,13 +10,18 @@ import {
   klientIstArchiviert,
   klientIstErlaubt,
   klientStandortBedingung,
+  standortIdBedingung,
   standortIstErlaubt,
 } from "../common/standort-restriction";
 import { isPgError } from "../common/pg-error";
 import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
 import { erzeugeMonatsabschlussPdf } from "./kassenbuch-monatsabschluss-pdf";
-import type { KassenbuchSaldenDto } from "@zimmerakte/shared";
+import type {
+  KassenbuchSaldenDto,
+  KassenbuchUeberblickDto,
+  KassenbuchungVerlaufDto,
+} from "@zimmerakte/shared";
 import { type BuchungsFilter, sichtbarkeitsBedingungen } from "./kassenbuch-sichtbarkeit";
 
 // SQLSTATE-Codes, kein geratener String -- siehe
@@ -107,6 +112,7 @@ export interface KassenbuchungDto {
   // Buchung kann laut kassenbuchung_stornoantrag_offen_je_buchung nie mehr
   // als einen gleichzeitig haben.
   offenerStornoantrag: OffenerStornoantragDto | null;
+  darfStornoEntscheiden: boolean;
 }
 
 export interface WochenuebersichtEintrag {
@@ -129,7 +135,7 @@ const BUCHUNG_SELECT = `
   SELECT b.id, b.belegnummer, b.klient_id, k.vorname, k.nachname, b.standort_id, s.name AS standort_name,
          b.datum, b.betrag_cent, b.verwendungszweck, b.typ_id, t.bezeichnung AS typ_bezeichnung,
          b.ist_hzl, b.iso_jahr, b.iso_woche,
-         b.storniert, b.storno_grund,
+         b.storniert, b.storno_grund, b.gebucht_von,
          (u.id IS NOT NULL) AS hat_unterschrift, mb.name AS gebucht_von_name,
          sa.id AS storno_antrag_id, sa.grund AS storno_antrag_grund,
          sab.name AS storno_beantragt_von_name, sa.beantragt_am AS storno_beantragt_am
@@ -542,7 +548,8 @@ export class KassenbuchungService {
         params
       );
       const teilnehmerNachBuchung = await holeTeilnehmer(client, rows.map((r) => r.id));
-      return rows.map((r) => zuDto(r, teilnehmerNachBuchung.get(r.id) ?? []));
+      const darf = await this.darfStornoEntscheidenFuer(benutzerId);
+      return rows.map((r) => zuDto(r, teilnehmerNachBuchung.get(r.id) ?? [], darf(r)));
     });
   }
 
@@ -582,6 +589,163 @@ export class KassenbuchungService {
         standortVorherCent: Number(r.sv),
         klientAnzahl: r.ka,
         standortAnzahl: r.sa,
+      };
+    });
+  }
+
+  /**
+   * Kopf des Kassenbuchs in einer Anfrage: Stand je Klient:in, Stand je
+   * Hauskasse und die offenen Storno-Antraege (ohne Monatsgrenze -- ein
+   * Antrag aus dem Vormonat soll nicht unsichtbar werden, nur weil der Monat
+   * gewechselt hat). Alle Staende sind Summen ueber nicht stornierte
+   * Buchungen, beim Lesen berechnet (Regel 4).
+   *
+   * Konten: alle nicht archivierten Klient:innen, die die Person sehen darf,
+   * auch ohne Buchung (Stand 0) -- „Nach Person“ soll niemanden verschweigen.
+   * Die Buchungs-Sichtbarkeit haengt fuer Klient-Buchungen genau an dieser
+   * Klient-Sichtbarkeit (sichtbarkeitsBedingungen), also kann ein Stand keine
+   * Buchung enthalten, die die Liste nicht zeigen duerfte.
+   *
+   * `vor` liefert zusaetzlich den Stand vor diesem Tag (exklusiv) -- der
+   * Anfangsbestand eines Monats je Person und je Haus, ohne dafuer alle
+   * aelteren Buchungen zu laden.
+   */
+  async ueberblick(filter: { standortId?: string; vor?: string }): Promise<KassenbuchUeberblickDto> {
+    const { benutzerId } = requireTenantContext();
+    const offene = await this.db.withTenant(async (client) => {
+      const params: unknown[] = [];
+      const bedingungen = await sichtbarkeitsBedingungen(client, benutzerId, { standortId: filter.standortId }, params);
+      const { rows } = await client.query(
+        `${BUCHUNG_SELECT}
+         WHERE sa.id IS NOT NULL AND NOT b.storniert AND ${bedingungen.join(" AND ")}
+         ORDER BY sa.beantragt_am`,
+        params
+      );
+      const teilnehmer = await holeTeilnehmer(client, rows.map((r) => r.id));
+      const darf = await this.darfStornoEntscheidenFuer(benutzerId);
+      return rows.map((r) => zuDto(r, teilnehmer.get(r.id) ?? [], darf(r)));
+    });
+    return this.db.withTenant(async (client) => {
+      const erlaubte = await ermittleErlaubteStandortIds(client, benutzerId);
+      const kParams: unknown[] = [filter.vor ?? null];
+      const sParams: unknown[] = [filter.vor ?? null];
+      const kBedingungen = ["k.archiviert_am IS NULL", klientStandortBedingung(erlaubte, "k", kParams)];
+      if (filter.standortId) {
+        kBedingungen.push(klientStandortBedingung([filter.standortId], "k", kParams));
+      }
+      const { rows: konten } = await client.query(
+        `SELECT k.id, k.vorname, k.nachname, st.name AS standort_name,
+                COALESCE(su.stand, 0) AS stand, COALESCE(su.vorher, 0) AS vorher, COALESCE(su.anzahl, 0)::int AS anzahl, su.letzte
+         FROM klient k
+         LEFT JOIN LATERAL (
+           SELECT s.name FROM belegung bl
+           JOIN zimmer z ON z.id = bl.zimmer_id
+           JOIN standort s ON s.id = z.standort_id
+           WHERE bl.klient_id = k.id AND bl.auszug IS NULL AND bl.einzug <= CURRENT_DATE
+           ORDER BY bl.einzug DESC LIMIT 1
+         ) st ON true
+         LEFT JOIN LATERAL (
+           SELECT SUM(b.betrag_cent) AS stand, SUM(b.betrag_cent) FILTER (WHERE b.datum < $1::date) AS vorher,
+                  count(*) AS anzahl, max(b.datum)::text AS letzte
+           FROM kassenbuchung b WHERE b.klient_id = k.id AND NOT b.storniert
+         ) su ON true
+         WHERE ${kBedingungen.join(" AND ")}
+         ORDER BY k.nachname, k.vorname`,
+        kParams
+      );
+      const sBedingungen = ["s.aktiv", standortIdBedingung(erlaubte, "s.id", sParams)];
+      if (filter.standortId) {
+        sParams.push(filter.standortId);
+        sBedingungen.push(`s.id = $${sParams.length}`);
+      }
+      const { rows: haeuser } = await client.query(
+        `SELECT s.id, s.name,
+                COALESCE(SUM(b.betrag_cent) FILTER (WHERE NOT b.storniert), 0) AS stand,
+                COALESCE(SUM(b.betrag_cent) FILTER (WHERE NOT b.storniert AND b.datum < $1::date), 0) AS vorher,
+                (count(b.id) FILTER (WHERE NOT b.storniert))::int AS anzahl
+         FROM standort s
+         LEFT JOIN kassenbuchung b ON b.standort_id = s.id
+         WHERE ${sBedingungen.join(" AND ")}
+         GROUP BY s.id, s.name
+         ORDER BY s.name`,
+        sParams
+      );
+      return {
+        // SUM liefert bigint, pg gibt das als String zurueck.
+        konten: konten.map((r) => ({
+          klientId: r.id,
+          klientName: `${r.vorname} ${r.nachname}`,
+          standortName: r.standort_name,
+          standCent: Number(r.stand),
+          standVorherCent: Number(r.vorher),
+          anzahlBuchungen: r.anzahl,
+          letzteBuchung: r.letzte,
+        })),
+        hauskassen: haeuser.map((r) => ({
+          standortId: r.id,
+          standortName: r.name,
+          standCent: Number(r.stand),
+          standVorherCent: Number(r.vorher),
+          anzahlBuchungen: r.anzahl,
+        })),
+        offeneStornoantraege: offene,
+      };
+    });
+  }
+
+  /**
+   * Weg einer Buchung fuer die Detailansicht: Storno-Antraege samt
+   * Entscheidung und ob/wann sie (oder ihr Storno) an DATEV ging. Liest das
+   * Exportjournal nur (datev_export_position, Migration 0088) -- der Export
+   * selbst bleibt unberuehrt. Sichtbarkeit wie bei der Buchung: fremd = 404.
+   */
+  async verlauf(kassenbuchungId: string): Promise<KassenbuchungVerlaufDto> {
+    const { benutzerId } = requireTenantContext();
+    return this.db.withTenant(async (client) => {
+      const { rows } = await client.query(
+        `SELECT b.klient_id, b.standort_id, b.erstellt_am, b.storniert_am, sv.name AS storniert_von_name
+         FROM kassenbuchung b LEFT JOIN benutzer sv ON sv.id = b.storniert_von
+         WHERE b.id = $1`,
+        [kassenbuchungId]
+      );
+      if (rows.length === 0) throw new NotFoundException("Buchung nicht gefunden.");
+      const b = rows[0];
+      const erlaubt = b.klient_id
+        ? await klientIstErlaubt(client, benutzerId, b.klient_id)
+        : await standortIstErlaubt(client, benutzerId, b.standort_id);
+      if (!erlaubt) throw new NotFoundException("Buchung nicht gefunden.");
+      const { rows: antraege } = await client.query(
+        `SELECT sa.id, sa.grund, sa.status, bv.name AS beantragt_von_name, sa.beantragt_am,
+                ev.name AS entschieden_von_name, sa.entschieden_am, sa.ablehnung_grund
+         FROM kassenbuchung_stornoantrag sa
+         LEFT JOIN benutzer bv ON bv.id = sa.beantragt_von
+         LEFT JOIN benutzer ev ON ev.id = sa.entschieden_von
+         WHERE sa.kassenbuchung_id = $1
+         ORDER BY sa.beantragt_am`,
+        [kassenbuchungId]
+      );
+      const { rows: datev } = await client.query(
+        `SELECT p.art, e.art AS export_art, to_char(e.monat, 'YYYY-MM') AS monat, e.nachtrag_nr, e.erstellt_am
+         FROM datev_export_position p JOIN datev_export e ON e.id = p.export_id
+         WHERE p.kassenbuchung_id = $1
+         ORDER BY e.erstellt_am`,
+        [kassenbuchungId]
+      );
+      return {
+        erstelltAm: b.erstellt_am,
+        storniertAm: b.storniert_am,
+        storniertVonName: b.storniert_von_name,
+        stornoantraege: antraege.map((a) => ({
+          id: a.id,
+          grund: a.grund,
+          status: a.status,
+          beantragtVonName: a.beantragt_von_name,
+          beantragtAm: a.beantragt_am,
+          entschiedenVonName: a.entschieden_von_name,
+          entschiedenAm: a.entschieden_am,
+          ablehnungGrund: a.ablehnung_grund,
+        })),
+        datev: datev.map((d) => ({ art: d.art, exportArt: d.export_art, monat: d.monat, nachtragNr: d.nachtrag_nr, erstelltAm: d.erstellt_am })),
       };
     });
   }
@@ -752,7 +916,18 @@ export class KassenbuchungService {
   private async findeEineIntern(client: PoolClient, id: string): Promise<KassenbuchungDto> {
     const { rows } = await client.query(`${BUCHUNG_SELECT} WHERE b.id = $1`, [id]);
     const teilnehmer = await holeTeilnehmer(client, [id]);
-    return zuDto(rows[0], teilnehmer.get(id) ?? []);
+    const darf = await this.darfStornoEntscheidenFuer(requireTenantContext().benutzerId);
+    return zuDto(rows[0], teilnehmer.get(id) ?? [], darf(rows[0]));
+  }
+
+  /**
+   * Dieselbe Regel wie stornoEntscheiden() und der Trigger aus Migration 0045,
+   * nur vorab fuer die Anzeige: Recht vorhanden UND nicht selbst gebucht. Das
+   * Recht wird einmal je Anfrage geprueft, nicht je Zeile.
+   */
+  private async darfStornoEntscheidenFuer(benutzerId: string): Promise<(r: { gebucht_von: string | null; storno_antrag_id: string | null }) => boolean> {
+    const recht = await this.rechte.hatRecht("kassenbuch", "storno-entscheiden");
+    return (r) => recht && r.storno_antrag_id !== null && r.gebucht_von !== benutzerId;
   }
 }
 
@@ -777,7 +952,7 @@ async function holeTeilnehmer(client: PoolClient, buchungIds: string[]): Promise
   return map;
 }
 
-function zuDto(r: any, teilnehmer: KassenbuchungTeilnehmerDto[]): KassenbuchungDto {
+function zuDto(r: any, teilnehmer: KassenbuchungTeilnehmerDto[], darfStornoEntscheiden: boolean): KassenbuchungDto {
   return {
     id: r.id,
     belegnummer: r.belegnummer,
@@ -806,5 +981,6 @@ function zuDto(r: any, teilnehmer: KassenbuchungTeilnehmerDto[]): KassenbuchungD
           beantragtAm: r.storno_beantragt_am,
         }
       : null,
+    darfStornoEntscheiden,
   };
 }

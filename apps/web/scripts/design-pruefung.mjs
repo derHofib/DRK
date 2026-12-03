@@ -288,6 +288,19 @@ async function messePaare(page) {
       pruefe("Palette: Fusszeile (muted)", q(".zv-pruef-pal-fuss"), 4.5);
       pruefe("Palette: Statuszeile (muted)", q(".zv-pruef-pal-status"), 4.5);
       pruefe("Belegnummer im Kassenbuch (muted)", q(".zv-pruef-beleg-nr"), 4.5);
+      // Kassenbuch-Umbau 03.12.2026: neue Paare aus Liste, Monatsrechnung,
+      // „Wartet auf Sie“ und Formular. Die ausgewaehlte Zeile liegt auf
+      // accent-soft -- dort muessen Einnahme-Gruen und Beleg auch reichen.
+      pruefe("Kassenbuch: Einnahme auf Surface", q(".zv-pruef-kb-ein"), 4.5);
+      pruefe("Kassenbuch: Einnahme in ausgewaehlter Zeile", q(".zv-pruef-kb-ein-aus"), 4.5);
+      pruefe("Kassenbuch: Beleg in ausgewaehlter Zeile", q(".zv-pruef-kb-beleg-aus"), 4.5);
+      pruefe("Kassenbuch: Stand unter null", q(".zv-pruef-kb-negativ"), 4.5);
+      pruefe("Kassenbuch: Stand je Zeile (muted)", q(".zv-pruef-kb-stand"), 4.5);
+      pruefe("Kassenbuch: Tageskopf-Anzahl auf Flaeche 2", q(".zv-pruef-kb-tag"), 4.5);
+      pruefe("Kassenbuch: Wartet-Link auf Warnflaeche", q(".zv-pruef-kb-wartet-link"), 4.5);
+      pruefe("Kassenbuch: Wartet-Link auf Infoflaeche", q(".zv-pruef-kb-info-link"), 4.5);
+      pruefe("Kassenbuch: aktiver Buchungstyp-Chip", q(".zv-pruef-kb-chip"), 4.5);
+      pruefe("Kassenbuch: Erlaeuterung in gewaehlter Buchungsart", q(".zv-pruef-kb-art"), 4.5);
 
       // Redesign "ruhige Fachanwendung": neue Neutraltoene, Tags, Koralle.
       // Jeder Text-Token wird auf JEDER Flaeche gemessen, auf der er
@@ -441,6 +454,16 @@ ${["bg", "surface", "s2"].map((f) => `
     <span class="zv-lage-folge zv-lage-folge-achtung zv-pruef-heute-folge">4 offen</span>
   </div>
   <div style="position:relative;height:32px;background:var(--zv-surface)"><button class="zv-zl-balken zv-pruef-zl-balken" style="left:4px;top:4px;width:120px"><span>Sophie B.</span></button></div>
+  <div style="background:var(--zv-surface);padding:8px">
+    <span class="zv-kb-einnahme zv-pruef-kb-ein">+220,00 &euro;</span>
+    <span class="zv-kb-negativ zv-pruef-kb-negativ">-12,00 &euro;</span>
+    <span class="zv-kb-stand zv-pruef-kb-stand">Stand 210,00 &euro;</span>
+  </div>
+  <ul class="zv-kb-zeilen"><li class="zv-kb-zeile zv-kb-ausgewaehlt"><span class="zv-kb-beleg zv-pruef-kb-beleg-aus">KB-00065</span><span class="zv-kb-betrag zv-kb-einnahme zv-pruef-kb-ein-aus">+220,00 &euro;</span></li></ul>
+  <div class="zv-kb-tag"><div class="zv-kb-tag-kopf"><span class="zv-kb-tag-anzahl zv-pruef-kb-tag">4 Buchungen</span></div></div>
+  <div class="zv-kb-wartet-eintrag zv-kb-wartet-achtung"><span>wartet</span><button class="zv-link-btn zv-pruef-kb-wartet-link">Ansehen</button></div>
+  <div class="zv-kb-wartet-eintrag zv-kb-wartet-info"><span>offen</span><button class="zv-link-btn zv-pruef-kb-info-link">Zur HZL</button></div>
+  <div style="background:var(--zv-surface);padding:8px"><button class="zv-kb-chip active zv-pruef-kb-chip">HZL</button><button class="zv-kb-art-wahl active"><span><strong>Ausgabe</strong><small class="zv-pruef-kb-art">Auszahlung</small></span></button></div>
   <table class="zv-journal" style="background:var(--zv-surface)"><thead><tr><th class="zv-pruef-journal-kopf">Datum</th></tr></thead><tbody><tr class="zv-journal-storniert"><td class="zv-journal-zahl zv-pruef-journal-storno">12,00 &euro;</td></tr></tbody></table>
   <ol class="zv-zeitleiste" style="background:var(--zv-bg);padding:8px">
     <li class="zv-zeit-naechster"><span class="zv-zeit-uhr zv-mono zv-pruef-heute-uhr">14:00&ndash;15:00</span></li>

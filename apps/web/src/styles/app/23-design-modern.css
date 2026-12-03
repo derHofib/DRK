@@ -98,6 +98,10 @@
 [data-design="modern"] .zv-fo-karte,
 [data-design="modern"] .zv-fv-rechner,
 [data-design="modern"] .zv-doku-formulare,
+[data-design="modern"] .zv-kb-rechnung,
+[data-design="modern"] .zv-kb-tag,
+[data-design="modern"] .zv-kb-konten,
+[data-design="modern"] .zv-kb-hauskasse,
 [data-design="modern"] .zv-team-karte {
   border-color: transparent;
   box-shadow: var(--zv-shadow-1);

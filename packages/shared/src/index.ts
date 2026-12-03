@@ -963,6 +963,73 @@ export interface KassenbuchungDto {
   gebuchtVonName: string | null;
   teilnehmer: KassenbuchungTeilnehmerDto[];
   offenerStornoantrag: OffenerStornoantragDto | null;
+  /**
+   * Darf die angemeldete Person ueber den offenen Storno-Antrag entscheiden?
+   * Recht kassenbuch.storno-entscheiden UND nicht selbst gebucht (Vier-Augen,
+   * Migration 0045). Vorher zeigte die Liste „Genehmigen“ allen, und erst der
+   * Server lehnte ab.
+   */
+  darfStornoEntscheiden: boolean;
+}
+
+/**
+ * Konto einer Klient:in im Kassenbuch (Ansicht „Nach Person“). Der Stand ist
+ * die Summe aller nicht stornierten Buchungen, berechnet beim Lesen, nie
+ * gespeichert (CLAUDE.md Regel 4).
+ */
+export interface KassenbuchKontoDto {
+  klientId: string;
+  klientName: string;
+  /** Haus der aktuellen Belegung, null ohne offene Belegung. */
+  standortName: string | null;
+  standCent: number;
+  /** Stand vor dem Stichtag `vor` (exklusiv), 0 ohne Stichtag. */
+  standVorherCent: number;
+  anzahlBuchungen: number;
+  letzteBuchung: string | null;
+}
+
+/** Hauskasse (Standort-Buchungen: Spaßgeld, Ausflüge) eines Hauses. */
+export interface KassenbuchHauskasseDto {
+  standortId: string;
+  standortName: string;
+  standCent: number;
+  /** Stand vor dem Stichtag `vor` (exklusiv), 0 ohne Stichtag. */
+  standVorherCent: number;
+  anzahlBuchungen: number;
+}
+
+/** Alles, was der Kopf des Kassenbuchs auf einmal braucht. */
+export interface KassenbuchUeberblickDto {
+  konten: KassenbuchKontoDto[];
+  hauskassen: KassenbuchHauskasseDto[];
+  /** Offene Storno-Antraege, unabhaengig vom gewaehlten Monat. */
+  offeneStornoantraege: KassenbuchungDto[];
+}
+
+/** Herkunft und Weg einer Buchung fuer die Detailansicht. */
+export interface KassenbuchungVerlaufDto {
+  erstelltAm: string;
+  storniertAm: string | null;
+  storniertVonName: string | null;
+  stornoantraege: {
+    id: string;
+    grund: string;
+    status: "beantragt" | "genehmigt" | "abgelehnt";
+    beantragtVonName: string | null;
+    beantragtAm: string;
+    entschiedenVonName: string | null;
+    entschiedenAm: string | null;
+    ablehnungGrund: string | null;
+  }[];
+  /** Wann die Buchung (oder ihr Storno) an DATEV ging -- leer, solange nicht exportiert. */
+  datev: {
+    art: "buchung" | "storno";
+    exportArt: "monat" | "nachtrag";
+    monat: string;
+    nachtragNr: number | null;
+    erstelltAm: string;
+  }[];
 }
 
 export interface WochenuebersichtEintragDto {

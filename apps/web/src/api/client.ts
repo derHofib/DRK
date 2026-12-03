@@ -96,6 +96,8 @@ import type {
   HzlRhythmus,
   KassenbuchungDto,
   KassenbuchSaldenDto,
+  KassenbuchUeberblickDto,
+  KassenbuchungVerlaufDto,
   KassenbuchungTypDto,
   KlientDetailDto,
   KlientKontaktDto,
@@ -939,6 +941,13 @@ export const api = {
     const text = query.toString();
     return request<KassenbuchSaldenDto>(`/kassenbuchungen/salden${text ? `?${text}` : ""}`);
   },
+  kassenbuchUeberblick: (filter: { standortId?: string; vor?: string }) => {
+    const query = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v) query.set(k, v);
+    const text = query.toString();
+    return request<KassenbuchUeberblickDto>(`/kassenbuchungen/ueberblick${text ? `?${text}` : ""}`);
+  },
+  kassenbuchungVerlauf: (id: string) => request<KassenbuchungVerlaufDto>(`/kassenbuchungen/${id}/verlauf`),
   // idempotenzSchluessel: von der Offline-Warteschlange (offline/warteschlange.ts)
   // beim Erfassen erzeugt und bei jedem Versuch gleich -- der Server legt dafuer
   // hoechstens eine Buchung an (Migration 0062).
