@@ -5,8 +5,8 @@ import { AbwesenheitService } from "./abwesenheit.service";
 
 const anlegenSchema = z
   .object({
-    benutzerId: z.string().uuid("Ungültige Person.").optional(),
-    art: z.enum(["urlaub", "krank", "frei", "fortbildung"], { errorMap: () => ({ message: "Unbekannte Art der Abwesenheit." }) }),
+    benutzerId: z.uuid("Ungültige Person.").optional(),
+    art: z.enum(["urlaub", "krank", "frei", "fortbildung"], { error: "Unbekannte Art der Abwesenheit." }),
     von: z.string(),
     bis: z.string(),
     notiz: z.string().max(500, "Notiz ist zu lang (höchstens 500 Zeichen).").nullable().optional(),

@@ -9,7 +9,7 @@ const sucheSchema = z.object({ q: z.string().trim().min(2).max(80) });
 
 const zuletztSchema = z.object({
   eintraege: z
-    .array(z.object({ gruppe: z.enum(["klienten", "zimmer", "mitarbeitende", "belege"]), id: z.string().uuid() }))
+    .array(z.object({ gruppe: z.enum(["klienten", "zimmer", "mitarbeitende", "belege"]), id: z.uuid() }))
     .max(8),
 });
 

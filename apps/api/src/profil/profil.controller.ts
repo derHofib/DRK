@@ -20,7 +20,7 @@ const speichernSchema = z
     bevorzugteKontaktart: z.enum(["telefon", "chat", "email"]).nullable(),
     erreichbarkeit: text(200),
     emailDienstlich: text(200).refine((v) => v === null || v.length >= 3, "Ungültige E-Mail-Adresse.").refine(
-      (v) => v === null || z.string().email().safeParse(v).success,
+      (v) => v === null || z.email().safeParse(v).success,
       "Ungültige E-Mail-Adresse."
     ),
     ueberMich: text(1000),

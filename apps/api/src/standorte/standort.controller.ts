@@ -85,7 +85,7 @@ const aktualisierenSchema = z.preprocess(
       telefon: text(50),
       fax: text(50),
       email: text(200).refine(
-        (v) => v === null || z.string().email().safeParse(v).success,
+        (v) => v === null || z.email().safeParse(v).success,
         {
           message: "Keine gültige E-Mail-Adresse.",
         },
@@ -108,7 +108,7 @@ const aktualisierenSchema = z.preprocess(
 );
 
 const email = text(200).refine(
-  (v) => v === null || z.string().email().safeParse(v).success,
+  (v) => v === null || z.email().safeParse(v).success,
   { message: "Keine gültige E-Mail-Adresse." },
 );
 const datum = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT.");

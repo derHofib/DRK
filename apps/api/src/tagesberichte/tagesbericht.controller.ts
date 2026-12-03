@@ -12,7 +12,7 @@ const dokumentSchema = z.object({
 });
 
 const anlegenSchema = z.object({
-  klientId: z.string().uuid(),
+  klientId: z.uuid(),
   datum: z.string().date(),
   // Darf leer sein, wenn ein Formular den Tagesbericht ersetzt -- das
   // entscheidet der Service anhand des Standorts, nicht dieses Schema.
@@ -24,7 +24,7 @@ const anlegenSchema = z.object({
   protokolle: z
     .array(
       z.object({
-        formularId: z.string().uuid(),
+        formularId: z.uuid(),
         werte: z.record(
           z.string().max(63),
           z.union([z.string().max(20000), z.number(), z.boolean(), z.array(z.string().max(200)).max(200), z.null()])
@@ -39,7 +39,7 @@ const anlegenSchema = z.object({
 // Kein globaler ZodError-Filter: sonst wird ein kaputtes Datum zum 500er.
 const listeSchema = z
   .object({
-    klientId: z.string().uuid().optional(),
+    klientId: z.uuid().optional(),
     von: z.string().date().optional(),
     bis: z.string().date().optional(),
   })

@@ -14,15 +14,15 @@ const textFeld = (max: number) => z.string().trim().max(max, `Höchstens ${max} 
 
 const anlegenSchema = z.object({
   art: z.enum(["notiz", "telefonat", "gespraech", "entscheidung"]),
-  zeitpunkt: z.string().datetime({ offset: true }).optional(),
+  zeitpunkt: z.iso.datetime({ offset: true }).optional(),
   text: z.string().trim().min(1, "Bitte einen Text eingeben.").max(20000),
   gegenueber: textFeld(300).optional(),
   richtung: z.enum(["eingehend", "ausgehend"]).optional(),
   dauerMinuten: z.number().int().min(1).max(1440).optional(),
   gespraechArt: z.enum(["team", "hilfeplan", "klient", "angehoerige", "schule", "amt", "sonstiges"]).optional(),
-  teilnehmendeIds: z.array(z.string().uuid()).max(50).optional(),
+  teilnehmendeIds: z.array(z.uuid()).max(50).optional(),
   ergebnis: textFeld(5000).optional(),
-  entschiedenVonId: z.string().uuid().optional(),
+  entschiedenVonId: z.uuid().optional(),
   wiedervorlageAm: z.string().date().optional(),
   naechsterSchritt: textFeld(300).optional(),
   aufgabeFaelligAm: z.union([z.string().date(), z.literal("")]).optional(),

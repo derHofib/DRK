@@ -19,10 +19,10 @@ const anlegenSchema = z.object({
   faelligUm: uhrzeitSchema.optional(),
   wiederholung: wiederholungSchema.optional(),
   wiederholungIntervall: intervallSchema.optional(),
-  zimmerId: z.string().uuid().optional(),
-  standortId: z.string().uuid().optional(),
-  raumId: z.string().uuid().optional(),
-  zugewiesenAn: z.string().uuid().optional(),
+  zimmerId: z.uuid().optional(),
+  standortId: z.uuid().optional(),
+  raumId: z.uuid().optional(),
+  zugewiesenAn: z.uuid().optional(),
 });
 
 const aktualisierenSchema = z
@@ -34,7 +34,7 @@ const aktualisierenSchema = z
     faelligUm: uhrzeitSchema.nullable().optional(),
     wiederholung: wiederholungSchema.nullable().optional(),
     wiederholungIntervall: intervallSchema.optional(),
-    zugewiesenAn: z.string().uuid().nullable().optional(),
+    zugewiesenAn: z.uuid().nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
 
@@ -60,7 +60,7 @@ export class AufgabeController {
     // ZodError-Filter) -- gleiches Muster wie bei prioritaet.
     const erledigtSeitGeprueft = z.string().date().safeParse(erledigtSeit);
     // Ungueltige ID wuerde sonst als uuid-Castfehler zum 500.
-    if (standortId !== undefined && !z.string().uuid().safeParse(standortId).success) {
+    if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
       throw new BadRequestException("Ungültige Einrichtung.");
     }
     return this.aufgaben.findeAlle({

@@ -4,8 +4,8 @@ import { Authenticated } from "../common/authenticated.decorator";
 import { BelegungService } from "./belegung.service";
 
 const einziehenSchema = z.object({
-  zimmerId: z.string().uuid(),
-  klientId: z.string().uuid(),
+  zimmerId: z.uuid(),
+  klientId: z.uuid(),
   einzug: z.string().date(),
 });
 

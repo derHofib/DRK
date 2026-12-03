@@ -12,7 +12,7 @@ const RATEN_SCHRANKE = { default: { limit: 10, ttl: 60_000 } };
 
 const loginSchema = z.object({
   mandantSlug: z.string().min(1),
-  email: z.string().email(),
+  email: z.email(),
   passwort: z.string().min(1),
 });
 
@@ -42,7 +42,7 @@ const klientEinladungEinloesenSchema = z.object({
 
 const klientEmailAendernSchema = z.object({
   token: z.string().min(1),
-  neueEmail: z.string().email(),
+  neueEmail: z.email(),
   passwort: z.string().min(1),
 });
 

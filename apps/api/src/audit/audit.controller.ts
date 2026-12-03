@@ -13,7 +13,7 @@ const filterSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   modul: z.string().trim().min(1).optional(),
   objektTyp: z.string().trim().min(1).optional(),
-  objektId: z.string().uuid().optional(),
+  objektId: z.uuid().optional(),
 });
 
 /**

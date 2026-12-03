@@ -9,7 +9,7 @@ import { ZimmerService } from "./zimmer.service";
 const kapazitaetSchema = z.number().int().min(1).max(12);
 
 const anlegenSchema = z.object({
-  standortId: z.string().uuid(),
+  standortId: z.uuid(),
   nummer: z.string().min(1),
   etage: z.string().min(1).optional(),
   kapazitaet: kapazitaetSchema.optional(),
@@ -77,7 +77,7 @@ export class ZimmerController {
 
   @Post(":id/warteliste")
   async wartelisteHinzufuegen(@Param("id") id: string, @Body() body: unknown) {
-    const { klientId } = z.object({ klientId: z.string().uuid() }).parse(body);
+    const { klientId } = z.object({ klientId: z.uuid() }).parse(body);
     return this.zimmer.wartelisteHinzufuegen(id, klientId);
   }
 

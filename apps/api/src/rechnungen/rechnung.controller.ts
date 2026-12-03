@@ -6,7 +6,7 @@ import { ERLAUBTE_DOKUMENT_MIME_TYPES } from "../common/datei";
 import { RechnungService } from "./rechnung.service";
 
 const anlegenSchema = z.object({
-  klientId: z.string().uuid(),
+  klientId: z.uuid(),
   // Obergrenze der Postgres-Spalte betrag_cent (integer, 32-Bit signed) --
   // ohne sie wirft ein zu grosser Betrag "numeric field overflow" erst in
   // der Datenbank, als unbehandelter 500. Die Untergrenze (> 0) erzwingt

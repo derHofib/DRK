@@ -5,7 +5,7 @@ import { KostenuebernahmeService } from "./kostenuebernahme.service";
 
 const anlegenSchema = z
   .object({
-    klientId: z.string().uuid(),
+    klientId: z.uuid(),
     amt: z.string().min(1),
     von: z.string().date(),
     // Optional: Kostenuebernahmen werden meist von vornherein fuer einen

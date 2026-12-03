@@ -5,8 +5,8 @@ export const leistungsartSchema = z.enum(LEISTUNGSARTEN as unknown as [Leistungs
 
 
 export const terminTeilnehmerSchema = z.union([
-  z.object({ benutzerId: z.string().uuid() }).strict(),
-  z.object({ klientId: z.string().uuid() }).strict(),
+  z.object({ benutzerId: z.uuid() }).strict(),
+  z.object({ klientId: z.uuid() }).strict(),
 ]);
 
 // Zeitformat (Datum bei ganztaegig, sonst Zeitpunkt mit Zeitzone) haengt von
@@ -18,7 +18,7 @@ export const terminAnlegenSchema = z.object({
   beginn: z.string(),
   ende: z.string(),
   ganztaegig: z.boolean().optional(),
-  typId: z.string().uuid("Unbekannter Termintyp.").optional(),
+  typId: z.uuid("Unbekannter Termintyp.").optional(),
   teilnehmer: z.array(terminTeilnehmerSchema).optional(),
   // Stunden aus dem Kalender (migrations/0080); ob der Termin dafuer taugt,
   // prueft der Service (haengt an ganztaegig, Dauer und Teilnehmenden).

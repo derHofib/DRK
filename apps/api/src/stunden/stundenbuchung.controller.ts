@@ -7,8 +7,8 @@ import { StundenKalenderService } from "./stunden-kalender.service";
 import { StundenbuchungService } from "./stundenbuchung.service";
 
 const anlegenSchema = z.object({
-  klientId: z.string().uuid(),
-  mitarbeiterId: z.string().uuid().optional(),
+  klientId: z.uuid(),
+  mitarbeiterId: z.uuid().optional(),
   datum: z.string().date(),
   // Dieselben Grenzen wie der CHECK der Spalte (Migration 0072) -- sonst waere
   // ein Tippfehler ein 500 aus der Datenbank statt ein 400.
@@ -24,8 +24,8 @@ const stornoSchema = z.object({ grund: z.string().trim().min(1, "Grund darf nich
 
 const listeSchema = z
   .object({
-    klientId: z.string().uuid().optional(),
-    mitarbeiterId: z.string().uuid().optional(),
+    klientId: z.uuid().optional(),
+    mitarbeiterId: z.uuid().optional(),
     herkunft: z.enum(["manuell", "kalender"]).optional(),
     von: z.string().date().optional(),
     bis: z.string().date().optional(),
@@ -110,7 +110,7 @@ export class StundenbuchungController {
     @Headers("idempotency-key") idempotenzSchluessel: string | undefined,
     @Res({ passthrough: true }) res: Response
   ) {
-    if (idempotenzSchluessel !== undefined && !z.string().uuid().safeParse(idempotenzSchluessel).success) {
+    if (idempotenzSchluessel !== undefined && !z.uuid().safeParse(idempotenzSchluessel).success) {
       throw new BadRequestException("Idempotency-Key muss eine UUID sein.");
     }
     const eingabe = anlegenSchema.safeParse(body);
