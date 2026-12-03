@@ -1,6 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ABWESENHEIT_ART_LABEL,
   ARBEITSZEIT_ABSCHLUSS_LABEL,
   ARBEITSZEIT_QUELLE_LABEL,
   ARBEITSZEIT_ZEITARTEN,
@@ -20,6 +19,7 @@ import {
   type MitarbeiterVertragDto,
 } from "@zimmerakte/shared";
 import { api, type ArbeitszeitStempelEingabe } from "../api/client";
+import { useAbwesenheitGruende } from "../listen/abwesenheitGruende";
 import { formatDatum, heuteBerlin } from "../format";
 import { GrundAbfrage } from "../components/GrundAbfrage";
 import { Leerzustand } from "../components/Leerzustand";
@@ -576,6 +576,7 @@ function DienstKarte({ dienst }: { dienst: ArbeitszeitDienstDto }) {
 // =============================================================================
 
 function MonatAnsicht({ benutzerId, startMonat, onZurueck }: { benutzerId?: string; startMonat?: string; onZurueck?: () => void }) {
+  const gruende = useAbwesenheitGruende();
   const [monat, setMonat] = useState(startMonat ?? heuteBerlin().slice(0, 7));
   const [daten, setDaten] = useState<ArbeitszeitMonatDto | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
@@ -746,7 +747,7 @@ function MonatAnsicht({ benutzerId, startMonat, onZurueck }: { benutzerId?: stri
                     <tr key={t.datum} className="zv-az-leertag">
                       <td>{kopf}</td>
                       <td colSpan={6} className="zv-sub">
-                        {t.abwesenheit ? (t.abwesenheit === "abwesend" ? "abwesend" : ABWESENHEIT_ART_LABEL[t.abwesenheit]) : t.sollMinuten > 0 ? "–" : ""}
+                        {t.abwesenheit ? (t.abwesenheit === "abwesend" ? "abwesend" : gruende.label(t.abwesenheit)) : t.sollMinuten > 0 ? "–" : ""}
                         {t.gutschriftMinuten > 0 && ` (Gutschrift ${formatArbeitszeit(t.gutschriftMinuten)})`}
                       </td>
                     </tr>,

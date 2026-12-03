@@ -1,8 +1,6 @@
 import { CSSProperties, FormEvent, useState, type DragEvent } from "react";
 import type { Leistungsart, TerminTypBetreuungszeit, TerminTypDto, TerminTypFarbe } from "@zimmerakte/shared";
 import {
-  LEISTUNGSARTEN,
-  LEISTUNGSART_LABEL,
   TERMIN_TYP_BETREUUNGSZEITEN,
   TERMIN_TYP_BETREUUNGSZEIT_LABEL,
   TERMIN_TYP_FARBEN,
@@ -23,6 +21,7 @@ import {
   IZiehen,
 } from "../components/icons";
 import { terminTypenNeuLaden, useTerminTypen } from "../kalender/terminTypen";
+import { useLeistungsarten } from "../listen/leistungsarten";
 
 const BETREUUNGSZEIT_TEXT: Record<TerminTypBetreuungszeit, string> = {
   vorbelegen: "Im Termin ist der Haken „Als Betreuungszeit erfassen“ schon gesetzt. Gebucht wird nur, wenn eine Klient:in dabei ist.",
@@ -48,6 +47,7 @@ const BETREUUNGSZEIT_KURZ: Record<TerminTypBetreuungszeit, string> = {
  */
 export function TerminTypen() {
   const typen = useTerminTypen();
+  const leistungsarten = useLeistungsarten();
   const [fehler, setFehler] = useState<string | null>(null);
   const [dialog, setDialog] = useState<TerminTypDto | "neu" | null>(null);
   const [gezogen, setGezogen] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function TerminTypen() {
               {BETREUUNGSZEIT_KURZ[t.betreuungszeit]}
             </span>
             <span className="zv-liste-zelle" data-label="Leistung">
-              {t.leistungsart ? LEISTUNGSART_LABEL[t.leistungsart] : "automatisch"}
+              {t.leistungsart ? leistungsarten.label(t.leistungsart) : "automatisch"}
             </span>
             <span className="zv-liste-zelle" data-label="Status">
               <span className={`zv-pill ${t.aktiv ? "zv-pill-zugeordnet" : "zv-pill-neutral"}`}>{t.aktiv ? "Aktiv" : "Ausgeblendet"}</span>
@@ -203,6 +203,7 @@ function TypDialog({ typ, onClose, onAktivSchalten }: { typ: TerminTypDto | null
   const [farbe, setFarbe] = useState<TerminTypFarbe>(typ?.farbe ?? "blau");
   const [betreuungszeit, setBetreuungszeit] = useState<TerminTypBetreuungszeit>(typ?.betreuungszeit ?? "voreinstellung");
   const [leistungsart, setLeistungsart] = useState<Leistungsart | "">(typ?.leistungsart ?? "");
+  const leistungsarten = useLeistungsarten();
   const [fehler, setFehler] = useState<string | null>(null);
   const [wirdGespeichert, setWirdGespeichert] = useState(false);
 
@@ -268,7 +269,7 @@ function TypDialog({ typ, onClose, onAktivSchalten }: { typ: TerminTypDto | null
               </label>
             ))}
           </div>
-          <p className="zv-feld-hilfe">Rot, Gelb, Hellblau und Lila gehören krank, Urlaub, frei und Fortbildung, damit man eine Abwesenheit nie mit einem Termin verwechselt.</p>
+          <p className="zv-feld-hilfe">Rot, Gelb, Hellblau und Lila gehören den Abwesenheitsgründen, damit man eine Abwesenheit nie mit einem Termin verwechselt.</p>
         </fieldset>
 
         <fieldset className="zv-field zv-typen-wahl">
@@ -288,9 +289,9 @@ function TypDialog({ typ, onClose, onAktivSchalten }: { typ: TerminTypDto | null
           <label htmlFor="typ-leistung">Leistung, wenn gebucht wird</label>
           <select id="typ-leistung" value={leistungsart} onChange={(e) => setLeistungsart(e.target.value as Leistungsart | "")}>
             <option value="">Automatisch (eine Klient:in = Einzelbetreuung, mehrere = Gruppenangebot)</option>
-            {LEISTUNGSARTEN.map((l) => (
-              <option key={l} value={l}>
-                {LEISTUNGSART_LABEL[l]}
+            {leistungsarten.optionen(typ?.leistungsart).map((l) => (
+              <option key={l.schluessel} value={l.schluessel}>
+                {l.bezeichnung}
               </option>
             ))}
           </select>

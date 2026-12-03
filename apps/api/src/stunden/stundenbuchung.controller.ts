@@ -1,7 +1,8 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { z } from "zod";
-import { LEISTUNGSARTEN, STUNDENBUCHUNG_MINUTEN_MAX } from "@zimmerakte/shared";
+import { STUNDENBUCHUNG_MINUTEN_MAX } from "@zimmerakte/shared";
+import { leistungsartSchema } from "../kalender/termin.schemas";
 import { Authenticated } from "../common/authenticated.decorator";
 import { StundenKalenderService } from "./stunden-kalender.service";
 import { StundenbuchungService } from "./stundenbuchung.service";
@@ -13,7 +14,7 @@ const anlegenSchema = z.object({
   // Dieselben Grenzen wie der CHECK der Spalte (Migration 0072) -- sonst waere
   // ein Tippfehler ein 500 aus der Datenbank statt ein 400.
   minuten: z.number().int().min(1).max(STUNDENBUCHUNG_MINUTEN_MAX),
-  leistungsart: z.enum(LEISTUNGSARTEN as [string, ...string[]]),
+  leistungsart: leistungsartSchema,
   notiz: z.string().trim().max(2000).optional(),
 });
 

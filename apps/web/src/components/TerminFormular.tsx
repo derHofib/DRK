@@ -1,8 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
 import type { ChatKontaktDto, KalenderStundenEinstellungenDto, Leistungsart, TerminAnlegenEingabe, TerminDto, TerminTypDto } from "@zimmerakte/shared";
 import {
-  LEISTUNGSARTEN,
-  LEISTUNGSART_LABEL,
   formatMinutenAlsStunden,
   terminMinuten,
   terminStundenHindernis,
@@ -13,6 +11,7 @@ import { IFehler, IInfo, ISpeichern } from "./icons";
 import { KontaktAuswahl, kontaktEingabe, kontaktSchluessel } from "./chat/KontaktAuswahl";
 import { Datumsfeld, Zeitraumfeld } from "./Datumsfeld";
 import { useTerminTypen } from "../kalender/terminTypen";
+import { useLeistungsarten } from "../listen/leistungsarten";
 
 function uhrzeitVon(iso: string): string {
   const d = new Date(iso);
@@ -341,7 +340,8 @@ function StundenKasten({
   /** Typ, dessen Einstellung den Haken gesetzt hat; null = keiner. */
   vorbelegtVon: string | null;
 }) {
-  const automatisch = LEISTUNGSART_LABEL[terminStundenLeistungsart(null, klientNamen.length)];
+  const leistungsarten = useLeistungsarten();
+  const automatisch = leistungsarten.label(terminStundenLeistungsart(null, klientNamen.length));
   return (
     <div className={`zv-stunden-kasten${hindernis ? " zv-stunden-kasten-gesperrt" : ""}`}>
       <label className="zv-checkbox-zeile">
@@ -364,9 +364,9 @@ function StundenKasten({
             <label htmlFor="termin-leistung">Leistung</label>
             <select id="termin-leistung" value={leistungsart} onChange={(e) => onLeistungsart(e.target.value as Leistungsart | "")}>
               <option value="">Automatisch ({automatisch})</option>
-              {LEISTUNGSARTEN.map((l) => (
-                <option key={l} value={l}>
-                  {LEISTUNGSART_LABEL[l]}
+              {leistungsarten.optionen(leistungsart).map((l) => (
+                <option key={l.schluessel} value={l.schluessel}>
+                  {l.bezeichnung}
                 </option>
               ))}
             </select>

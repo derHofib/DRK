@@ -1,7 +1,5 @@
 import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  LEISTUNGSARTEN,
-  LEISTUNGSART_LABEL,
   berlinTag,
   formatMinutenAlsStunden,
   type BenutzerListEintragDto,
@@ -35,6 +33,7 @@ import {
 } from "../components/icons";
 import { Datumsfeld } from "../components/Datumsfeld";
 import { ZeitraumFilter, useZeitraum } from "../components/Listenfilter";
+import { useLeistungsarten } from "../listen/leistungsarten";
 
 const HERKUNFT_LABEL: Record<StundenHerkunft, string> = { manuell: "Von Hand", kalender: "Aus dem Kalender" };
 
@@ -54,6 +53,7 @@ function monatText(monat: string): string {
  * veraendern.
  */
 export function Stunden() {
+  const leistungsarten = useLeistungsarten();
   const [buchungen, setBuchungen] = useState<StundenbuchungDto[]>([]);
   const [summen, setSummen] = useState<StundenSummeDto[]>([]);
   const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
@@ -104,9 +104,9 @@ export function Stunden() {
     const q = suche.trim().toLocaleLowerCase("de");
     if (!q) return buchungen;
     return buchungen.filter((b) =>
-      [b.klientName, b.mitarbeiterName ?? "", b.notiz ?? "", b.terminTitel ?? "", LEISTUNGSART_LABEL[b.leistungsart]].some((f) => f.toLocaleLowerCase("de").includes(q))
+      [b.klientName, b.mitarbeiterName ?? "", b.notiz ?? "", b.terminTitel ?? "", leistungsarten.label(b.leistungsart)].some((f) => f.toLocaleLowerCase("de").includes(q))
     );
-  }, [buchungen, suche]);
+  }, [buchungen, suche, leistungsarten]);
 
   const gesamtMinuten = summen.reduce((s, x) => s + x.minuten, 0);
   const mitKalender = summen.some((x) => x.minutenKalender > 0);
@@ -358,7 +358,7 @@ export function Stunden() {
                 {b.gebuchtVonName && b.gebuchtVonName !== b.mitarbeiterName && <span className="zv-sub-inline"> (eingetragen von {b.gebuchtVonName})</span>}
               </span>
               <span className="zv-liste-zelle" data-label="Leistung">
-                {LEISTUNGSART_LABEL[b.leistungsart]}
+                {leistungsarten.label(b.leistungsart)}
               </span>
               <span className="zv-liste-zelle" data-label="Dauer">
                 <strong style={b.storniert ? { textDecoration: "line-through" } : undefined}>{formatMinutenAlsStunden(b.minuten)}</strong>
@@ -431,6 +431,7 @@ function BuchungsFormular({
   // und die Person tippt noch einmal auf "Buchen", ist es fuer den Server
   // derselbe Versuch (Migration 0072). Ein neues Formular bekommt einen neuen.
   const schluessel = useRef(crypto.randomUUID());
+  const leistungsarten = useLeistungsarten();
   const [fehler, setFehler] = useState<string | null>(null);
   const [laeuft, setLaeuft] = useState(false);
   const heute = heuteBerlin();
@@ -506,9 +507,9 @@ function BuchungsFormular({
           <div className="zv-field">
             <label htmlFor="std-art">Leistung</label>
             <select id="std-art" name="leistungsart" required defaultValue="einzelbetreuung">
-              {LEISTUNGSARTEN.map((a) => (
-                <option key={a} value={a}>
-                  {LEISTUNGSART_LABEL[a]}
+              {leistungsarten.waehlbar.map((a) => (
+                <option key={a.schluessel} value={a.schluessel}>
+                  {a.bezeichnung}
                 </option>
               ))}
             </select>

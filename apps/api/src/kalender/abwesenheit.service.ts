@@ -3,6 +3,7 @@ import type { AbwesenheitAnlegenEingabe, AbwesenheitArt, AbwesenheitDto, Abwesen
 import { requireTenantContext } from "../common/tenant-context";
 import { DatabaseService } from "../database/database.service";
 import { RechteService } from "../rechte/rechte.service";
+import { waehlbarerGrund } from "./abwesenheit-grund.service";
 
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,8 @@ interface AbwesenheitRow {
  * GRUND sieht, regelt dieser Service beim Lesen (CLAUDE.md Regel 6): die
  * Person selbst und wer abwesenheiten.art-sehen hat. Alle anderen bekommen
  * art = null und keine Notiz -- auch kein "krank" ueber Umwege wie die Notiz.
+ * Das gilt fuer JEDEN Grund, auch fuer selbst angelegte (migrations/0092):
+ * ausgeblendet wird die Zeile, nicht eine Liste bestimmter Gruende.
  *
  * Rollenpruefungen stehen hier neben dem SQL, nicht im Controller.
  */
@@ -84,6 +87,7 @@ export class AbwesenheitService {
       const { rows: person } = await client.query(`SELECT aktiv FROM benutzer WHERE id = $1`, [fuer]);
       if (person.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
       if (!person[0].aktiv) throw new ConflictException("Für deaktivierte Konten können keine Abwesenheiten eingetragen werden.");
+      await waehlbarerGrund(client, eingabe.art);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO abwesenheit (mandant_id, benutzer_id, art, von, bis, notiz, eingetragen_von)
          VALUES ($1, $2, $3, $4, $5, $6, $7)

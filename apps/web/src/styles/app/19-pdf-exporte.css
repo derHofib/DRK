@@ -852,22 +852,33 @@ button.zv-team-name:hover {
   margin-right: var(--zv-space-2);
 }
 
-.zv-typen-feste-liste {
-  display: flex;
-  flex-direction: column;
-  gap: var(--zv-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Gesperrte Eintraege (migrations/0092): die Marke steht direkt am Namen,
+   nicht rechts aussen wie frueher die "fest"-Marke der ganzen Liste. */
+.zv-typen-gesperrt {
+  margin-left: var(--zv-space-2);
 }
 
-.zv-typen-feste-liste li {
+.zv-typen-sperren {
+  margin-top: var(--zv-space-4);
+}
+
+.zv-typen-sperren p {
   display: flex;
   align-items: center;
-  padding: var(--zv-space-3) var(--zv-space-4);
-  border: 1px solid var(--zv-border);
-  border-radius: var(--zv-radius-m);
-  background: var(--zv-surface);
+  gap: var(--zv-space-2);
+}
+
+.zv-typen-sperren p svg {
+  flex: none;
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+}
+
+.zv-typen-sperren ul {
+  margin: var(--zv-space-2) 0 0;
+  padding-left: var(--zv-space-5);
+  color: var(--zv-text-gedaempft);
+  font-size: var(--zv-text-s);
 }
 
 /* Drei Moeglichkeiten mit Erklaerung: Karten statt Chips, der Text ist
