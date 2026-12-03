@@ -6,7 +6,7 @@
 # buendelt dessen TypeScript-Quellcode direkt mit ein, ein separater
 # "shared bauen"-Schritt ist nicht noetig (siehe packages/shared/package.json:
 # "build" ist dort nur ein Typecheck, kein Compile-Schritt).
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 RUN corepack enable
 WORKDIR /repo
 # Erst nur die Manifeste, dann installieren, dann den Quellcode: so bleibt
@@ -24,7 +24,7 @@ RUN pnpm install --frozen-lockfile --filter "@zimmerakte/web..."
 COPY . .
 RUN pnpm --filter @zimmerakte/web build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30-alpine AS runtime
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 

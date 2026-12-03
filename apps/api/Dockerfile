@@ -10,7 +10,7 @@
 # "inject-workspace-packages=true" voraussetzt; die API braucht kein
 # injiziertes @zimmerakte/shared (kein Laufzeit-Import davon), --legacy
 # reicht.
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 RUN corepack enable
 WORKDIR /repo
 # Erst nur die Manifeste, dann installieren, dann den Quellcode: so bleibt
@@ -38,7 +38,7 @@ RUN pnpm --filter @zimmerakte/api build
 RUN pnpm --filter @zimmerakte/shared build:laufzeit
 RUN pnpm --filter @zimmerakte/api deploy --prod --legacy /deploy/api
 
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN addgroup -S zimmerakte && adduser -S zimmerakte -G zimmerakte
