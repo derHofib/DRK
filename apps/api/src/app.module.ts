@@ -26,6 +26,7 @@ import { AuditModule } from "./audit/audit.module";
 import { KalenderModule } from "./kalender/kalender.module";
 import { ChatModule } from "./chat/chat.module";
 import { ProfilModule } from "./profil/profil.module";
+import { ProfilbildModule } from "./profilbild/profilbild.module";
 import { SucheModule } from "./suche/suche.module";
 import { RueckmeldungModule } from "./rueckmeldung/rueckmeldung.module";
 import { StundenbuchungModule } from "./stunden/stundenbuchung.module";
@@ -79,6 +80,7 @@ import { BuchhaltungModule } from "./buchhaltung/buchhaltung.module";
     KalenderModule,
     ChatModule,
     ProfilModule,
+    ProfilbildModule,
     SucheModule,
     RueckmeldungModule,
     StundenbuchungModule,

@@ -325,6 +325,30 @@ async function blobUrl(path: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
+// Wie grundrissHochladen: roher Body statt JSON, deshalb nicht ueber request().
+async function profilbildHochladen(path: string, datei: File): Promise<{ version: string }> {
+  const token = getToken();
+  const res = await fetch(`/api${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: datei,
+  });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) {
+    if (res.status === 413) throw new Error("Das Foto ist zu groß (maximal 15 MB).");
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(body.message ?? `Hochladen fehlgeschlagen (${res.status})`);
+  }
+  return res.json();
+}
+
+async function profilbildEntfernen(path: string): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`/api${path}`, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) throw new Error(`Entfernen fehlgeschlagen (${res.status})`);
+}
+
 // Anders als blobUrl() oben (fuer "im Browser anzeigen") stoesst das hier
 // einen echten Datei-Download mit eigenem Dateinamen an -- dafuer gab es
 // bisher kein Muster im Projekt (alle bisherigen Downloads waren "in neuem
@@ -767,6 +791,15 @@ export const api = {
       throw new Error(body.message ?? `Upload fehlgeschlagen (${res.status})`);
     }
   },
+  // Profilbilder (api/src/profilbild): v ist die Version aus der Liste,
+  // dadurch traegt ein ausgetauschtes Bild eine neue URL (Browser-Cache).
+  profilbildUrl: (art: "benutzer" | "klient", id: string, version: string) =>
+    blobUrl(`/profilbild/${art}/${id}?v=${encodeURIComponent(version)}`),
+  eigenesProfilbildHochladen: (datei: File) => profilbildHochladen("/profilbild/ich", datei),
+  eigenesProfilbildEntfernen: () => profilbildEntfernen("/profilbild/ich"),
+  klientProfilbildHochladen: (klientId: string, datei: File) =>
+    profilbildHochladen(`/profilbild/klient/${klientId}?einwilligung=ja`, datei),
+  klientProfilbildEntfernen: (klientId: string) => profilbildEntfernen(`/profilbild/klient/${klientId}`),
   standortAnlegen: (payload: {
     name: string;
     angebotsform?: StandortAngebotsform | null;

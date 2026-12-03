@@ -69,3 +69,39 @@ async function verkleinereBildJetzt(
     throw new BadRequestException("Das Bild konnte nicht verarbeitet werden. Ist die Datei beschädigt?");
   }
 }
+
+/** Kantenlaenge des gespeicherten Profilbilds: reicht fuer die groesste Anzeige (96 px) auf 3x-Displays. */
+export const PROFILBILD_KANTE = 320;
+
+/**
+ * Handyfotos haben heute bis ~200 MP (Spitzenmodelle). Mehr braucht ein
+ * Profilbild nie, und die Grenze haelt Dekompressionsbomben klein.
+ */
+const MAX_PROFILBILD_EINGABE_PIXEL = 250_000_000;
+
+/**
+ * Macht aus einem hochgeladenen Foto das, was gespeichert wird: richtig
+ * gedreht, quadratisch zugeschnitten, als WebP NEU KODIERT. Anders als
+ * verkleinereBild() wird hier IMMER neu kodiert -- das ist der Punkt: sharp
+ * schreibt ohne withMetadata() keine Metadaten, damit fallen GPS-Position,
+ * Geraet und Aufnahmezeit eines Handyfotos weg. Ein Original mit diesen
+ * Angaben wird nie gespeichert.
+ *
+ * "attention" waehlt den Ausschnitt mit dem meisten Bildinhalt (Haut, Kanten)
+ * -- bei einem Hochkant-Portraet liegt das Gesicht selten genau in der Mitte.
+ */
+export function profilbildAufbereiten(inhalt: Buffer): Promise<Buffer> {
+  const lauf = warteschlange.then(async () => {
+    try {
+      return await sharp(inhalt, { limitInputPixels: MAX_PROFILBILD_EINGABE_PIXEL })
+        .rotate()
+        .resize({ width: PROFILBILD_KANTE, height: PROFILBILD_KANTE, fit: "cover", position: sharp.strategy.attention })
+        .webp({ quality: 82 })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException("Das Bild konnte nicht verarbeitet werden. Ist die Datei beschädigt oder zu groß?");
+    }
+  });
+  warteschlange = lauf.catch(() => undefined);
+  return lauf;
+}

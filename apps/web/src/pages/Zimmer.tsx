@@ -21,6 +21,7 @@ import { KlientDetail } from "./KlientDetail";
 import { GrundAbfrage } from "../components/GrundAbfrage";
 import { Filterleiste, OptionenFilter, trifftSuche } from "../components/Listenfilter";
 import { Leerzustand } from "../components/Leerzustand";
+import { Profilbild } from "../components/Profilbild";
 import {
   IAbbrechen,
   IAblehnen,
@@ -706,9 +707,9 @@ export function Zimmer({
               <ul className="zv-zimmer-liste">
                 {z.bewohner.map((bew) => (
                   <li key={bew.belegungId} className="zv-zimmer-person">
-                    <span className="zv-initialen-kachel" aria-hidden="true">
+                    <Profilbild art="klient" id={bew.id} version={bew.bildVersion} className="zv-initialen-kachel">
                       {initialen(bew.name)}
-                    </span>
+                    </Profilbild>
                     <div className="zv-zimmer-person-text">
                       <strong>{bew.name}</strong>
                       <span className="zv-zimmer-meta">

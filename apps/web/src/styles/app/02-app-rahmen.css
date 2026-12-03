@@ -186,8 +186,9 @@
   border-top: 1px solid var(--zv-haarlinie);
 }
 
-/* Kachel statt Kreis: rund waere ein Avatar-Foto-Versprechen, das es hier
-   nicht gibt. Initialen auf accent-soft, wie ein ausgewaehlter Eintrag. */
+/* Kachel statt Kreis: so stand es schon vor den Profilbildern, und Classic
+   bleibt dabei -- ein Foto fuellt die Kachel einfach aus (28-profilbild.css).
+   Ohne Foto Initialen auf accent-soft, wie ein ausgewaehlter Eintrag. */
 .zv-benutzer-kachel {
   flex: none;
   width: 32px;

@@ -4,10 +4,12 @@ import { api } from "../api/client";
 import { AktionsMenue } from "../components/AktionsMenue";
 import { KlientZugang } from "../components/KlientZugang";
 import { Modal } from "../components/Modal";
+import { Profilbild, ProfilbildAuswahl, profilbildGeaendert } from "../components/Profilbild";
 import { NeuerEintragFenster } from "../components/NeuerEintrag";
 import { Reiterleiste, reiterPanelProps, type ReiterEintrag } from "../components/Reiterleiste";
 import {
   IArchivieren,
+  IBildAnhaengen,
   IEntarchivieren,
   IFehler,
   IHerunterladen,
@@ -138,6 +140,7 @@ export function KlientDetail({
   const [archivierenOffen, setArchivierenOffen] = useState(false);
   const [entarchivierenOffen, setEntarchivierenOffen] = useState(false);
   const [wirdArchiviert, setWirdArchiviert] = useState(false);
+  const [fotoOffen, setFotoOffen] = useState(false);
 
   const setAnsicht = useCallback((teil: Partial<AkteAnsicht>) => {
     setAnsichtRoh((alt) => {
@@ -177,6 +180,7 @@ export function KlientDetail({
     setWirdAnonymisiert(true);
     try {
       await api.klientAnonymisieren(klientId);
+      profilbildGeaendert("klient", klientId, null);
       setAnonymisierenOffen(false);
       laden();
     } catch (err) {
@@ -191,6 +195,9 @@ export function KlientDetail({
     setWirdArchiviert(true);
     try {
       await api.klientArchivieren(klientId);
+      // Der Server hat das Foto geloescht (Trigger, Migration 0091); ohne das
+      // zeigte diese Sitzung noch das zwischengespeicherte Bild.
+      profilbildGeaendert("klient", klientId, null);
       setArchivierenOffen(false);
       laden();
     } catch (err) {
@@ -229,6 +236,10 @@ export function KlientDetail({
   }
 
   const archiviert = !!klient?.archiviertAm;
+  // Wie die Stammdaten: wer die Akte sieht, darf das Foto pflegen, solange
+  // sie nicht archiviert oder anonymisiert ist (api/src/profilbild).
+  const fotoAenderbar = !!klient && !archiviert && !klient.anonymisiertAm;
+  const kopfInitialen = klient ? `${klient.vorname.charAt(0)}${klient.nachname.charAt(0)}` : "";
   const darfEintragen = !!verlaufRechte?.anlegen && !archiviert;
   const zeigeVerlauf = verlaufRechte?.ansehen ?? false;
 
@@ -287,10 +298,17 @@ export function KlientDetail({
           gleichrangige Knoepfe neben der Hauptaktion. */}
       {klient && (
         <header className="zv-akte-kopf">
-          <span className="zv-initialen-kachel" aria-hidden="true">
-            {klient.vorname.charAt(0)}
-            {klient.nachname.charAt(0)}
-          </span>
+          {fotoAenderbar ? (
+            <button type="button" className="zv-kopf-foto-knopf" onClick={() => setFotoOffen(true)} aria-label="Foto ändern">
+              <Profilbild art="klient" id={klient.id} version={klient.bildVersion} className="zv-initialen-kachel">
+                {kopfInitialen}
+              </Profilbild>
+            </button>
+          ) : (
+            <Profilbild art="klient" id={klient.id} version={klient.bildVersion} className="zv-initialen-kachel">
+              {kopfInitialen}
+            </Profilbild>
+          )}
           <div className="zv-akte-titel">
             <h2>
               {klient.vorname} {klient.nachname}
@@ -347,6 +365,12 @@ export function KlientDetail({
                   Aktenauszug {formatDatum(pdf.erstelltAm.slice(0, 10))}
                 </button>
               ))}
+              {fotoAenderbar && (
+                <button type="button" role="menuitem" onClick={() => setFotoOffen(true)}>
+                  <IBildAnhaengen />
+                  Foto …
+                </button>
+              )}
               {klient.archiviertAm ? (
                 <button type="button" role="menuitem" onClick={() => setEntarchivierenOffen(true)}>
                   <IEntarchivieren />
@@ -383,6 +407,19 @@ export function KlientDetail({
         />
       )}
 
+      {fotoOffen && klient && (
+        <Modal titel="Foto" onClose={() => setFotoOffen(false)}>
+          <ProfilbildAuswahl
+            art="klient"
+            id={klient.id}
+            version={klient.bildVersion}
+            initialen={kopfInitialen}
+            einwilligungNoetig
+            hinweis="Das Foto erscheint überall, wo die Person heute mit Initialen steht. Beim Archivieren wird es gelöscht."
+          />
+        </Modal>
+      )}
+
       {anonymisierenOffen && (
         <Modal titel="Klient:in anonymisieren" onClose={() => setAnonymisierenOffen(false)}>
           <p style={{ marginTop: 0 }}>
@@ -406,6 +443,12 @@ export function KlientDetail({
             oder Änderungen mehr möglich -- und aus der Klientenliste ausgeblendet. Das lässt sich jederzeit wieder
             aufheben.
           </p>
+          {klient?.bildVersion && (
+            <p>
+              Das Foto wird dabei endgültig gelöscht. Es steht nicht im Aktenauszug und kommt auch beim Entarchivieren
+              nicht zurück.
+            </p>
+          )}
           <button className="zv-btn zv-btn-block" onClick={archivieren} disabled={wirdArchiviert}>
             <IArchivieren />
             {wirdArchiviert ? "Wird archiviert…" : "Klient:in jetzt archivieren"}
