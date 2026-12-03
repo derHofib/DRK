@@ -31,6 +31,7 @@ export interface BenutzerListEintrag {
   einheitIds: string[];
   sicht: StandortSichtDto;
   zustaendig: MitarbeiterZustaendigKurzDto;
+  bildVersion: string | null;
 }
 
 // SQLSTATE fuer eine verletzte UNIQUE-Constraint (benutzer_mandant_id_email_key,
@@ -76,6 +77,7 @@ export class BenutzerService {
         name: string;
         aktiv: boolean;
         farb_index: string;
+        bild_version: string | null;
         standort_ids: string[];
         positionen: { positionId: string; titel: string; accountTypName: string }[];
       }>(
@@ -87,6 +89,7 @@ export class BenutzerService {
         // Zaehlung (sie werden nie geloescht), also bleibt die Folge stabil.
         `SELECT b.id, b.email, b.name, b.aktiv,
                 (row_number() OVER (ORDER BY b.erstellt_am, b.id) - 1) AS farb_index,
+                left(bp.inhalt_hash, 12) AS bild_version,
                 COALESCE(array_agg(DISTINCT bs.standort_id) FILTER (WHERE bs.standort_id IS NOT NULL), '{}') AS standort_ids,
                 COALESCE(
                   json_agg(DISTINCT jsonb_build_object('positionId', p.id, 'titel', p.titel, 'accountTypName', a.name))
@@ -94,13 +97,14 @@ export class BenutzerService {
                   '[]'
                 ) AS positionen
          FROM benutzer b
+         LEFT JOIN benutzer_profilbild bp ON bp.benutzer_id = b.id
          LEFT JOIN benutzer_standort bs ON bs.benutzer_id = b.id
          LEFT JOIN org_position_besetzung pb ON pb.benutzer_id = b.id
                 AND pb.gueltig_ab <= CURRENT_DATE
                 AND (pb.gueltig_bis IS NULL OR pb.gueltig_bis >= CURRENT_DATE)
          LEFT JOIN org_position p ON p.id = pb.position_id AND p.aktiv
          LEFT JOIN account_typ a ON a.id = p.account_typ_id
-         GROUP BY b.id, b.email, b.name, b.aktiv, b.erstellt_am
+         GROUP BY b.id, b.email, b.name, b.aktiv, b.erstellt_am, bp.inhalt_hash
          ORDER BY b.name`
       );
       // Wo die Person laut Rang arbeitet: Heimat-Einheit, weitere Einheiten und
@@ -135,6 +139,7 @@ export class BenutzerService {
         sicht: sichtJeBenutzer.get(r.id) ?? { alle: false, eintraege: [] },
         positionen: eindeutigePositionen(r.positionen),
         zustaendig: zustaendigJeBenutzer.get(r.id) ?? { bezugsklienten: 0, vertritt: [], wirdVertretenVon: [] },
+        bildVersion: r.bild_version,
       }));
     });
   }

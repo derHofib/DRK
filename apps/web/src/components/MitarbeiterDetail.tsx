@@ -10,6 +10,7 @@ import { api } from "../api/client";
 import { formatDatum } from "../format";
 import { personFarbStil } from "../personFarbe";
 import { MitarbeiterProfilKarte } from "./MitarbeiterProfilKarte";
+import { Profilbild } from "./Profilbild";
 import { Seitenpanel } from "./Seitenpanel";
 import { IBezugsbetreuung, IErreichbarkeit, IFehler, IInfo, IMail, INeuerChat, ISperre, IVertretung, IVor } from "./icons";
 
@@ -81,9 +82,9 @@ export function MitarbeiterDetail({
       {p && (
         <div className="zv-ma-detail">
           <div className="zv-ma-kopf">
-            <span className="zv-ma-kachel" style={personFarbStil(p.farbIndex)} aria-hidden="true">
+            <Profilbild art="benutzer" id={p.id} version={p.bildVersion} className="zv-ma-kachel" style={personFarbStil(p.farbIndex)}>
               {kuerzel(p.name)}
-            </span>
+            </Profilbild>
             <div className="zv-ma-kopf-text">
               <h2 className="zv-ma-name">{p.name}</h2>
               <div className="zv-ma-unter">

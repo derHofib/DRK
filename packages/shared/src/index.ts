@@ -262,6 +262,8 @@ export interface BenutzerListEintragDto {
   einheitIds: string[];
   /** Kurzfassung fuer die Spalte „Zuständig für“, aus derselben Abfrage wie das Detail. */
   zustaendig: MitarbeiterZustaendigKurzDto;
+  /** Profilbild (Migration 0091): Version fuer die Bild-URL, null = keins, Initialen zeigen. */
+  bildVersion: string | null;
 }
 
 // --- Zustaendigkeiten im Mitarbeiter-Detail (Rueckmeldung 29e0f19d) -------
@@ -488,6 +490,8 @@ export interface StandortTeamPersonDto {
   bevorzugteKontaktart: KontaktArt | null;
   /** Andere aktive Standorte der Person, nur solche, die die betrachtende Person sehen darf. */
   weitereStandorte: { id: string; name: string }[];
+  /** Wie BenutzerListEintragDto.bildVersion. */
+  bildVersion: string | null;
 }
 
 export interface StandortTeamDto {
@@ -718,6 +722,8 @@ export interface ZimmerBewohnerDto {
   // "Auszug geplant am ..."-Hinweis.
   auszug: string | null;
   belegungId: string;
+  /** Profilbild der Klient:in (Migration 0091), null = keins. */
+  bildVersion: string | null;
 }
 
 /**
@@ -793,6 +799,11 @@ export interface KlientListEintragDto {
   // siehe klientIstArchiviert()) und aus der Standardliste ausgeblendet,
   // aber reversibel (anders als anonymisiertAm).
   archiviertAm: string | null;
+  /**
+   * Profilbild (Migration 0091), null = keins. Bei archivierten und
+   * anonymisierten Klient:innen immer null: das Bild wird dabei geloescht.
+   */
+  bildVersion: string | null;
 }
 
 export interface KlientDetailDto extends KlientListEintragDto {

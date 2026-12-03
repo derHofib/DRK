@@ -45,6 +45,7 @@ import {
 } from "../navigation";
 import { Dashboard } from "./Dashboard";
 import { Leerzustand } from "../components/Leerzustand";
+import { Profilbild } from "../components/Profilbild";
 import { StandortRaeume } from "./StandortRaeume";
 import { Klienten } from "./Klienten";
 import { Mitarbeitende } from "./Mitarbeitende";
@@ -813,11 +814,18 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               data-mit-standort={ich && !ich.sicht.alle ? "" : undefined}
               title={ich ? [ich.name, sichtKurztext(ich.sicht), vertretungKurztext(ich.sicht)].filter(Boolean).join(" · ") : undefined}
             >
-              <span className="zv-benutzer-kachel" aria-hidden="true">
+              <Profilbild
+                art="benutzer"
+                id={ich?.id ?? ""}
+                version={ich?.bildVersion}
+                className="zv-benutzer-kachel"
+                zusatz={
+                  /* Nur im eingeklappten Menueband sichtbar (app.css): dort fehlt die Pille. */
+                  ich && vertretungKurztext(ich.sicht) && <span className="zv-benutzer-kachel-punkt" />
+                }
+              >
                 {ich ? initialen(ich.name) : "·"}
-                {/* Nur im eingeklappten Menueband sichtbar (app.css): dort fehlt die Pille. */}
-                {ich && vertretungKurztext(ich.sicht) && <span className="zv-benutzer-kachel-punkt" />}
-              </span>
+              </Profilbild>
               <span className="zv-benutzer-text zv-sidebar-label">
                 <span className="zv-benutzer-name">{ich?.name ?? "…"}</span>
                 <span className="zv-benutzer-rolle">{ich ? (ich.positionen[0]?.titel ?? "Keine Position") : ""}</span>

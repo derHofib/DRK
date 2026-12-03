@@ -1,0 +1,84 @@
+/*
+ * Profilbilder (Migration 0091). Das Bild sitzt IN der jeweiligen Kachel bzw.
+ * dem Kreis (zv-benutzer-kachel, zv-kl-avatar, zv-initialen-kachel, ...):
+ * Form, Groesse und Rahmen bleiben Sache dieser Klassen, so gilt Classic
+ * (eckige Kachel) und Modern (rund) automatisch auch fuer Fotos.
+ *
+ * Absolut statt als normales Kind: die Kacheln sind Grids mit festen Massen
+ * fuer Initialen, ein Foto soll sie nur ausfuellen. Bewusst KEIN
+ * overflow: hidden an der Kachel -- der Vertretungs- und der Abwesenheits-
+ * punkt ragen ueber den Rand hinaus und duerfen nicht abgeschnitten werden.
+ * Die Rundung kommt deshalb per inherit ans Bild selbst.
+ */
+.zv-profilbild {
+  position: relative;
+}
+.zv-profilbild > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  /* Ein Foto ist keine Schaltflaeche: kein Ziehen, keine Auswahl beim Tippen. */
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* Ohne Initialen braucht die Kachel ihre Flaechenfarbe nur noch als
+   Ladezustand -- unter einem Foto mit Transparenz (PNG) bleibt sie sichtbar,
+   das ist gewollt: so steht auch ein freigestelltes Bild auf ruhigem Grund. */
+
+/* Grosse Vorschau im Bearbeiten (Einstellungen -> Profil, Akte). */
+.zv-profilbild-gross {
+  flex: none;
+  width: calc(var(--zv-space-7) * 2);
+  height: calc(var(--zv-space-7) * 2);
+  display: grid;
+  place-items: center;
+  border-radius: var(--zv-radius-l);
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  font-family: var(--zv-font-ui);
+  font-size: var(--zv-text-xl);
+  font-weight: var(--zv-weight-bold);
+}
+[data-design="modern"] .zv-profilbild-gross {
+  border-radius: var(--zv-radius-pill);
+}
+
+.zv-profilbild-auswahl {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zv-space-4);
+  flex-wrap: wrap;
+}
+.zv-profilbild-auswahl-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.zv-profilbild-auswahl-text > .zv-sub {
+  margin: 0;
+}
+.zv-profilbild-auswahl-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+}
+
+/* Kachel im Akte-Kopf als Knopf: wer darf, tippt aufs Bild, um es zu aendern. */
+.zv-kopf-foto-knopf {
+  flex: none;
+  display: block;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: var(--zv-radius-m);
+}
+.zv-kopf-foto-knopf:focus-visible {
+  outline: 2px solid var(--zv-ring);
+  outline-offset: 2px;
+}

@@ -14,6 +14,7 @@ import {
 } from "../../components/icons";
 import { formatDatum, heuteBerlin } from "../../format";
 import { farbtonAusIndex } from "../../personFarbe";
+import { Profilbild } from "../../components/Profilbild";
 
 /*
  * Ansichten der Klientenliste. Karten sind der Standard (Rückmeldung Dennis,
@@ -156,13 +157,15 @@ function initialenVon(k: KlientListEintragDto): string {
 function Avatar({ k, farbtoene, klein }: { k: KlientListEintragDto; farbtoene: Map<string, number>; klein?: boolean }) {
   const ton = k.aktuellesZimmer ? farbtoene.get(k.aktuellesZimmer.standortName) : undefined;
   return (
-    <span
+    <Profilbild
+      art="klient"
+      id={k.id}
+      version={k.bildVersion}
       className={`zv-kl-avatar${klein ? " zv-kl-avatar-klein" : ""}${ton === undefined ? " zv-kl-avatar-neutral" : ""}`}
       style={ton === undefined ? undefined : ({ "--zv-person-h": ton } as CSSProperties)}
-      aria-hidden="true"
     >
       {initialenVon(k)}
-    </span>
+    </Profilbild>
   );
 }
 

@@ -19,6 +19,7 @@ export interface KlientListEintrag {
     | null;
   anonymisiertAm: string | null;
   archiviertAm: string | null;
+  bildVersion: string | null;
 }
 
 export interface KlientWartelisteEintrag {
@@ -123,8 +124,9 @@ export class KlientService {
         SELECT
           k.id, k.vorname, k.nachname, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am, k.archiviert_am,
           z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
-          b.einzug, b.auszug
+          b.einzug, b.auszug, left(pb.inhalt_hash, 12) AS bild_version
         FROM klient k
+        LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
         LEFT JOIN belegung b ON b.klient_id = k.id
           AND b.einzug <= CURRENT_DATE AND (b.auszug IS NULL OR b.auszug > CURRENT_DATE)
         LEFT JOIN zimmer z ON z.id = b.zimmer_id
@@ -160,6 +162,7 @@ export class KlientService {
         aktuellesZimmer: null,
         anonymisiertAm: null,
         archiviertAm: null,
+        bildVersion: null,
         aufnahmeAm: null,
         entlassenAm: null,
         stammdaten: null,
@@ -226,8 +229,9 @@ export class KlientService {
         k.id, k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am,
         k.archiviert_am, ab.name AS archiviert_von_name,
         z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
-        b.einzug, b.auszug
+        b.einzug, b.auszug, left(pb.inhalt_hash, 12) AS bild_version
       FROM klient k
+      LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
       LEFT JOIN benutzer ab ON ab.id = k.archiviert_von
       LEFT JOIN belegung b ON b.klient_id = k.id
         AND b.einzug <= CURRENT_DATE AND (b.auszug IS NULL OR b.auszug > CURRENT_DATE)
@@ -341,6 +345,7 @@ function zuListEintrag(r: any): KlientListEintrag {
       : null,
     anonymisiertAm: r.anonymisiert_am,
     archiviertAm: r.archiviert_am,
+    bildVersion: r.bild_version ?? null,
   };
 }
 

@@ -26,6 +26,7 @@ export interface ZimmerBewohnerEintrag {
   einzug: string;
   auszug: string | null;
   belegungId: string;
+  bildVersion: string | null;
 }
 
 export interface OffenerKapazitaetsantragEintrag {
@@ -171,9 +172,11 @@ export class ZimmerService {
     if (zimmerIds.length === 0) return map;
     const { rows } = await client.query(
       `
-      SELECT b.zimmer_id, b.id AS belegung_id, b.klient_id, b.einzug, b.auszug, k.vorname, k.nachname
+      SELECT b.zimmer_id, b.id AS belegung_id, b.klient_id, b.einzug, b.auszug, k.vorname, k.nachname,
+        left(pb.inhalt_hash, 12) AS bild_version
       FROM belegung b
       JOIN klient k ON k.id = b.klient_id
+      LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
       WHERE b.zimmer_id = ANY($1)
         AND b.einzug <= CURRENT_DATE AND (b.auszug IS NULL OR b.auszug > CURRENT_DATE)
       ORDER BY b.einzug ASC
@@ -188,6 +191,7 @@ export class ZimmerService {
         einzug: r.einzug,
         auszug: r.auszug,
         belegungId: r.belegung_id,
+        bildVersion: r.bild_version ?? null,
       });
       map.set(r.zimmer_id, liste);
     }

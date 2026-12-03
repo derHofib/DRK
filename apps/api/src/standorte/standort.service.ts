@@ -305,6 +305,7 @@ async function teamLesen(
     telefon: string | null;
     erreichbarkeit: string | null;
     bevorzugte_kontaktart: StandortTeamPersonDto["bevorzugteKontaktart"];
+    bild_version: string | null;
   }>(
     // farb_index wie in BenutzerService.findeAlleImEigenenMandanten: Position
     // in der Anlagereihenfolge ALLER Konten, damit die Farbe hier dieselbe ist
@@ -333,10 +334,12 @@ async function teamLesen(
              JOIN zimmer z ON z.id = be.zimmer_id
              WHERE ks.bezugsbetreuer_id = b.id AND z.standort_id = $1 AND k.archiviert_am IS NULL
                AND be.einzug <= CURRENT_DATE AND (be.auszug IS NULL OR be.auszug > CURRENT_DATE)) AS bezug,
-            mp.telefon, mp.erreichbarkeit, mp.bevorzugte_kontaktart
+            mp.telefon, mp.erreichbarkeit, mp.bevorzugte_kontaktart,
+            left(bp.inhalt_hash, 12) AS bild_version
      FROM benutzer b
      JOIN farbe f ON f.id = b.id
      LEFT JOIN mitarbeiter_profil mp ON mp.benutzer_id = b.id
+     LEFT JOIN benutzer_profilbild bp ON bp.benutzer_id = b.id
      WHERE b.id = ANY($2)`,
     [standortId, ids]
   );
@@ -393,6 +396,7 @@ async function teamLesen(
       erreichbarkeit: r.erreichbarkeit,
       bevorzugteKontaktart: r.bevorzugte_kontaktart,
       weitereStandorte: weitereJePerson.get(r.id) ?? [],
+      bildVersion: r.bild_version,
     };
   });
   const leitungRang = new Map(leitungIds.map((id, i) => [id, i]));

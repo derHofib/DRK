@@ -52,8 +52,8 @@
   background: var(--zv-surface-2);
 }
 
-/* In Classic bewusst eckig ("kein Avatar-Foto-Versprechen"); hier ist
-   alles rund, eine einzelne eckige Kachel fiele als Fehler auf. */
+/* In Classic bewusst eckig; hier ist alles rund, eine einzelne eckige
+   Kachel fiele als Fehler auf -- mit Profilbild genauso wie ohne. */
 [data-design="modern"] .zv-benutzer-kachel {
   border-radius: var(--zv-radius-pill);
 }

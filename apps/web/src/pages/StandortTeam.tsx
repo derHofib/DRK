@@ -8,6 +8,7 @@ import {
 import { api, tokenBenutzerId } from "../api/client";
 import { MitarbeiterProfilKarte } from "../components/MitarbeiterProfilKarte";
 import { Modal } from "../components/Modal";
+import { Profilbild } from "../components/Profilbild";
 import {
   IAufklappen,
   IBezugsbetreuung,
@@ -231,13 +232,15 @@ function TeamKarte({
   return (
     <li className={`zv-team-karte${p.istLeitung ? " zv-team-karte-leitung" : ""}`}>
       <div className="zv-team-kopf">
-        <span
+        <Profilbild
+          art="benutzer"
+          id={p.benutzerId}
+          version={p.bildVersion}
           className={`zv-team-kuerzel zv-person-flaeche${p.abwesenheit ? " zv-team-kuerzel-weg" : ""}`}
           style={personFarbStil(p.farbIndex)}
-          aria-hidden="true"
         >
           {kuerzel}
-        </span>
+        </Profilbild>
         <div className="zv-team-name-block">
           <button type="button" className="zv-team-name" onClick={onProfil}>
             {p.name}
