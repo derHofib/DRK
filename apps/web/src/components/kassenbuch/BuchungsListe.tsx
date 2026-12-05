@@ -15,6 +15,7 @@ import {
   IUeberweisung,
   IUnterschrift,
   IZuklappen,
+  IAnhang,
 } from "../icons";
 import { formatBetrag } from "../../format";
 import { formatMitVorzeichen, nachTagen, sichtbareTeile, tagTitel, teilNummer, zusammenfassen, type KassenbuchEintrag } from "./kassenbuch-logik";
@@ -188,6 +189,8 @@ function BuchungsZeile({
       </span>
       <span className="zv-kb-meta">
         {b.hatUnterschrift && <IUnterschrift aria-label="unterschrieben" />}
+        {b.belegAnzahl > 0 && <IAnhang aria-label={`${b.belegAnzahl} ${b.belegAnzahl === 1 ? "Beleg" : "Belege"}`} />}
+        {b.belegNoetig && b.belegAnzahl === 0 && !b.storniert && <span className="zv-pill zv-pill-achtung zv-kb-beleg-fehlt">Beleg fehlt</span>}
         {[b.gebuchtVonName, teilnehmer].filter(Boolean).join(" · ") || "–"}
       </span>
       <span className={`zv-kb-betrag zv-mono${b.betragCent > 0 ? " zv-kb-einnahme" : ""}`}>{formatMitVorzeichen(b.betragCent)}</span>

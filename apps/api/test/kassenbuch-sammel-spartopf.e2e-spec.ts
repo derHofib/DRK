@@ -182,7 +182,9 @@ describe("Kassenbuch: Zahlungsweg, Sammelbuchung, Spartopf, Startwert, Import", 
     );
     expect(rows.map((r) => [r.sammel_pos, r.topf, r.zahlungsweg, r.betrag_cent])).toEqual([
       [1, "verfuegbar", "bar", -5000],
-      [2, "verfuegbar", "bar", -1500],
+      // Seit Teil 5 (Migration 0095) behaelt das Haus das Stromgeld ein:
+      // Umbuchung aufs Hauskonto Strom statt Barauszahlung.
+      [2, "verfuegbar", "umbuchung", -1500],
       [3, "verfuegbar", "umbuchung", -1000],
       [3, "angespart", "umbuchung", 1000],
     ]);
@@ -373,16 +375,19 @@ describe("Kassenbuch: Zahlungsweg, Sammelbuchung, Spartopf, Startwert, Import", 
     const v = await get(tokenL1, "/buchhaltung/datev/vorpruefung?monat=2026-11");
     expect(v.body.punkte.map((p: { code: string }) => p.code)).not.toContain("bankkonto-fehlt");
     const zeilen = v.body.zeilen as { kassenbuchungId: string; konto: number; umsatzCent: number; belegfeld1: string }[];
-    const umbuchungIds = (await admin.query("SELECT id FROM kassenbuchung WHERE mandant_id = $1 AND zahlungsweg = 'umbuchung'", [mandantId])).rows.map((r) => r.id);
+    const umbuchungIds = (
+      await admin.query("SELECT id FROM kassenbuchung WHERE mandant_id = $1 AND zahlungsweg = 'umbuchung' AND hauskonto_art_id IS NULL", [mandantId])
+    ).rows.map((r) => r.id);
     expect(zeilen.some((z) => umbuchungIds.includes(z.kassenbuchungId))).toBe(false);
     const ueb = (await admin.query("SELECT id FROM kassenbuchung WHERE mandant_id = $1 AND zahlungsweg = 'ueberweisung' AND datum = '2026-11-02'", [mandantId])).rows[0].id;
     expect(zeilen.find((z) => z.kassenbuchungId === ueb)?.konto).toBe(1800);
     // Sammelbuchung: zwei Zeilen (HZL, Strom) mit derselben Belegnummer.
     const sammelZeilen = zeilen.filter((z) => z.belegfeld1 === zeilen.find((x) => x.kassenbuchungId === sammelKopf)?.belegfeld1);
     expect(sammelZeilen.map((z) => z.umsatzCent).sort()).toEqual([1500, 5000]);
-    // Kasse: nur Barbewegungen (HZL 50 + Strom 15 + Jacke 8; Ueberweisungen,
-    // Umbuchung und die stornierte Sammelbuchung nicht) -> 73,00 € Ausgaben.
+    // Kasse: nur Barbewegungen (HZL 50 + Jacke 8; Ueberweisungen, Umbuchungen
+    // -- auch das einbehaltene Stromgeld -- und die stornierte Sammelbuchung
+    // nicht) -> 58,00 € Ausgaben.
     const kasse = v.body.kassen.find((k: { standortId: string }) => k.standortId === standortId);
-    expect(kasse.ausgabenCent).toBe(7300);
+    expect(kasse.ausgabenCent).toBe(5800);
   });
 });

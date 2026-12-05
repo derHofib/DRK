@@ -912,7 +912,29 @@ export interface KassenbuchungTypDto {
   aktiv: boolean;
   /** Rolle im Spartopf: Spargeld (ansparen) bzw. Anschaffung aus Erspartem (auszahlen). */
   spartopf: KassenbuchSpartopfRolle | null;
+  /** Einbehalten für das Haus: auf dieses Hauskonto (Migration 0095). */
+  hauskontoArtId: string | null;
+  hauskontoBezeichnung: string | null;
+  /** In der Auszahlungsregel als monatlicher Abzug wählbar. */
+  alsAbzug: boolean;
+  /** Ohne Beleg erscheint die Buchung unter „Wartet auf Sie“. */
+  belegNoetig: boolean;
 }
+
+/** Was mit dem Geld einer Buchungsart passiert -- aus spartopf/hauskontoArtId abgeleitet. */
+export type KassenbuchVerwendung = "auszahlen" | "einbehalten" | "ansparen" | "spartopf_auszahlen";
+export function verwendungVonTyp(t: { spartopf: KassenbuchSpartopfRolle | null; hauskontoArtId: string | null }): KassenbuchVerwendung {
+  if (t.spartopf === "ansparen") return "ansparen";
+  if (t.spartopf === "auszahlen") return "spartopf_auszahlen";
+  if (t.hauskontoArtId) return "einbehalten";
+  return "auszahlen";
+}
+export const VERWENDUNG_LABEL: Record<KassenbuchVerwendung, string> = {
+  auszahlen: "An die Person auszahlen",
+  einbehalten: "Einbehalten für das Haus",
+  ansparen: "Ansparen (Spartopf)",
+  spartopf_auszahlen: "Auszahlung aus dem Spartopf",
+};
 
 export type KassenbuchSpartopfRolle = "ansparen" | "auszahlen";
 export type KassenbuchZahlungsweg = "bar" | "ueberweisung" | "umbuchung";
@@ -994,6 +1016,15 @@ export interface KassenbuchungDto {
   istSammelKopf: boolean;
   /** Spartopf-Rolle des Typs (Spargeld / Anschaffung aus Erspartem). */
   spartopfRolle: KassenbuchSpartopfRolle | null;
+  /** Hauskonto: am Haus direkt gebucht oder von der Person einbehalten (Migration 0095). */
+  hauskontoArtId: string | null;
+  hauskontoBezeichnung: string | null;
+  /** Bei einbehaltenem Geld: das Haus, dessen Konto es bekommt. */
+  hauskontoStandortName: string | null;
+  /** Gültige (nicht ersetzte) Belege am Kopf der Buchung. */
+  belegAnzahl: number;
+  /** Ein Teil hat eine Art mit „Beleg nötig“. */
+  belegNoetig: boolean;
   /**
    * Darf die angemeldete Person ueber den offenen Storno-Antrag entscheiden?
    * Recht kassenbuch.storno-entscheiden UND nicht selbst gebucht (Vier-Augen,
@@ -1047,6 +1078,12 @@ export interface KassenbuchUeberblickDto {
   offeneSpartopfAntraege: SpartopfAntragDto[];
   /** Summe aller Spartöpfe (Verwahrgeld auf dem Trägerkonto). */
   spartoepfeCent: number;
+  /** Buchungen der letzten 365 Tage, deren Art einen Beleg braucht und die keinen haben. */
+  ohneBeleg: number;
+  /** Personen mit fälligen Monatsumbuchungen (Auszahlungsregel). */
+  monatsumbuchungenFaellig: number;
+  /** Auszahlungsregeln, die in den nächsten 4 Wochen enden, ohne Nachfolger. */
+  regelnLaufenAus: { klientId: string; klientName: string; giltBis: string }[];
 }
 
 export type SpartopfAntragStatus = "beantragt" | "freigegeben" | "abgelehnt" | "ausgezahlt";
@@ -1072,7 +1109,10 @@ export interface SpartopfAntragDto {
 export interface KassenbuchEinstellungDto {
   spartopfFreigabe: boolean;
   uebernahmeStichtag: string | null;
+  /** Ein 5. Auszahlungstag im Monat: auf den 1. des Folgemonats verschieben oder als Vorgriff am Tag selbst. */
+  fuenfteWoche: KassenbuchFuenfteWoche;
 }
+export type KassenbuchFuenfteWoche = "verschieben" | "vorgriff";
 
 /** Ein Teil einer Sammelbuchung beim Anlegen. */
 export interface KassenbuchTeilEingabe {
@@ -1249,6 +1289,229 @@ export interface WochenuebersichtEintragDto {
   sammelId: string | null;
   /** Summe der Sammelbuchung (bezahlt) bzw. null. */
   summeCent: number | null;
+  /** Vorschlag aus der Auszahlungsregel für diese Woche (null = keine Regel oder kein Anteil in dieser Woche). */
+  regel: WochenRegelVorschlagDto | null;
+}
+
+/** Was die Auszahlungsregel für eine Kalenderwoche vorschlägt. */
+export interface WochenRegelVorschlagDto {
+  regelId: string;
+  /** "keine-regel-ab": Regel gilt erst später; "kein-anteil": diese Woche bekommt nichts (4 von 4 schon). */
+  art: "auszahlung" | "kein-anteil";
+  betragCent: number;
+  /** Monat, aus dessen Geld gezahlt wird (JJJJ-MM). */
+  monat: string;
+  nr: number;
+  anzahl: number;
+  zahltag: string;
+  /** Rest nach Abzügen, für die Anzeige „¼ von 399,00 €“. */
+  restCent: number;
+  /** Erklärung für die Liste. */
+  text: string;
+}
+
+// ---------------------------------------------------------------------------
+// Kassenbuch Teil 5: Hauskonten, Auszahlungsregel, Belege (Migration 0095)
+// ---------------------------------------------------------------------------
+
+export interface HauskontoArtDto {
+  id: string;
+  bezeichnung: string;
+  beschreibung: string | null;
+  mitAbschlag: boolean;
+  aktiv: boolean;
+  /** Buchungsarten, die hierhin einbehalten (Anzeige „gespeist aus“). */
+  arten: string[];
+  anzahlBuchungen: number;
+}
+
+export interface HauskontoAbschlagDto {
+  id: string;
+  standortId: string;
+  standortName: string;
+  hauskontoArtId: string;
+  betragCent: number;
+  giltAb: string;
+}
+
+export interface HausKontoStandDto {
+  /** null = Hauskasse (Bargeld). */
+  hauskontoArtId: string | null;
+  bezeichnung: string;
+  standCent: number;
+  einnahmenCent: number;
+  ausgabenCent: number;
+  /** Summe der Abschläge im Zeitraum (nur bei Konten mit Abschlag). */
+  abschlagCent: number | null;
+}
+
+export interface HausUebersichtDto {
+  standortId: string;
+  standortName: string;
+  kostenstelle: string | null;
+  klientAnzahl: number;
+  klientKontenCent: number;
+  klientAngespartCent: number;
+  konten: HausKontoStandDto[];
+}
+
+export interface HausMonatDto {
+  monat: string;
+  konten: { hauskontoArtId: string | null; einnahmenCent: number; ausgabenCent: number; abschlagCent: number | null }[];
+}
+
+export interface HausDetailDto extends HausUebersichtDto {
+  von: string;
+  bis: string;
+  monate: HausMonatDto[];
+  /** Einnahmen und Ausgaben im Zeitraum nach Art, über alle Konten des Hauses. */
+  posten: { bezeichnung: string; hauskontoArtId: string | null; einnahmenCent: number; ausgabenCent: number }[];
+}
+
+export type AuszahlungsRhythmus = "woechentlich" | "zweiwoechentlich" | "monatlich";
+export type AbzugZeitpunkt = "monatsanfang" | "eingang";
+
+export interface AuszahlungsregelAbzugDto {
+  typId: string;
+  typBezeichnung: string;
+  betragCent: number;
+  verwendung: KassenbuchVerwendung;
+  hauskontoBezeichnung: string | null;
+}
+
+export interface AuszahlungsregelDto {
+  id: string;
+  klientId: string;
+  giltAb: string;
+  giltBis: string | null;
+  monatsbetragCent: number;
+  rhythmus: AuszahlungsRhythmus;
+  /** ISO-Wochentag, 1 = Montag. */
+  auszahlungstag: number;
+  abzugZeitpunkt: AbzugZeitpunkt;
+  abzuege: AuszahlungsregelAbzugDto[];
+  restCent: number;
+  angelegtVonName: string | null;
+  angelegtAm: string;
+  aufgehobenAm: string | null;
+}
+
+export interface AuszahlungsregelEingabe {
+  giltAb: string;
+  giltBis: string | null;
+  monatsbetragCent: number;
+  rhythmus: AuszahlungsRhythmus;
+  auszahlungstag: number;
+  abzugZeitpunkt: AbzugZeitpunkt;
+  abzuege: { typId: string; betragCent: number }[];
+}
+
+export interface MonatsumbuchungDto {
+  klientId: string;
+  klientName: string;
+  standortName: string | null;
+  monat: string;
+  datum: string;
+  regelId: string;
+  abzuege: { typId: string; typBezeichnung: string; betragCent: number; verwendung: KassenbuchVerwendung }[];
+  summeCent: number;
+  /** Bei "Mit dem Eingang": noch kein Eingang im Monat -> noch nicht fällig. */
+  faellig: boolean;
+  grund: string | null;
+}
+
+export interface KassenbuchBelegDto {
+  id: string;
+  kassenbuchungId: string;
+  dateiname: string;
+  mimeType: "image/jpeg" | "image/png" | "application/pdf";
+  groesse: number;
+  hochgeladenVonName: string | null;
+  hochgeladenAm: string;
+  ersetztAm: string | null;
+  ersetztVonName: string | null;
+  ersetztGrund: string | null;
+}
+
+export const WOCHENTAG_LABEL = ["", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"] as const;
+
+/** Ein Auszahlungstermin der Regel in einem Monat. */
+export interface AuszahlungsTermin {
+  /** 1..anzahl */
+  nr: number;
+  /** Tag der Auszahlung (JJJJ-MM-TT). */
+  zahltag: string;
+  /** Kalenderwoche, die diese Auszahlung abdeckt (für die HZL-Wochensperre). */
+  deckt: { jahr: number; woche: number };
+}
+
+function tagIso(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+function isoWocheUtc(d: Date): { jahr: number; woche: number } {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const tag = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - tag);
+  const jahrStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return { jahr: t.getUTCFullYear(), woche: Math.ceil(((t.getTime() - jahrStart.getTime()) / 86400000 + 1) / 7) };
+}
+function tageImMonat(jahr: number, monat0: number, isoTag: number): Date[] {
+  const tage: Date[] = [];
+  for (let d = new Date(Date.UTC(jahr, monat0, 1)); d.getUTCMonth() === monat0; d = new Date(d.getTime() + 86400000)) {
+    if ((d.getUTCDay() || 7) === isoTag) tage.push(d);
+  }
+  return tage;
+}
+
+/**
+ * Auszahlungstermine eines Monats nach der Regel. Jeder Monat hat genau 4
+ * Viertel (bzw. 2 Hälften, 1 Monatsbetrag). Ein 5. Auszahlungstag gehört schon
+ * zum Folgemonat (Dennis, 05.12.2026): "verschieben" zahlt ihn am 1. des
+ * Folgemonats aus, "vorgriff" am Tag selbst -- beides als Termin 1 des
+ * Folgemonats. Danach folgen die eigenen Auszahlungstage des Monats.
+ *
+ * Folge, die man kennen muss: 52 Wochen, aber nur 48 Viertel im Jahr. Eine
+ * Woche am Monatsende bekommt deshalb manchmal nichts ("kein Anteil").
+ */
+export function auszahlungstermine(
+  monat: string,
+  regel: { rhythmus: AuszahlungsRhythmus; auszahlungstag: number },
+  fuenfteWoche: KassenbuchFuenfteWoche
+): AuszahlungsTermin[] {
+  const [j, m] = monat.split("-").map(Number);
+  const eigene = tageImMonat(j, m - 1, regel.auszahlungstag);
+  const vorMonat = new Date(Date.UTC(j, m - 2, 1));
+  const vorher = tageImMonat(vorMonat.getUTCFullYear(), vorMonat.getUTCMonth(), regel.auszahlungstag);
+  const woechentlich: AuszahlungsTermin[] = [];
+  if (vorher.length >= 5) {
+    const uebertrag = vorher[4];
+    const erster = new Date(Date.UTC(j, m - 1, 1));
+    woechentlich.push({ nr: 1, zahltag: tagIso(fuenfteWoche === "vorgriff" ? uebertrag : erster), deckt: isoWocheUtc(uebertrag) });
+  }
+  for (const d of eigene) {
+    if (woechentlich.length >= 4) break;
+    woechentlich.push({ nr: woechentlich.length + 1, zahltag: tagIso(d), deckt: isoWocheUtc(d) });
+  }
+  if (regel.rhythmus === "woechentlich") return woechentlich;
+  const gewaehlt = regel.rhythmus === "zweiwoechentlich" ? [woechentlich[0], woechentlich[2]] : [woechentlich[0]];
+  return gewaehlt.map((t, i) => ({ ...t, nr: i + 1 }));
+}
+
+/** Betrag je Termin: gleich große Teile, der letzte bekommt den Rundungsrest. */
+export function teilbetrag(restCent: number, nr: number, anzahl: number): number {
+  const teil = Math.floor(restCent / anzahl);
+  return nr === anzahl ? restCent - teil * (anzahl - 1) : teil;
+}
+
+/** Monate (JJJJ-MM), in denen ein Termin in die Kalenderwoche fallen kann. */
+export function monateZurWoche(montag: string): string[] {
+  const d = new Date(`${montag}T00:00:00Z`);
+  const s = new Set<string>();
+  for (const off of [-7, 0, 6, 14]) {
+    const x = new Date(d.getTime() + off * 86400000);
+    s.add(`${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, "0")}`);
+  }
+  return [...s].sort();
 }
 
 export interface KostenuebernahmeDto {
@@ -4724,6 +4987,8 @@ export interface DatevEinstellungDto {
   festschreiben: boolean;
   /** Bankkonto (Trägerkonto) für Überweisungen -- statt Kassenkonto (Migration 0094). */
   bankkonto: number | null;
+  /** Verrechnungskonto der Klientengelder: Konto für einbehaltenes Geld (Migration 0095). */
+  klientgeldKonto: number | null;
   /** Importierte Buchungen vor diesem Tag gehen nie an DATEV (Altbestand). */
   datevAb: string | null;
 }

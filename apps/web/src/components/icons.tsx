@@ -162,6 +162,9 @@ import {
   Landmark,
   Printer,
   ArrowRightLeft,
+  House,
+  Camera,
+  CalendarRange,
 } from "lucide-react";
 import type { ComponentType } from "react";
 
@@ -445,3 +448,8 @@ export const ISpartopf = baue(PiggyBank);
 export const IUeberweisung = baue(Landmark);
 export const IDrucken = baue(Printer);
 export const IUmbuchung = baue(ArrowRightLeft);
+
+// Kassenbuch Teil 5 (Migration 0095): Hauskonto/Einbehalten, Beleg fotografieren, Auszahlungsregel.
+export const IHauskonto = baue(House);
+export const IBelegFoto = baue(Camera);
+export const IAuszahlungsregel = baue(CalendarRange);
