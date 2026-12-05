@@ -3,12 +3,12 @@ import { bettePdfSchriftEin } from "../common/pdf-schrift";
 import { KlientKontakt, KlientStammdaten } from "./klient.service";
 
 // A4 in PDF-Punkten (1pt = 1/72 Zoll).
-const SEITE_BREITE = 595.28;
-const SEITE_HOEHE = 841.89;
-const RAND = 50;
-const INHALT_BREITE = SEITE_BREITE - 2 * RAND;
-const GRAU = rgb(0.45, 0.45, 0.45);
-const HELLGRAU = rgb(0.82, 0.82, 0.82);
+export const SEITE_BREITE = 595.28;
+export const SEITE_HOEHE = 841.89;
+export const RAND = 50;
+export const INHALT_BREITE = SEITE_BREITE - 2 * RAND;
+export const GRAU = rgb(0.45, 0.45, 0.45);
+export const HELLGRAU = rgb(0.82, 0.82, 0.82);
 
 export interface ArchivPdfDokument {
   dateiname: string;
@@ -68,7 +68,7 @@ export interface ArchivPdfInput {
   }[];
 }
 
-interface TocEintrag {
+export interface TocEintrag {
   ebene: 1 | 2;
   titel: string;
   seiteImContent: number; // 0-indexiert, Position innerhalb von ContentBuilder.doc
@@ -83,15 +83,25 @@ interface TocEintrag {
  * indexierten) Seite jedes Kapitel beginnt. Erst danach entsteht das
  * finale Dokument mit Deckblatt + Inhaltsverzeichnis davor.
  */
-class ContentBuilder {
+export class ContentBuilder {
   private constructor(
     public readonly doc: PDFDocument,
-    private readonly font: PDFFont,
-    private readonly fett: PDFFont
+    public readonly font: PDFFont,
+    public readonly fett: PDFFont
   ) {}
+
+  /**
+   * Seiten, die nicht von diesem Builder gezeichnet, sondern aus einer
+   * fremden PDF kopiert wurden (Anhaenge, Protokoll-Exporte). Der
+   * Akten-Export setzt nur auf die eigenen Seiten eine Fusszeile -- eine
+   * fremde Seite hat ihre eigene Gestaltung, oft mit eigenem Fuss.
+   */
+  readonly fremdeSeiten = new Set<number>();
 
   seite!: PDFPage;
   y = 0;
+  /** Noch nichts auf der aktuellen Seite gezeichnet (Abstaende zaehlen nicht). */
+  leer = true;
   readonly toc: TocEintrag[] = [];
 
   static async erstellen(): Promise<ContentBuilder> {
@@ -105,6 +115,7 @@ class ContentBuilder {
   neueSeite() {
     this.seite = this.doc.addPage([SEITE_BREITE, SEITE_HOEHE]);
     this.y = SEITE_HOEHE - RAND;
+    this.leer = true;
   }
 
   private platzPruefen(hoehe: number) {
@@ -118,6 +129,7 @@ class ContentBuilder {
     this.toc.push({ ebene, titel, seiteImContent: this.doc.getPageCount() - 1 });
     const groesse = ebene === 1 ? 17 : 13;
     this.seite.drawText(titel, { x: RAND, y: this.y, size: groesse, font: this.fett });
+    this.leer = false;
     this.y -= groesse + 14;
   }
 
@@ -126,6 +138,7 @@ class ContentBuilder {
     for (const zeile of zeilenUmbruch(text, font, groesse, INHALT_BREITE)) {
       this.platzPruefen(groesse * 1.4);
       this.seite.drawText(zeile, { x: RAND, y: this.y, size: groesse, font });
+      this.leer = false;
       this.y -= groesse * 1.4;
     }
   }
@@ -147,6 +160,7 @@ class ContentBuilder {
       thickness: 0.5,
       color: HELLGRAU,
     });
+    this.leer = false;
     this.y -= 14;
   }
 
@@ -216,7 +230,10 @@ class ContentBuilder {
     try {
       const quelle = await PDFDocument.load(pdf);
       const kopiert = await this.doc.copyPages(quelle, quelle.getPageIndices());
-      for (const seite of kopiert) this.doc.addPage(seite);
+      for (const seite of kopiert) {
+        this.doc.addPage(seite);
+        this.fremdeSeiten.add(this.doc.getPageCount() - 1);
+      }
       this.neueSeite();
     } catch {
       this.absatz(`[Anhang „${dateiname}" (PDF) konnte nicht eingebettet werden -- beschaedigte Datei.]`, 9);
@@ -224,7 +241,7 @@ class ContentBuilder {
   }
 }
 
-function zeilenUmbruch(text: string, font: PDFFont, groesse: number, maxBreite: number): string[] {
+export function zeilenUmbruch(text: string, font: PDFFont, groesse: number, maxBreite: number): string[] {
   const ergebnis: string[] = [];
   for (const absatz of text.split("\n")) {
     const woerter = absatz.split(/\s+/).filter(Boolean);
@@ -247,7 +264,7 @@ function zeilenUmbruch(text: string, font: PDFFont, groesse: number, maxBreite: 
   return ergebnis;
 }
 
-function kuerzen(text: string, font: PDFFont, groesse: number, maxBreite: number): string {
+export function kuerzen(text: string, font: PDFFont, groesse: number, maxBreite: number): string {
   if (font.widthOfTextAtSize(text, groesse) <= maxBreite) return text;
   let gekuerzt = text;
   while (gekuerzt.length > 1 && font.widthOfTextAtSize(`${gekuerzt}…`, groesse) > maxBreite) {
@@ -256,12 +273,12 @@ function kuerzen(text: string, font: PDFFont, groesse: number, maxBreite: number
   return `${gekuerzt}…`;
 }
 
-function euro(cent: number): string {
+export function euro(cent: number): string {
   return `${(cent / 100).toFixed(2).replace(".", ",")} €`;
 }
 
 /** Gruppiert nach Kalenderjahr (Datumsangaben als "YYYY-MM-DD"), aufsteigend. */
-function nachJahrGruppieren<T>(eintraege: T[], datum: (e: T) => string): Map<string, T[]> {
+export function nachJahrGruppieren<T>(eintraege: T[], datum: (e: T) => string): Map<string, T[]> {
   const gruppen = new Map<string, T[]>();
   for (const e of eintraege) {
     const jahr = datum(e).slice(0, 4);
@@ -341,75 +358,153 @@ const STAMMDATEN_ABSCHNITTE: { titel: string; felder: [string, keyof KlientStamm
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Abschnitte. Einzeln exportiert, weil der Akten-Export (klient-export/)
+// dieselben Teile in anderer Auswahl und Reihenfolge zusammensetzt -- ein
+// Tagesbericht soll im Aktenauszug beim Archivieren genauso aussehen wie im
+// Export fuer das Amt.
+// ---------------------------------------------------------------------------
+
+export function schreibeStammdaten(b: ContentBuilder, stammdaten: KlientStammdaten | null) {
+  if (!stammdaten) {
+    b.absatz("Keine Stammdaten erfasst.");
+    return;
+  }
+  for (const abschnitt of STAMMDATEN_ABSCHNITTE) {
+    const hatInhalt = abschnitt.felder.some(([, feld]) => stammdaten[feld]);
+    if (!hatInhalt) continue;
+    b.absatz(abschnitt.titel, 12, true);
+    for (const [label, feld] of abschnitt.felder) {
+      b.feld(label, stammdaten[feld] as string | null);
+    }
+    b.leerzeile();
+  }
+}
+
+export function schreibeKontakte(b: ContentBuilder, kontakte: KlientKontakt[]) {
+  if (kontakte.length === 0) {
+    b.absatz("Keine Kontakte erfasst.");
+    return;
+  }
+  b.tabelle(
+    [
+      { titel: "Beziehung", breite: 90 },
+      { titel: "Name", breite: 120 },
+      { titel: "Adresse", breite: 130 },
+      { titel: "Telefon", breite: 80 },
+      { titel: "E-Mail", breite: 75 },
+    ],
+    kontakte.map((k) => [k.beziehung ?? "–", k.name, k.adresse ?? "–", k.telefon ?? "–", k.email ?? "–"])
+  );
+}
+
+export function schreibeBelegungen(b: ContentBuilder, belegungen: ArchivPdfInput["belegungen"]) {
+  if (belegungen.length === 0) {
+    b.absatz("Keine Unterbringung erfasst.");
+    return;
+  }
+  b.tabelle(
+    [
+      { titel: "Standort", breite: 160 },
+      { titel: "Zimmer", breite: 90 },
+      { titel: "Einzug", breite: 90 },
+      { titel: "Auszug", breite: 90 },
+    ],
+    belegungen.map((bel) => [bel.standortName, bel.zimmerNummer, bel.einzug, bel.auszug ?? "laufend"])
+  );
+}
+
+export function schreibeKostenuebernahmen(b: ContentBuilder, liste: ArchivPdfInput["kostenuebernahmen"]) {
+  if (liste.length === 0) {
+    b.absatz("Keine Kostenübernahmen erfasst.");
+    return;
+  }
+  b.tabelle(
+    [
+      { titel: "Amt", breite: 260 },
+      { titel: "Von", breite: 90 },
+      { titel: "Bis", breite: 90 },
+    ],
+    liste.map((k) => [k.amt, k.von, k.bis ?? "offen"])
+  );
+}
+
+export function schreibeKassenbuchungen(b: ContentBuilder, buchungen: ArchivPdfInput["kassenbuchungen"]) {
+  b.tabelle(
+    [
+      { titel: "Datum", breite: 65 },
+      { titel: "Typ", breite: 90 },
+      { titel: "Richtung", breite: 60 },
+      { titel: "Betrag", breite: 65 },
+      { titel: "Verwendungszweck/Kommentar", breite: 150 },
+    ],
+    buchungen.map((k) => [
+      k.datum,
+      k.typBezeichnung,
+      k.richtung === "einzahlung" ? "Einzahlung" : "Auszahlung",
+      `${k.storniert ? "storniert · " : ""}${euro(k.betragCent)}`,
+      k.verwendungszweck,
+    ])
+  );
+}
+
+/** Ohne Anhang steht nur ein Verweis -- das Original liegt dann z. B. daneben im ZIP. */
+async function anhangSchreiben(b: ContentBuilder, dok: ArchivPdfDokument, einbetten: boolean) {
+  if (!einbetten) {
+    b.absatz(`Anhang: ${dok.dateiname}`, 9);
+    return;
+  }
+  if (dok.mimeType === "application/pdf") await b.pdfEinbetten(dok.inhalt, dok.dateiname);
+  else await b.bildSeite(dok.inhalt, dok.mimeType, dok.dateiname);
+}
+
+export async function schreibeRechnung(b: ContentBuilder, r: ArchivPdfInput["rechnungen"][number], anhangEinbetten: boolean) {
+  b.absatz(`${r.datum} · ${euro(r.betragCent)} · ${r.status}`, 10, true);
+  b.absatz(r.beschreibung);
+  if (r.dokument) await anhangSchreiben(b, r.dokument, anhangEinbetten);
+  b.leerzeile();
+}
+
+export async function schreibeTagesbericht(
+  b: ContentBuilder,
+  t: ArchivPdfInput["tagesberichte"][number] & { formulare?: string[] },
+  anhaengeEinbetten: boolean
+) {
+  b.absatz(`${t.datum}${t.autorName ? ` · ${t.autorName}` : ""}`, 10, true);
+  b.absatz(t.text);
+  for (const f of t.formulare ?? []) b.absatz(f, 9);
+  for (const dok of t.dokumente) await anhangSchreiben(b, dok, anhaengeEinbetten);
+  b.leerzeile();
+}
+
+export function schreibeVerlaufEintrag(b: ContentBuilder, e: NonNullable<ArchivPdfInput["verlauf"]>[number]) {
+  const kopf = [e.zeitpunkt, e.artLabel, e.zusatz, e.autorName].filter(Boolean).join(" · ");
+  b.absatz(kopf, 10, true);
+  b.absatz(e.text);
+  b.leerzeile();
+}
+
 async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
   const b = await ContentBuilder.erstellen();
 
   // 1. Stammdaten
   b.kapitel("1. Stammdaten");
-  if (!input.stammdaten) {
-    b.absatz("Keine Stammdaten erfasst.");
-  } else {
-    for (const abschnitt of STAMMDATEN_ABSCHNITTE) {
-      const hatInhalt = abschnitt.felder.some(([, feld]) => input.stammdaten![feld]);
-      if (!hatInhalt) continue;
-      b.absatz(abschnitt.titel, 12, true);
-      for (const [label, feld] of abschnitt.felder) {
-        b.feld(label, input.stammdaten[feld] as string | null);
-      }
-      b.leerzeile();
-    }
-  }
+  schreibeStammdaten(b, input.stammdaten);
 
   // 2. Kontakte
   b.kapitel("2. Kontakte");
-  if (input.kontakte.length === 0) {
-    b.absatz("Keine Kontakte erfasst.");
-  } else {
-    b.tabelle(
-      [
-        { titel: "Beziehung", breite: 90 },
-        { titel: "Name", breite: 120 },
-        { titel: "Adresse", breite: 130 },
-        { titel: "Telefon", breite: 80 },
-        { titel: "E-Mail", breite: 75 },
-      ],
-      input.kontakte.map((k) => [k.beziehung ?? "–", k.name, k.adresse ?? "–", k.telefon ?? "–", k.email ?? "–"])
-    );
-  }
+  schreibeKontakte(b, input.kontakte);
 
   // 3. Unterbringungshistorie
   b.kapitel("3. Unterbringungshistorie");
-  if (input.belegungen.length === 0) {
-    b.absatz("Keine Unterbringung erfasst.");
-  } else {
-    b.tabelle(
-      [
-        { titel: "Standort", breite: 160 },
-        { titel: "Zimmer", breite: 90 },
-        { titel: "Einzug", breite: 90 },
-        { titel: "Auszug", breite: 90 },
-      ],
-      input.belegungen.map((bel) => [bel.standortName, bel.zimmerNummer, bel.einzug, bel.auszug ?? "laufend"])
-    );
-  }
+  schreibeBelegungen(b, input.belegungen);
 
   // 4. Finanzielle Dokumentation
   b.kapitel("4. Finanzielle Dokumentation");
 
   // 4.1 Kostenübernahmen
   b.kapitel("4.1 Kostenübernahmen", 2);
-  if (input.kostenuebernahmen.length === 0) {
-    b.absatz("Keine Kostenübernahmen erfasst.");
-  } else {
-    b.tabelle(
-      [
-        { titel: "Amt", breite: 260 },
-        { titel: "Von", breite: 90 },
-        { titel: "Bis", breite: 90 },
-      ],
-      input.kostenuebernahmen.map((k) => [k.amt, k.von, k.bis ?? "offen"])
-    );
-  }
+  schreibeKostenuebernahmen(b, input.kostenuebernahmen);
 
   // 4.2 Kassenbuch (nach Jahr gruppiert, sobald mehr als ein Jahr vorkommt --
   // in diesem Fall traegt jedes Jahr seinen eigenen Inhaltsverzeichnis-
@@ -423,22 +518,7 @@ async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
   } else {
     for (const [jahr, buchungen] of kassenbuchJahre) {
       if (kassenbuchMehrereJahre) b.kapitel(`4.2 Kassenbuch — ${jahr}`, 2);
-      b.tabelle(
-        [
-          { titel: "Datum", breite: 65 },
-          { titel: "Typ", breite: 90 },
-          { titel: "Richtung", breite: 60 },
-          { titel: "Betrag", breite: 65 },
-          { titel: "Verwendungszweck/Kommentar", breite: 150 },
-        ],
-        buchungen.map((k) => [
-          k.datum,
-          k.typBezeichnung,
-          k.richtung === "einzahlung" ? "Einzahlung" : "Auszahlung",
-          `${k.storniert ? "storniert · " : ""}${euro(k.betragCent)}`,
-          k.verwendungszweck,
-        ])
-      );
+      schreibeKassenbuchungen(b, buchungen);
     }
   }
 
@@ -451,15 +531,7 @@ async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
   } else {
     for (const [jahr, rechnungen] of rechnungJahre) {
       if (rechnungMehrereJahre) b.kapitel(`4.3 Rechnungen — ${jahr}`, 2);
-      for (const r of rechnungen) {
-        b.absatz(`${r.datum} · ${euro(r.betragCent)} · ${r.status}`, 10, true);
-        b.absatz(r.beschreibung);
-        if (r.dokument) {
-          if (r.dokument.mimeType === "application/pdf") await b.pdfEinbetten(r.dokument.inhalt, r.dokument.dateiname);
-          else await b.bildSeite(r.dokument.inhalt, r.dokument.mimeType, r.dokument.dateiname);
-        }
-        b.leerzeile();
-      }
+      for (const r of rechnungen) await schreibeRechnung(b, r, true);
     }
   }
 
@@ -472,15 +544,7 @@ async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
   } else {
     for (const [jahr, berichte] of berichtJahre) {
       if (berichtMehrereJahre) b.kapitel(jahr, 2);
-      for (const t of berichte) {
-        b.absatz(`${t.datum}${t.autorName ? ` · ${t.autorName}` : ""}`, 10, true);
-        b.absatz(t.text);
-        for (const dok of t.dokumente) {
-          if (dok.mimeType === "application/pdf") await b.pdfEinbetten(dok.inhalt, dok.dateiname);
-          else await b.bildSeite(dok.inhalt, dok.mimeType, dok.dateiname);
-        }
-        b.leerzeile();
-      }
+      for (const t of berichte) await schreibeTagesbericht(b, t, true);
     }
   }
 
@@ -490,12 +554,7 @@ async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
   if (verlauf.length === 0) {
     b.absatz("Keine Verlaufseinträge erfasst.");
   } else {
-    for (const e of verlauf) {
-      const kopf = [e.zeitpunkt, e.artLabel, e.zusatz, e.autorName].filter(Boolean).join(" · ");
-      b.absatz(kopf, 10, true);
-      b.absatz(e.text);
-      b.leerzeile();
-    }
+    for (const e of verlauf) schreibeVerlaufEintrag(b, e);
   }
 
   return b;
@@ -504,7 +563,7 @@ async function baueInhalt(input: ArchivPdfInput): Promise<ContentBuilder> {
 const TOC_ZEILEN_PRO_SEITE = 30;
 const TOC_ZEILENHOEHE = 18;
 
-function tocSeitenzahlBerechnen(anzahlEintraege: number): number {
+export function tocSeitenzahlBerechnen(anzahlEintraege: number): number {
   return Math.max(1, Math.ceil(anzahlEintraege / TOC_ZEILEN_PRO_SEITE));
 }
 
@@ -543,7 +602,7 @@ function deckblattZeichnen(seite: PDFPage, font: PDFFont, fett: PDFFont, input: 
   }
 }
 
-function tocZeichnen(seiten: PDFPage[], font: PDFFont, fett: PDFFont, eintraege: TocEintrag[], seitenOffset: number) {
+export function tocZeichnen(seiten: PDFPage[], font: PDFFont, fett: PDFFont, eintraege: TocEintrag[], seitenOffset: number) {
   let seitenIndex = 0;
   let y = SEITE_HOEHE - RAND - 20;
   seiten[0].drawText("Inhaltsverzeichnis", { x: RAND, y, size: 17, font: fett });

@@ -537,6 +537,49 @@ export class PdfExportService {
     });
   }
 
+  /**
+   * Fuer den Akten-Export (klient-export/): je Protokoll ein eigenes PDF,
+   * damit es im ZIP als eigene Datei liegen oder in die Gesamt-PDF kopiert
+   * werden kann. Welcher Export: der gewaehlte, sonst der Standard des
+   * Formulars. Nur interne -- aus demselben Grund wie beim Sammel-PDF oben.
+   * Eine Transaktion: scheitert eins, ist keins als erzeugt protokolliert.
+   */
+  async fuerAkteErzeugen(
+    protokollIds: string[],
+    exportWahl: Record<string, string>
+  ): Promise<{ protokollId: string; formularName: string; bezugsdatum: string; pdf: Uint8Array }[]> {
+    const protokolle: ProtokollDto[] = [];
+    for (const id of protokollIds) {
+      const p = await this.protokolle.detail(id);
+      if (!p.abgeschlossen) throw new BadRequestException(`„${p.formularName}“ vom ${datumDe(p.bezugsdatum)} ist noch ein Entwurf.`);
+      protokolle.push(p);
+    }
+    return this.db.withTenant(async (c) => {
+      const ergebnis = [];
+      const standard = new Map<string, string>();
+      for (const p of protokolle) {
+        let exportId = exportWahl[p.formularId];
+        if (!exportId) {
+          if (!standard.has(p.formularId)) {
+            const { rows } = await c.query<{ id: string }>(
+              `SELECT e.id FROM pdf_export e
+               JOIN LATERAL (SELECT zielgruppe FROM pdf_export_version x WHERE x.pdf_export_id = e.id ORDER BY x.nummer DESC LIMIT 1) v ON true
+               WHERE e.formular_id = $1 AND e.stillgelegt_am IS NULL AND v.zielgruppe = 'intern'
+               ORDER BY e.ist_standard DESC, e.angelegt_am LIMIT 1`,
+              [p.formularId]
+            );
+            if (!rows[0]) throw new BadRequestException(`„${p.formularName}“ hat keinen internen PDF-Export.`);
+            standard.set(p.formularId, rows[0].id);
+          }
+          exportId = standard.get(p.formularId)!;
+        }
+        const { pdf } = await this.erzeugenIn(c, p, exportId, null, false, true);
+        ergebnis.push({ protokollId: p.id, formularName: p.formularName, bezugsdatum: p.bezugsdatum, pdf });
+      }
+      return ergebnis;
+    });
+  }
+
   /** `extern`: darf diese Person externe Exporte erzeugen? */
   private async erzeugenIn(
     c: PoolClient,

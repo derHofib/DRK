@@ -561,3 +561,18 @@ button.zv-dkal-titel:hover {
   border-radius: var(--zv-radius-pill);
   font-size: var(--zv-text-s);
 }
+
+/* ---------- Wochenfeld (Akte exportieren): KW und Daten nebeneinander */
+.zv-wochenfeld-wert {
+  min-width: 14em;
+}
+.zv-wochenfeld-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  white-space: nowrap;
+}
+.zv-wochenfeld-text small {
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+}

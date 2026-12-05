@@ -1,5 +1,7 @@
 import type {
   ArbeitszeitDienstDto,
+  KlientExportAnfrageDto,
+  KlientExportInhaltDto,
   ArbeitszeitEinstellungDto,
   ArbeitszeitLohnVorschauDto,
   ArbeitszeitMonatDto,
@@ -877,6 +879,13 @@ export const api = {
     dateiHerunterladen(`/kassenbuchungen/monatsabschluss?klientId=${klientId}&monat=${monat}`, `kassenbuch-${monat}.pdf`),
   klientArchivPdfHerunterladen: (klientId: string, archivId: string, dateiname: string) =>
     dateiHerunterladen(`/klienten/${klientId}/archiv/${archivId}/pdf`, dateiname),
+
+  // Akte exportieren (Konzept klienten-export). Eigener Pfad, siehe klient-export.controller.ts.
+  klientExportRechte: () => request<{ exportieren: boolean }>("/klient-export/rechte"),
+  klientExportInhalt: (klientId: string, von: string | null, bis: string | null) =>
+    request<KlientExportInhaltDto>(`/klient-export/${klientId}/inhalt${von && bis ? `?von=${von}&bis=${bis}` : ""}`),
+  klientExportieren: (klientId: string, anfrage: KlientExportAnfrageDto, ersatzname: string) =>
+    dateiPerPostHerunterladen(`/klient-export/${klientId}`, anfrage, ersatzname),
 
   anwaerterListe: (status: AnwaerterStatus = "offen") => request<AnwaerterDto[]>(`/anwaerter?status=${status}`),
   anwaerterAnlegen: (payload: {

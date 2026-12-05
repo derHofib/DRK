@@ -230,6 +230,30 @@ export class VerlaufService {
         }
       }
 
+      // 8. Exporte der Akte (0093): wer hat wann was herausgegeben, und wozu.
+      // Steht im Verlauf, damit es jede:r sieht, die die Akte fuehrt -- nicht
+      // nur, wer in ein Protokoll schauen darf.
+      const { rows: exporte } = await client.query(
+        `SELECT x.id, x.erstellt_am, x.von, x.bis, x.anzahl, x.format, x.anlass, b.name AS autor_name
+         FROM klient_export x LEFT JOIN benutzer b ON b.id = x.erstellt_von
+         WHERE x.klient_id = $1 AND (x.erstellt_am AT TIME ZONE 'Europe/Berlin')::date BETWEEN $2 AND $3`,
+        [klientId, von, bis]
+      );
+      for (const x of exporte) {
+        const zeitraum = x.von ? `${deDatum(x.von)} – ${deDatum(x.bis)}` : "ganze Akte";
+        zeilen.push({
+          schluessel: `akte:${x.id}:export`,
+          quelle: "akte",
+          zeitpunkt: iso(x.erstellt_am),
+          ganztaegig: false,
+          titel: "Akte exportiert",
+          text: `${zeitraum} · ${x.anzahl} ${x.anzahl === 1 ? "Eintrag" : "Einträge"} als ${x.format === "zip" ? "ZIP-Ordner" : "PDF"} · Anlass: ${x.anlass}`,
+          autorName: x.autor_name,
+          bezugId: null,
+          eintrag: null,
+        });
+      }
+
       zeilen.sort((a, b) => (a.zeitpunkt < b.zeitpunkt ? 1 : a.zeitpunkt > b.zeitpunkt ? -1 : a.schluessel.localeCompare(b.schluessel)));
       const gekuerzt = zeilen.length > MAX_ZEILEN;
 
@@ -363,6 +387,10 @@ async function pruefeKlient(client: PoolClient, benutzerId: string, klientId: st
   if (rows.length === 0 || !(await klientIstErlaubt(client, benutzerId, klientId))) {
     throw new NotFoundException("Klient nicht gefunden.");
   }
+}
+
+function deDatum(iso: string): string {
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
 async function heuteDatum(client: PoolClient): Promise<string> {

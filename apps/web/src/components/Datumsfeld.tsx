@@ -28,6 +28,7 @@ import {
   type SchnellwahlArt,
   schnellwahlTage,
   tagLang,
+  tageZwischen,
   teile,
   wochentag,
   zeitraumInWorten,
@@ -1186,6 +1187,107 @@ export function Monatsfeld({
                 ))}
             </div>
           </div>
+        </KalenderPopup>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Wochenfeld                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Montag der Woche, in der `iso` liegt (deutscher Kalender, Montag zuerst). */
+export function montagVon(iso: string): string {
+  return plusTage(iso, -wochentag(iso));
+}
+
+/** ISO-Kalenderwoche eines Tages: die Woche gehoert zu dem Jahr, in dem ihr Donnerstag liegt. */
+export function kwVon(iso: string): number {
+  const donnerstag = plusTage(montagVon(iso), 3);
+  const ersterJan = `${donnerstag.slice(0, 4)}-01-01`;
+  // tageZwischen zaehlt beide Enden mit.
+  return 1 + Math.floor((tageZwischen(ersterJan, donnerstag) - 1) / 7);
+}
+
+/**
+ * Eine Kalenderwoche mit ‹ › zum Blaettern, wie das Monatsfeld daneben
+ * (Konzept klienten-export, Bild 3). `value` ist immer ein Montag. Im Kalender
+ * waehlt ein Klick auf irgendeinen Tag dessen ganze Woche -- niemand soll den
+ * Montag treffen muessen.
+ */
+export function Wochenfeld({
+  id,
+  value,
+  onChange,
+  "aria-labelledby": beschriftetVon,
+}: {
+  id: string;
+  value: string;
+  onChange: (montag: string) => void;
+  "aria-labelledby": string;
+}) {
+  const [offen, setOffen] = useState(false);
+  const huelle = useRef<HTMLDivElement>(null);
+  const wertKnopf = useRef<HTMLButtonElement>(null);
+  const sonntag = plusTage(value, 6);
+  const dieseWoche = montagVon(heuteBerlin());
+
+  function schliessen(zurueck: boolean) {
+    setOffen(false);
+    if (zurueck) wertKnopf.current?.focus();
+  }
+  function waehlen(iso: string) {
+    onChange(montagVon(iso));
+    schliessen(true);
+  }
+
+  return (
+    <div ref={huelle} className="zv-monatsfeld zv-wochenfeld" role="group" aria-labelledby={beschriftetVon}>
+      <button type="button" className="zv-monatsfeld-schritt" aria-label="Vorige Woche" onClick={() => onChange(plusTage(value, -7))}>
+        <IZurueckPfeil />
+      </button>
+      <button
+        ref={wertKnopf}
+        id={id}
+        type="button"
+        className="zv-monatsfeld-wert zv-wochenfeld-wert"
+        aria-haspopup="dialog"
+        aria-expanded={offen}
+        aria-labelledby={`${beschriftetVon} ${id}-wert`}
+        onClick={() => setOffen((o) => !o)}
+      >
+        <span id={`${id}-wert`} className="zv-wochenfeld-text">
+          <b>KW {kwVon(value)}</b>
+          <small>
+            {formatDatum(value).slice(0, 6)}–{formatDatum(sonntag)}
+          </small>
+        </span>
+        <IAufklappen />
+      </button>
+      <button type="button" className="zv-monatsfeld-schritt" aria-label="Nächste Woche" onClick={() => onChange(plusTage(value, 7))}>
+        <IVor />
+      </button>
+      {offen && (
+        <KalenderPopup anker={huelle} label="Woche wählen" onSchliessen={schliessen}>
+          <Kalender
+            bereich={{ von: value, bis: sonntag, phase: "von" }}
+            onWaehlen={waehlen}
+            autoFokus
+            fuss={
+              <div className="zv-dkal-fuss">
+                {[
+                  { label: "Diese Woche", m: dieseWoche },
+                  { label: "Letzte Woche", m: plusTage(dieseWoche, -7) },
+                  { label: "Vorletzte Woche", m: plusTage(dieseWoche, -14) },
+                ].map((c) => (
+                  <button key={c.label} type="button" className={`zv-datum-chip${c.m === value ? " an" : ""}`} onClick={() => waehlen(c.m)}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            }
+          />
         </KalenderPopup>
       )}
     </div>
