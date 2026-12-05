@@ -11,6 +11,7 @@ import {
 import { isoWoche } from "../common/iso-woche";
 import { AufgabeBezug, AufgabePrioritaet, AufgabeWiederholung } from "../aufgaben/aufgabe.service";
 import type { DashboardAufgabeDto } from "@zimmerakte/shared";
+import { fuellePlatzhalter } from "@zimmerakte/shared";
 import { RechteService } from "../rechte/rechte.service";
 import { KlientNamen } from "../common/klient-namen";
 
@@ -504,6 +505,7 @@ export class DashboardService {
 const AUFGABE_ORT_SPALTEN = `a.id, a.titel, a.prioritaet, a.faellig_am, to_char(a.faellig_um, 'HH24:MI') AS faellig_um,
        a.wiederholung, z.nummer AS zimmer_nummer, r.name AS raum_name, s.name AS standort_name,
        a.klient_id, k.vorname AS klient_vorname, k.nachname AS klient_nachname,
+       (SELECT rf.stichtag FROM aufgabe_regel_fall rf WHERE rf.id = a.regel_fall_id) AS regel_stichtag,
        ARRAY(SELECT zb.name FROM aufgabe_zustaendig az2 JOIN benutzer zb ON zb.id = az2.benutzer_id
              WHERE az2.aufgabe_id = a.id ORDER BY zb.name) AS zustaendige_namen,
        CASE WHEN a.zimmer_id IS NOT NULL THEN 'zimmer' WHEN a.raum_id IS NOT NULL THEN 'raum'
@@ -524,14 +526,16 @@ async function zuDashboardAufgaben(client: PoolClient, rows: any[]): Promise<Das
   const namen = new KlientNamen(client, { art: "benutzer", id: requireTenantContext().benutzerId });
   const out: DashboardAufgabeDto[] = [];
   for (const r of rows) {
+    const klientName = r.klient_id ? await namen.name(r.klient_id, r.klient_vorname, r.klient_nachname) : null;
     out.push({
       id: r.id,
-      titel: r.titel,
+      // Platzhalter wie in aufgabe.service.ts (0097) beim Lesen fuellen.
+      titel: fuellePlatzhalter(r.titel, { klient: klientName, datum: r.regel_stichtag, einrichtung: r.standort_name }),
       bezug: r.bezug as AufgabeBezug,
       standortName: r.standort_name,
       zimmerNummer: r.zimmer_nummer,
       raumName: r.raum_name,
-      klientName: r.klient_id ? await namen.name(r.klient_id, r.klient_vorname, r.klient_nachname) : null,
+      klientName,
       prioritaet: r.prioritaet as AufgabePrioritaet,
       faelligAm: r.faellig_am,
       faelligUm: r.faellig_um,

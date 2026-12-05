@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
 import type { AufgabenZaehlerDto } from "@zimmerakte/shared";
 import { FreigabeService } from "../freigaben/freigabe.service";
-import { AufgabePrioritaet, AufgabeService, MAX_ZUSTAENDIGE } from "./aufgabe.service";
+import { AufgabePrioritaet, AufgabeService, MAX_SCHRITTE, MAX_ZUSTAENDIGE } from "./aufgabe.service";
 
 const prioritaetSchema = z.enum(["niedrig", "normal", "hoch"]);
 const wiederholungSchema = z.enum(["taeglich", "woechentlich", "monatlich", "jaehrlich"]);
@@ -12,6 +12,10 @@ const wiederholungSchema = z.enum(["taeglich", "woechentlich", "monatlich", "jae
 const uhrzeitSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Uhrzeit als HH:MM angeben.");
 const intervallSchema = z.number().int().min(1).max(99);
 const zustaendigeSchema = z.array(z.uuid()).max(MAX_ZUSTAENDIGE, `Höchstens ${MAX_ZUSTAENDIGE} Zuständige.`);
+const schritteSchema = z
+  .array(z.string().trim().max(200, "Ein Schritt hat höchstens 200 Zeichen."))
+  .max(MAX_SCHRITTE, `Höchstens ${MAX_SCHRITTE} Schritte.`);
+const schrittSetzenSchema = z.object({ erledigt: z.boolean() });
 
 const anlegenSchema = z.object({
   // .trim() VOR .min(1): sonst zaehlt reines Leerraum-Padding als
@@ -28,6 +32,7 @@ const anlegenSchema = z.object({
   raumId: z.uuid().optional(),
   klientId: z.uuid().optional(),
   zustaendigIds: zustaendigeSchema.optional(),
+  schritte: schritteSchema.optional(),
 });
 
 const aktualisierenSchema = z
@@ -143,6 +148,15 @@ export class AufgabeController {
   @Patch("aufgaben/:id/erledigen")
   async erledigen(@Param("id") id: string) {
     return this.aufgaben.erledigen(id);
+  }
+
+  /** Haken an einem Schritt; Person und Zeit setzt der Server. */
+  @Patch("aufgaben/:id/schritte/:schrittId")
+  async schrittSetzen(@Param("id") id: string, @Param("schrittId") schrittId: string, @Body() body: unknown) {
+    if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(schrittId).success) throw new BadRequestException("Ungültige Kennung.");
+    const geprueft = schrittSetzenSchema.safeParse(body);
+    if (!geprueft.success) throw new BadRequestException("erledigt muss true oder false sein.");
+    return this.aufgaben.schrittSetzen(id, schrittId, geprueft.data.erledigt);
   }
 
   @Delete("aufgaben/:id")
