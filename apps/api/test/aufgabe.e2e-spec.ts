@@ -6,7 +6,7 @@
  *    durchgesetzt im Service (aufgabe.service.ts), nicht per RLS (siehe
  *    Kommentar in 0033_aufgabe.sql und common/standort-restriction.ts).
  * 3. Person -- persoenliche Aufgaben (zimmer_id NULL) sind ausschliesslich
- *    fuer erstellt_von/zugewiesen_an sichtbar, per RLS-Policy durchgesetzt
+ *    fuer erstellt_von/Zustaendige (aufgabe_zustaendig) sichtbar, per RLS-Policy durchgesetzt
  *    (app.benutzer_id steht in DatabaseService.withTenant() zur Verfuegung).
  *
  * Dazu: doppeltes Erledigen -> 409 mit serverseitig gesetztem erledigt_von,
@@ -169,11 +169,11 @@ describe("Aufgaben: Zimmer-Aufgaben, persönliche Aufgaben, Sichtbarkeit", () =>
       const res = await als(tokenBereichsleitung).post("/aufgaben", {
         titel: "Fenstergriff defekt",
         zimmerId: zimmer1Id,
-        zugewiesenAn: benutzerIdBetreuerS1,
+        zustaendigIds: [benutzerIdBetreuerS1],
       });
       expect(res.status).toBe(201);
       expect(res.body.zimmerId).toBe(zimmer1Id);
-      expect(res.body.zugewiesenAn).toBe(benutzerIdBetreuerS1);
+      expect(res.body.zustaendige.map((p: { id: string }) => p.id)).toEqual([benutzerIdBetreuerS1]);
 
       const liste = await als(tokenBereichsleitung).get("/aufgaben");
       expect(liste.body.some((a: { id: string }) => a.id === res.body.id)).toBe(true);
@@ -186,17 +186,17 @@ describe("Aufgaben: Zimmer-Aufgaben, persönliche Aufgaben, Sichtbarkeit", () =>
       });
       expect(res.status).toBe(201);
       expect(res.body.zimmerId).toBe(zimmer1Id);
-      expect(res.body.zugewiesenAn).toBeNull();
+      expect(res.body.zustaendige).toEqual([]);
     });
 
     it("persönliche Aufgabe MIT Zuweisung an eine andere Person", async () => {
       const res = await als(tokenBetreuerS1).post("/aufgaben", {
         titel: "Bitte Übergabe für Frau K. vorbereiten",
-        zugewiesenAn: benutzerIdBetreuerS2,
+        zustaendigIds: [benutzerIdBetreuerS2],
       });
       expect(res.status).toBe(201);
       expect(res.body.zimmerId).toBeNull();
-      expect(res.body.zugewiesenAn).toBe(benutzerIdBetreuerS2);
+      expect(res.body.zustaendige.map((p: { id: string }) => p.id)).toEqual([benutzerIdBetreuerS2]);
 
       // Beide Seiten der Zuweisung sehen sie -- Ersteller UND Zugewiesene:r.
       const alsErsteller = await als(tokenBetreuerS1).get("/aufgaben");
@@ -205,11 +205,12 @@ describe("Aufgaben: Zimmer-Aufgaben, persönliche Aufgaben, Sichtbarkeit", () =>
       expect(alsZugewiesen.body.some((a: { id: string }) => a.id === res.body.id)).toBe(true);
     });
 
-    it("persönliche Aufgabe OHNE Zuweisung -- reiner privater Merkzettel", async () => {
+    it("persönliche Aufgabe OHNE Zuweisung -- reiner privater Merkzettel, die anlegende Person ist zuständig", async () => {
       const res = await als(tokenBetreuerS1).post("/aufgaben", { titel: "Fortbildung anmelden" });
       expect(res.status).toBe(201);
       expect(res.body.zimmerId).toBeNull();
-      expect(res.body.zugewiesenAn).toBeNull();
+      // Seit 0096: sonst zaehlte sie am Menuepunkt bei niemandem.
+      expect(res.body.zustaendige.map((p: { id: string }) => p.id)).toEqual([benutzerIdBetreuerS1]);
 
       const liste = await als(tokenBetreuerS1).get("/aufgaben");
       expect(liste.body.some((a: { id: string }) => a.id === res.body.id)).toBe(true);
@@ -397,10 +398,10 @@ describe("Aufgaben: Zimmer-Aufgaben, persönliche Aufgaben, Sichtbarkeit", () =>
         zimmerId: zimmer1Id,
       });
       const zuweisung = await als(tokenBetreuerS1).patch(`/aufgaben/${angelegt.body.id}`, {
-        zugewiesenAn: benutzerIdBetreuerS1,
+        zustaendigIds: [benutzerIdBetreuerS1],
       });
       expect(zuweisung.status).toBe(200);
-      expect(zuweisung.body.zugewiesenAn).toBe(benutzerIdBetreuerS1);
+      expect(zuweisung.body.zustaendige.map((p: { id: string }) => p.id)).toEqual([benutzerIdBetreuerS1]);
     });
 
     it("ein Betreuer darf keine fremde Zimmer-Aufgabe einer anderen Person zuweisen", async () => {
@@ -409,7 +410,7 @@ describe("Aufgaben: Zimmer-Aufgaben, persönliche Aufgaben, Sichtbarkeit", () =>
         zimmerId: zimmer1Id,
       });
       const versuch = await als(tokenBetreuerS1).patch(`/aufgaben/${angelegt.body.id}`, {
-        zugewiesenAn: benutzerIdBetreuerS2,
+        zustaendigIds: [benutzerIdBetreuerS2],
       });
       expect(versuch.status).toBe(403);
     });

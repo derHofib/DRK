@@ -1,10 +1,15 @@
 import { FormEvent, useEffect, useState } from "react";
-import type { AufgabePrioritaet, AufgabeWiederholung, BenutzerListEintragDto, RaumplanDto, StandortDto } from "@zimmerakte/shared";
+import type { AufgabePrioritaet, AufgabeWiederholung, BenutzerListEintragDto, KlientListEintragDto, RaumplanDto, StandortDto } from "@zimmerakte/shared";
 import { AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { Modal } from "./Modal";
 import { Datumsfeld } from "./Datumsfeld";
 import { IFehler, ISpeichern } from "./icons";
+import { ZustaendigeAuswahl } from "./ZustaendigeAuswahl";
+import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
+
+/** Wert im Feld "Gehört zu" fuer eine Aufgabe zur Klient:in (statt einer Einrichtungs-ID). */
+const ZU_KLIENT = "klient";
 
 /**
  * Ein Formular fuer jede neue Aufgabe -- "Meine Aufgaben" und der Reiter
@@ -14,22 +19,31 @@ import { IFehler, ISpeichern } from "./icons";
  * Der Ort ist zweistufig (Einrichtung, dann "Wo genau"), weil eine
  * Einrichtung leicht 30 Zimmer hat: eine einzige Liste aller Zimmer aller
  * Haeuser waere unbedienbar. Mit festerStandort entfaellt Stufe eins.
+ *
+ * Eine Aufgabe kann auch zu einer Klient:in gehoeren (Migration 0096): dann
+ * steht sie in der Akte und ist fuer alle sichtbar, die die Akte sehen.
+ * Mit festerKlient (aus der Akte heraus) ist das schon gewaehlt.
  */
 export function AufgabeFormular({
   festerStandort,
+  festerKlient,
   benutzerListe,
   aktuelleBenutzerId,
   onSchliessen,
   onGespeichert,
 }: {
   festerStandort?: { id: string; name: string };
+  festerKlient?: { id: string; name: string };
   benutzerListe: BenutzerListEintragDto[];
   aktuelleBenutzerId: string | null;
   onSchliessen: () => void;
   onGespeichert: () => void;
 }) {
   const [standorte, setStandorte] = useState<StandortDto[]>([]);
-  const [standortId, setStandortId] = useState(festerStandort?.id ?? "");
+  const [standortId, setStandortId] = useState(festerStandort?.id ?? (festerKlient ? ZU_KLIENT : ""));
+  const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
+  const [klientId, setKlientId] = useState(festerKlient?.id ?? "");
+  const [zustaendig, setZustaendig] = useState<string[]>([]);
   const [raumplan, setRaumplan] = useState<RaumplanDto | null>(null);
   const [ort, setOrt] = useState("");
   const [faelligAm, setFaelligAm] = useState("");
@@ -48,9 +62,18 @@ export function AufgabeFormular({
   useEffect(() => {
     setOrt("");
     setRaumplan(null);
-    if (!standortId) return;
+    if (!standortId || standortId === ZU_KLIENT) return;
     api.raumplan(standortId).then(setRaumplan).catch(() => setRaumplan(null));
   }, [standortId]);
+
+  // Erst laden, wenn jemand "Klient:in" waehlt: die Liste kann lang sein.
+  useEffect(() => {
+    if (standortId !== ZU_KLIENT || festerKlient || klienten.length > 0) return;
+    api
+      .klientenListe()
+      .then((liste) => setKlienten([...liste].sort((a, b) => a.nachname.localeCompare(b.nachname, "de"))))
+      .catch(() => setKlienten([]));
+  }, [standortId, festerKlient, klienten.length]);
 
   const raeume = raumplan?.etagen.flatMap((e) => e.raeume) ?? [];
   const zimmer = raumplan?.etagen.flatMap((e) => e.zimmer) ?? [];
@@ -61,8 +84,8 @@ export function AufgabeFormular({
     setFehler(null);
     setWirdGespeichert(true);
     const [art, id] = ort.split(":");
+    const zuKlient = standortId === ZU_KLIENT;
     try {
-      const zugewiesenAn = String(form.get("zugewiesenAn") ?? "");
       const faelligUm = String(form.get("faelligUm") ?? "");
       const intervall = Number(form.get("intervall") ?? 1);
       await api.aufgabeAnlegen({
@@ -73,11 +96,13 @@ export function AufgabeFormular({
         faelligUm: (faelligAm && faelligUm) || undefined,
         wiederholung: wiederholung || undefined,
         wiederholungIntervall: wiederholung && intervall > 1 ? intervall : undefined,
-        standortId: standortId && !ort ? standortId : undefined,
+        standortId: standortId && !zuKlient && !ort ? standortId : undefined,
         raumId: art === "raum" ? id : undefined,
         zimmerId: art === "zimmer" ? id : undefined,
-        zugewiesenAn: zugewiesenAn || undefined,
+        klientId: zuKlient ? klientId || undefined : undefined,
+        zustaendigIds: zustaendig.length > 0 ? zustaendig : undefined,
       });
+      meldeAufgabenGeaendert();
       onGespeichert();
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht angelegt werden.");
@@ -86,10 +111,16 @@ export function AufgabeFormular({
     }
   }
 
-  const mitOrt = Boolean(standortId);
+  const zuKlient = standortId === ZU_KLIENT;
+  const mitOrt = Boolean(standortId) && !zuKlient;
+  const titel = festerStandort
+    ? `Neue Aufgabe in ${festerStandort.name}`
+    : festerKlient
+      ? `Neue Aufgabe zu ${festerKlient.name}`
+      : "Neue Aufgabe";
 
   return (
-    <Modal titel={festerStandort ? `Neue Aufgabe in ${festerStandort.name}` : "Neue Aufgabe"} onClose={onSchliessen}>
+    <Modal titel={titel} onClose={onSchliessen}>
       <form onSubmit={speichern}>
         {fehler && (
           <div className="zv-hinweis zv-hinweis-fehler">
@@ -107,14 +138,29 @@ export function AufgabeFormular({
         </div>
 
         <div className="zv-field-row">
-          {!festerStandort && (
+          {!festerStandort && !festerKlient && (
             <div className="zv-field">
               <label htmlFor="aufgabe-einrichtung">Gehört zu</label>
               <select id="aufgabe-einrichtung" value={standortId} onChange={(e) => setStandortId(e.target.value)}>
-                <option value="">Persönlich (nur ich und wem ich sie zuweise)</option>
+                <option value="">Persönlich (nur ich und wer zuständig ist)</option>
+                <option value={ZU_KLIENT}>Klient:in (steht in der Akte)</option>
                 {standorte.map((s) => (
                   <option key={s.id} value={s.id}>
                     Einrichtung {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {zuKlient && !festerKlient && (
+            <div className="zv-field">
+              <label htmlFor="aufgabe-klient">Klient:in</label>
+              <select id="aufgabe-klient" value={klientId} onChange={(e) => setKlientId(e.target.value)} required>
+                <option value="">Bitte wählen</option>
+                {klienten.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.nachname}, {k.vorname}
+                    {k.aktuellesZimmer ? ` · ${k.aktuellesZimmer.standortName}` : ""}
                   </option>
                 ))}
               </select>
@@ -202,7 +248,7 @@ export function AufgabeFormular({
         </div>
         {wiederholung && (
           <p className="zv-sub-inline" style={{ marginTop: 0 }}>
-            Wenn die Aufgabe erledigt ist, steht die nächste sofort in der Liste, mit derselben Zuweisung.
+            Wenn die Aufgabe erledigt ist, steht die nächste sofort in der Liste, mit denselben Zuständigen.
           </p>
         )}
 
@@ -216,16 +262,21 @@ export function AufgabeFormular({
             </select>
           </div>
           <div className="zv-field">
-            <label htmlFor="aufgabe-zuweisen">Zuständig (optional)</label>
-            <select id="aufgabe-zuweisen" name="zugewiesenAn" defaultValue="">
-              <option value="">{mitOrt ? "Niemand -- offen für das Team" : "Niemand -- nur für mich"}</option>
-              {benutzerListe.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                  {b.id === aktuelleBenutzerId ? " (ich)" : ""}
-                </option>
-              ))}
-            </select>
+            <span className="zv-feldtitel" id="aufgabe-zustaendig-titel">
+              Zuständig (optional)
+            </span>
+            <div aria-labelledby="aufgabe-zustaendig-titel">
+              <ZustaendigeAuswahl
+                benutzerListe={benutzerListe}
+                aktuelleBenutzerId={aktuelleBenutzerId}
+                gewaehlt={zustaendig}
+                onAendern={setZustaendig}
+                label={zustaendig.length === 0 ? (mitOrt || zuKlient ? "Niemand, offen fürs Team" : "Nur ich") : "Zuständig"}
+              />
+            </div>
+            {zustaendig.length > 1 && (
+              <span className="zv-sub-inline">Gemeinsame Aufgabe: Wer abhakt, erledigt sie für alle.</span>
+            )}
           </div>
         </div>
         <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>

@@ -2,8 +2,11 @@ import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import type { StandortSichtDto } from "@zimmerakte/shared";
 import { SichtHinweis } from "../components/StandortSicht";
 import { aufgabeOrtText, wiederholungText } from "../components/AufgabeZeile";
-import type { DashboardAufgabeDto, DashboardDto, ProtokollDto, ProtokollUnterschriftDto, StandortDto, StandortUebersichtDto, TerminDto, ZuUnterschreibenDto } from "@zimmerakte/shared";
-import { UnterschriftDialog } from "../components/UnterschriftDialog";
+import type { AufgabenZaehlerDto, DashboardAufgabeDto, DashboardDto, FreigabeDto, StandortDto, StandortUebersichtDto, TerminDto } from "@zimmerakte/shared";
+import { FREIGABE_ART_LABEL } from "@zimmerakte/shared";
+import { FREIGABE_AKTION_LABEL, useFreigabeOeffnen } from "../components/FreigabeOeffnen";
+import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
+import { zustaendigeText } from "../components/ZustaendigeAuswahl";
 import { DIENST_LABEL, dienstNachUhrzeit } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { KachelRaster, nurAltesLayout, type KachelDef } from "../components/KachelRaster";
@@ -78,7 +81,7 @@ function standortAuswahlSpeichern(standortId: string | null): void {
 export interface DashboardNavigation {
   zu: (
     ziel: Tab,
-    extra?: { klientId?: string; neueBuchung?: boolean; tagesberichtKlientId?: string },
+    extra?: { klientId?: string; kassenbuchKlientId?: string; neueBuchung?: boolean; tagesberichtKlientId?: string },
   ) => void;
   suche: () => void;
   /** Belegung eines Standorts oeffnen; null = zuletzt gewaehlter/erster. */
@@ -102,7 +105,7 @@ type Filter = "alle" | Zustaendigkeit;
 
 const FILTER_LABEL: Record<Filter, string> = {
   alle: "Alle",
-  meine: "Mir zugewiesen",
+  meine: "Meine",
   ohne: "Ohne Zuständigkeit",
 };
 
@@ -159,9 +162,12 @@ export function Dashboard({
   navigation,
   nutzerId,
   sicht = null,
+  aufgabenZaehler,
 }: {
   navigation: DashboardNavigation;
   nutzerId: string;
+  /** Dieselben Zahlen wie am Menuepunkt "Aufgaben" (Shell laedt sie einmal). */
+  aufgabenZaehler?: AufgabenZaehlerDto;
   /** Eigene Standort-Sicht: Hinweis bei Vertretung oder ohne Standort (Migration 0084). */
   sicht?: StandortSichtDto | null;
 }) {
@@ -190,8 +196,7 @@ export function Dashboard({
   // dann fehlen nur diese Kacheln, der Rest von Heute bleibt.
   const [standortTeile, setStandortTeile] = useState<StandortUebersichtDto[] | null>(null);
   const [suche, setSuche] = useState("");
-  const [offeneUnterschriften, setOffeneUnterschriften] = useState<ZuUnterschreibenDto[]>([]);
-  const [unterschrift, setUnterschrift] = useState<{ protokoll: ProtokollDto; platz: ProtokollUnterschriftDto } | null>(null);
+  const [freigaben, setFreigaben] = useState<FreigabeDto[]>([]);
   const layoutSchluessel = `zimmerakte_heute_layout_${nutzerId}`;
   const [abschnitte, setAbschnitte] = useState<Abschnitt[]>(() => ladeAbschnitte(nutzerId, nurAltesLayout(layoutSchluessel)));
   const [neuerAbschnitt, setNeuerAbschnitt] = useState<string | null>(null);
@@ -232,9 +237,9 @@ export function Dashboard({
     // (wer ist hier Leitung?) und darf "Heute" nicht ausbremsen oder mit
     // einem Fehler leeren -- ohne sie fehlen nur diese Eintraege.
     api
-      .zuUnterschreiben()
-      .then(setOffeneUnterschriften)
-      .catch(() => setOffeneUnterschriften([]));
+      .freigaben()
+      .then(setFreigaben)
+      .catch(() => setFreigaben([]));
     const ids = standortAuswahl ? [standortAuswahl] : standorte.map((s) => s.id);
     if (ids.length === 0) {
       setStandortTeile(null);
@@ -244,6 +249,8 @@ export function Dashboard({
         .catch(() => setStandortTeile(null));
     }
   }, [standortAuswahl, standorte]);
+
+  const { oeffnen: freigabeOeffnen, dialog: unterschriftDialog } = useFreigabeOeffnen(navigation, laden);
 
   useEffect(() => {
     // Erst laden, wenn die Standortliste die gespeicherte Auswahl geprueft
@@ -338,6 +345,7 @@ export function Dashboard({
             label: "Erledigen",
             ausfuehren: async () => {
               await api.aufgabeErledigen(a.id);
+              meldeAufgabenGeaendert();
               laden();
             },
           },
@@ -358,7 +366,8 @@ export function Dashboard({
             label: "Übernehmen",
             ausfuehren: async () => {
               if (!ichId) return;
-              await api.aufgabeAktualisieren(a.id, { zugewiesenAn: ichId });
+              await api.aufgabeAktualisieren(a.id, { zustaendigIds: [ichId] });
+              meldeAufgabenGeaendert();
               laden();
             },
           },
@@ -412,61 +421,28 @@ export function Dashboard({
         });
       }
     }
-    if (sichtbarkeit.stornoantraege && daten.offeneStornoantraege.anzahl > 0) {
-      const n = daten.offeneStornoantraege.anzahl;
-      liste.push({
-        schluessel: "storno",
-        art: "Storno",
-        titel: `${n} ${n === 1 ? "Storno-Antrag wartet" : "Storno-Anträge warten"} auf Bewilligung`,
-        meta: "Kassenbuch",
-        frist: null,
-        fristText: "offen",
-        zustaendigkeit: "ohne",
-        aktion: { label: "Prüfen", ausfuehren: () => nach("kassenbuch") },
-      });
-    }
-    if (sichtbarkeit.rechnungen && daten.offeneRechnungen.anzahl > 0) {
-      const n = daten.offeneRechnungen.anzahl;
-      liste.push({
-        schluessel: "rechnungen",
-        art: "Rechnung",
-        titel: `${n} ${n === 1 ? "Rechnung wartet" : "Rechnungen warten"} auf Genehmigung`,
-        meta: formatBetrag(daten.offeneRechnungen.summeCent),
-        frist: null,
-        fristText: "offen",
-        zustaendigkeit: "ohne",
-        aktion: { label: "Prüfen", ausfuehren: () => nach("klienten") },
-      });
-    }
-    // Offene Leitungs-Unterschriften: nur die eigenen (der Server liefert nur
-    // Plaetze, die genau diese Person unterschreiben darf), daher "meine".
-    for (const u of offeneUnterschriften) {
-      for (const pl of u.plaetze) {
+    // Freigaben (Storno, Spartopf, Kapazitaet, Vertretung, Rechnung,
+    // Unterschrift, Rueckmeldung) kommen gesammelt vom Server, je Eintrag
+    // schon nach Recht und Vier-Augen-Regel gefiltert -- dieselbe Liste wie
+    // der Reiter "Freigaben" auf der Aufgaben-Seite. Frueher standen hier
+    // nur Sammelzeilen fuer Storno und Rechnungen, die auch eigene Antraege
+    // mitzaehlten, die man gar nicht selbst entscheiden darf.
+    if (sichtbarkeit.freigaben) {
+      for (const f of freigaben) {
         liste.push({
-          schluessel: `unterschrift:${u.protokollId}:${pl.baustein}:${pl.platz}`,
-          art: "Unterschrift",
-          titel: `${u.formularName} unterschreiben`,
-          meta: [u.klientName ?? u.standortName, formatDatum(u.bezugsdatum), `als ${pl.beschriftung}`].filter(Boolean).join(" · "),
+          schluessel: `freigabe:${f.art}:${f.id}`,
+          art: FREIGABE_ART_LABEL[f.art],
+          titel: f.titel,
+          meta: [f.meta, f.beantragtVonName ? `von ${f.beantragtVonName}` : null].filter(Boolean).join(" · "),
           frist: null,
           fristText: "offen",
           zustaendigkeit: "meine",
-          aktion: {
-            label: "Unterschreiben",
-            ausfuehren: async () => {
-              const p = await api.protokoll(u.protokollId);
-              const platz = p.unterschriften.find((x) => x.baustein === pl.baustein && x.platz === pl.platz && x.darfIch && !x.geleistet);
-              if (!platz) {
-                laden();
-                return;
-              }
-              setUnterschrift({ protokoll: p, platz });
-            },
-          },
+          aktion: { label: FREIGABE_AKTION_LABEL[f.art], ausfuehren: () => freigabeOeffnen(f) },
         });
       }
     }
     return liste;
-  }, [daten, sichtbarkeit, ichId, heute, laden, navigation.zu, offeneUnterschriften]);
+  }, [daten, sichtbarkeit, ichId, heute, laden, navigation.zu, freigaben, freigabeOeffnen]);
 
   const gefiltert = eintraege.filter((e) => filter === "alle" || e.zustaendigkeit === filter);
   const gruppen = (["heute", "woche", "spaeter"] as Gruppe[])
@@ -766,6 +742,27 @@ export function Dashboard({
             </section>
           ),
         },
+        ...(sichtbarkeit.aufgabenKachel
+          ? [
+              {
+                id: "meine-aufgaben",
+                titel: "Meine Aufgaben",
+                standard: standardPlatz("meine-aufgaben"),
+                minW: 3,
+                minH: 4,
+                inhalt: (
+                  <section className="zv-kachel-karte" aria-label="Meine Aufgaben">
+                    {kachelKopf("Meine Aufgaben", { label: "Alle", ziel: () => navigation.zu("aufgaben") })}
+                    <MeineAufgabenKachel
+                      zaehler={aufgabenZaehler}
+                      naechste={daten.meineOffenenAufgaben.slice(0, 3)}
+                      heute={heute}
+                    />
+                  </section>
+                ),
+              } satisfies KachelDef,
+            ]
+          : []),
         ...(sichtbarkeit.termine
           ? [
               {
@@ -1015,17 +1012,7 @@ export function Dashboard({
           Abschnitt hinzufügen
         </button>
       </Seitenpanel>
-      {unterschrift && (
-        <UnterschriftDialog
-          protokoll={unterschrift.protokoll}
-          platz={unterschrift.platz}
-          onClose={() => setUnterschrift(null)}
-          onFertig={() => {
-            setUnterschrift(null);
-            laden();
-          }}
-        />
-      )}
+      {unterschriftDialog}
     </div>
   );
 }
@@ -1060,5 +1047,60 @@ function tageVor(datum: string, tage: number): string {
 /** Ort, Uhrzeit und Wiederholung in einer Zeile -- die Frist selbst steht daneben. */
 function aufgabeMeta(a: DashboardAufgabeDto): string {
   const ort = a.bezug === "persoenlich" ? "Persönliche Aufgabe" : aufgabeOrtText(a);
-  return [ort, a.faelligUm ? `${a.faelligUm} Uhr` : null, wiederholungText(a.wiederholung)].filter(Boolean).join(" · ");
+  // Gemeinsame Aufgaben: wer noch dabei ist, steht mit in der Zeile.
+  const mit = a.zustaendigeNamen.length > 1 ? `mit ${zustaendigeText(a.zustaendigeNamen.map((name) => ({ name })))}` : null;
+  return [ort, a.faelligUm ? `${a.faelligUm} Uhr` : null, wiederholungText(a.wiederholung), mit].filter(Boolean).join(" · ");
+}
+
+/**
+ * Kachel "Meine Aufgaben" (Konzept 05.12.2026): oben die Zahlen, die auch
+ * am Menuepunkt stehen, darunter die naechsten drei. Bewusst KEIN Erledigen-
+ * Knopf: dafuer gibt es "Zu erledigen" daneben; die Kachel ist der Blick
+ * auf den Stapel, nicht eine zweite Arbeitsliste.
+ */
+function MeineAufgabenKachel({
+  zaehler,
+  naechste,
+  heute,
+}: {
+  zaehler: AufgabenZaehlerDto | undefined;
+  naechste: DashboardAufgabeDto[];
+  heute: string;
+}) {
+  const zahlen: { label: string; wert: number; achtung?: boolean }[] = [
+    { label: "Überfällig", wert: zaehler?.ueberfaellig ?? 0, achtung: (zaehler?.ueberfaellig ?? 0) > 0 },
+    { label: "Heute", wert: zaehler?.heute ?? 0 },
+    { label: "Woche", wert: zaehler?.dieseWoche ?? 0 },
+    { label: "Freigaben", wert: zaehler?.freigaben ?? 0 },
+  ];
+  return (
+    <>
+      <dl className="zv-aufgaben-kachel-zahlen">
+        {zahlen.map((z) => (
+          <div key={z.label}>
+            <dt>{z.label}</dt>
+            <dd className={`zv-mono${z.achtung ? " zv-stat-achtung" : ""}`}>{z.wert}</dd>
+          </div>
+        ))}
+      </dl>
+      {naechste.length === 0 ? (
+        <p className="zv-rand-leer">Keine offenen Aufgaben für Sie.</p>
+      ) : (
+        <ul className="zv-aufgaben-kachel-liste">
+          {naechste.map((a) => {
+            const f = fristAnzeige(a.faelligAm, heute, "ohne Termin");
+            return (
+              <li key={a.id}>
+                <span className="zv-todo-text">
+                  <span className="zv-todo-titel">{a.titel}</span>
+                  <span className="zv-todo-meta">{aufgabeMeta(a)}</span>
+                </span>
+                <span className={`zv-todo-frist zv-mono${f.ueberfaellig ? " zv-todo-frist-achtung" : ""}`}>{f.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
 }

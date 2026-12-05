@@ -1701,11 +1701,16 @@ export const AUFGABE_WIEDERHOLUNG_LABEL: Record<AufgabeWiederholung, { eins: str
 };
 
 /**
- * Woran eine Aufgabe haengt (Migration 0089). Abgeleitet aus der gesetzten
- * Spalte, nicht gespeichert. Eine Wohnung im Einzelwohnen ist technisch ein
- * Zimmer und laeuft deshalb unter "zimmer".
+ * Woran eine Aufgabe haengt (Migrationen 0089, 0096). Abgeleitet aus der
+ * gesetzten Spalte, nicht gespeichert. Eine Wohnung im Einzelwohnen ist
+ * technisch ein Zimmer und laeuft deshalb unter "zimmer".
  */
-export type AufgabeBezug = "persoenlich" | "einrichtung" | "raum" | "zimmer";
+export type AufgabeBezug = "persoenlich" | "einrichtung" | "raum" | "zimmer" | "klient";
+
+export interface AufgabePersonDto {
+  id: string;
+  name: string;
+}
 
 /** Schmale Fassung fuer die Heute-Ansicht. */
 export interface DashboardAufgabeDto {
@@ -1715,17 +1720,21 @@ export interface DashboardAufgabeDto {
   standortName: string | null;
   zimmerNummer: string | null;
   raumName: string | null;
+  /** Voller Name oder Initialen, beim Lesen gebildet. */
+  klientName: string | null;
   prioritaet: AufgabePrioritaet;
   faelligAm: string | null;
   faelligUm: string | null;
   wiederholung: AufgabeWiederholung | null;
+  /** Namen der Zustaendigen (gemeinsame Aufgabe: mehrere). */
+  zustaendigeNamen: string[];
 }
 
 /**
- * Ein einheitliches Modell fuer Zimmer-Aufgaben (zimmerId gesetzt) und
- * persoenliche Aufgaben (zimmerId null) -- siehe migrations/0033_aufgabe.sql.
- * zugewiesenAn ist davon unabhaengig nullable, alle vier Kombinationen sind
- * gueltig.
+ * Ein einheitliches Modell fuer Aufgaben mit Bezug (Einrichtung, Raum,
+ * Zimmer, Klient:in) und persoenliche Aufgaben -- siehe Migrationen 0033,
+ * 0089, 0096. Zustaendige sind davon unabhaengig: keine, eine oder mehrere
+ * (gemeinsame Aufgabe, ein Haken fuer alle).
  */
 export interface AufgabeDto {
   id: string;
@@ -1743,17 +1752,19 @@ export interface AufgabeDto {
   zimmerNummer: string | null;
   raumId: string | null;
   raumName: string | null;
-  /** Standort der Aufgabe; bei Raum und Zimmer abgeleitet. */
+  /** Standort der Aufgabe; bei Raum, Zimmer und Klient:in abgeleitet. */
   standortId: string | null;
   standortName: string | null;
-  zugewiesenAn: string | null;
-  zugewiesenAnName: string | null;
+  klientId: string | null;
+  /** Voller Name oder Initialen, beim Lesen gebildet. */
+  klientName: string | null;
+  zustaendige: AufgabePersonDto[];
   erstelltVon: string;
   erstelltVonName: string;
   erledigtAm: string | null;
   erledigtVonName: string | null;
   erstelltAm: string;
-  /** Vom Server berechnet: Ersteller:in, zugewiesene Person oder Koordinationsrecht. */
+  /** Vom Server berechnet: Ersteller:in, zustaendige Person oder Koordinationsrecht. */
   darfBearbeiten: boolean;
 }
 
@@ -1762,8 +1773,58 @@ export interface AufgabenAnzahlDto {
   jeZimmer: Record<string, number>;
   /** davon ueberfaellig (Faelligkeit vor heute, Berliner Zeit); Zimmer ohne Ueberfaelliges fehlen. */
   ueberfaelligJeZimmer: Record<string, number>;
-  /** offene Aufgaben (Zimmer- oder persoenlich), die dem eigenen Benutzer zugewiesen sind. */
+  /** offene Aufgaben, fuer die die eigene Person (mit) zustaendig ist. */
   eigene: number;
+  eigeneUeberfaellig: number;
+  eigeneHeute: number;
+  /** nach heute bis einschliesslich Sonntag */
+  eigeneDieseWoche: number;
+}
+
+/** Reiter der Seite "Aufgaben". */
+export type AufgabenAnsicht = "meine" | "team" | "erledigt";
+
+/**
+ * Alles, was auf eine Entscheidung der angemeldeten Person wartet. Nicht
+ * gespeichert, sondern bei jeder Anfrage aus den Antraegen gelesen
+ * (CLAUDE.md Regel 4): ist entschieden, verschwindet der Eintrag bei allen.
+ */
+export type FreigabeArt = "storno" | "spartopf" | "kapazitaet" | "vertretung" | "unterschrift" | "rueckmeldung" | "rechnung";
+
+export const FREIGABE_ART_LABEL: Record<FreigabeArt, string> = {
+  storno: "Storno",
+  spartopf: "Spartopf",
+  kapazitaet: "Kapazität",
+  vertretung: "Vertretung",
+  unterschrift: "Unterschrift",
+  rueckmeldung: "Rückmeldung",
+  rechnung: "Rechnung",
+};
+
+export interface FreigabeDto {
+  art: FreigabeArt;
+  /** Kennung des Antrags; bei Unterschriften protokollId:baustein:platz. */
+  id: string;
+  titel: string;
+  /** Eine Zeile Zusatz: Ort, Betrag, Klient:in -- schon fertig formuliert. */
+  meta: string | null;
+  beantragtAm: string | null;
+  beantragtVonName: string | null;
+  /** Wohin der Knopf fuehrt; die Entscheidung faellt im bestehenden Dialog. */
+  klientId: string | null;
+  standortId: string | null;
+  protokollId: string | null;
+  baustein: string | null;
+  platz: string | null;
+}
+
+/** Zahl am Menuepunkt "Aufgaben": offene eigene Aufgaben plus Freigaben. */
+export interface AufgabenZaehlerDto {
+  aufgaben: number;
+  ueberfaellig: number;
+  heute: number;
+  dieseWoche: number;
+  freigaben: number;
 }
 
 /**

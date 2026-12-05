@@ -15,6 +15,8 @@
  * brauchen daher zwingend ein eigenes aria-label am <button>.
  */
 import {
+  Stamp,
+  UsersRound,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -420,6 +422,12 @@ export const IRueckgaengig = IZurueckziehen;
 export const IWiederholen = baue(Redo2);
 /* Aufgaben: wiederkehrend (nicht IWiederholen -- das ist "Redo" im Designer) */
 export const IAufgabeWiederholung = baue(Repeat);
+// Aufgaben Stufe 1 (Konzept 05.12.2026): Freigaben an einem Ort, mehrere Zustaendige.
+export const IFreigabe = baue(Stamp);
+export const ILeerFreigaben = baueLeer(Stamp);
+export const IZustaendige = baue(UsersRound);
+export const IUebernehmen = baue(UserRoundPlus);
+export const IAbgeben = baue(UserRoundMinus);
 export const IRaster = baue(Grid3x3);
 export const IEbenen = baue(Layers);
 export const IEntsperrt = baue(LockOpen);

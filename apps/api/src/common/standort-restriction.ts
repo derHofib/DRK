@@ -85,32 +85,45 @@ export async function klientIstErlaubt(
 ): Promise<boolean> {
   const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
   if (!erlaubteStandorte) return true;
-  const { rows } = await client.query(
-    `SELECT 1
-     WHERE EXISTS (
-       SELECT 1 FROM belegung b
-       JOIN zimmer z ON z.id = b.zimmer_id
-       WHERE b.klient_id = $1 AND b.auszug IS NULL AND b.einzug <= CURRENT_DATE
-         AND z.standort_id = ANY($2)
-     )
-     OR EXISTS (
-       SELECT 1 FROM klient_stammdaten ks
-       WHERE ks.klient_id = $1 AND ks.bezugsbetreuer_id = $3
-     )
-     OR EXISTS (
-       SELECT 1 FROM (
-         SELECT z2.standort_id
-         FROM belegung b2
-         JOIN zimmer z2 ON z2.id = b2.zimmer_id
-         WHERE b2.klient_id = $1
-         ORDER BY b2.einzug DESC
-         LIMIT 1
-       ) letzte
-       WHERE letzte.standort_id = ANY($2)
-     )`,
-    [klientId, erlaubteStandorte, benutzerId]
-  );
+  const { rows } = await client.query(`SELECT 1 WHERE ${klientZugriffSql("$1::uuid", "$2", "$3")}`, [
+    klientId,
+    erlaubteStandorte,
+    benutzerId,
+  ]);
   return rows.length > 0;
+}
+
+/**
+ * Die drei Bedingungen von klientIstErlaubt() als SQL, fuer Listen, in denen
+ * jede Zeile eine andere Klient:in betrifft (z.B. Aufgaben mit Bezug zur
+ * Akte). An EINER Stelle, damit Einzelpruefung und Liste nicht
+ * auseinanderlaufen. Nur fuer eingeschraenkte Personen sinnvoll -- ohne
+ * Einschraenkung (null) gar nicht erst einbauen.
+ */
+export function klientZugriffSql(klientIdAusdruck: string, erlaubteParam: string, benutzerParam: string): string {
+  return `(
+    EXISTS (
+      SELECT 1 FROM belegung kzb
+      JOIN zimmer kzz ON kzz.id = kzb.zimmer_id
+      WHERE kzb.klient_id = ${klientIdAusdruck} AND kzb.auszug IS NULL AND kzb.einzug <= CURRENT_DATE
+        AND kzz.standort_id = ANY(${erlaubteParam})
+    )
+    OR EXISTS (
+      SELECT 1 FROM klient_stammdaten kzs
+      WHERE kzs.klient_id = ${klientIdAusdruck} AND kzs.bezugsbetreuer_id = ${benutzerParam}
+    )
+    OR EXISTS (
+      SELECT 1 FROM (
+        SELECT kzz2.standort_id
+        FROM belegung kzb2
+        JOIN zimmer kzz2 ON kzz2.id = kzb2.zimmer_id
+        WHERE kzb2.klient_id = ${klientIdAusdruck}
+        ORDER BY kzb2.einzug DESC
+        LIMIT 1
+      ) kzl
+      WHERE kzl.standort_id = ANY(${erlaubteParam})
+    )
+  )`;
 }
 
 /**

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { AufgabeBezug, AufgabeDto, BenutzerListEintragDto } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
-import { AufgabeZeile } from "../components/AufgabeZeile";
+import { AufgabeZeile, aufgabeSpalten } from "../components/AufgabeZeile";
 import { AufgabeFormular } from "../components/AufgabeFormular";
+import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 import { Leerzustand } from "../components/Leerzustand";
 import { IFehler, ILeerAufgaben, INeu } from "../components/icons";
 
@@ -47,6 +48,7 @@ export function StandortAufgaben({
   async function ausfuehren(aktion: () => Promise<unknown>, meldung: string) {
     try {
       await aktion();
+      meldeAufgabenGeaendert();
       laden();
       onGeaendert?.();
     } catch (err) {
@@ -83,7 +85,7 @@ export function StandortAufgaben({
               <h4 className="zv-etagen-kopf">
                 {g.titel} ({liste.length})
               </h4>
-              <div className="zv-karten-liste">
+              <div className="zv-karten-liste" style={{ "--zv-liste-spalten": aufgabeSpalten(g.bezug !== "einrichtung") } as CSSProperties}>
                 {liste.map((a) => (
                   <AufgabeZeile
                     key={a.id}
@@ -92,8 +94,8 @@ export function StandortAufgaben({
                     aktuelleBenutzerId={benutzerId}
                     zeigeZimmer={g.bezug !== "einrichtung"}
                     onErledigen={() => ausfuehren(() => api.aufgabeErledigen(a.id), "Aufgabe konnte nicht erledigt werden.")}
-                    onZuweisenAendern={(zid) =>
-                      ausfuehren(() => api.aufgabeAktualisieren(a.id, { zugewiesenAn: zid }), "Zuweisung konnte nicht geändert werden.")
+                    onZustaendigeAendern={(ids) =>
+                      ausfuehren(() => api.aufgabeAktualisieren(a.id, { zustaendigIds: ids }), "Zuständigkeit konnte nicht geändert werden.")
                     }
                     onLoeschen={() => ausfuehren(() => api.aufgabeLoeschen(a.id), "Aufgabe konnte nicht gelöscht werden.")}
                   />

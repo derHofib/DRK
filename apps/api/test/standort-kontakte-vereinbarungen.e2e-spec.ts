@@ -359,7 +359,7 @@ describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
     const erinnerungen = async (vId: string) =>
       (
         await admin.query(
-          `SELECT e.stufe_tage, a.titel, a.beschreibung, a.zugewiesen_an, a.erstellt_von, a.zimmer_id, a.prioritaet
+          `SELECT e.stufe_tage, a.titel, a.beschreibung, (SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zugewiesen_an, a.erstellt_von, a.zimmer_id, a.prioritaet
            FROM standort_vereinbarung_erinnerung e LEFT JOIN aufgabe a ON a.id = e.aufgabe_id
            WHERE e.vereinbarung_id = $1 ORDER BY e.stufe_tage DESC`,
           [vId]

@@ -197,7 +197,7 @@ describe("Verlauf (klient_eintrag)", () => {
     });
     expect(res.status).toBe(201);
     expect(res.body.aufgabe).toMatchObject({ faelligAm: "2099-02-01", erledigt: false });
-    const { rows } = await admin.query("SELECT titel, zugewiesen_an FROM aufgabe WHERE klient_eintrag_id = $1", [res.body.id]);
+    const { rows } = await admin.query("SELECT a.titel, (SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zugewiesen_an FROM aufgabe a WHERE a.klient_eintrag_id = $1", [res.body.id]);
     expect(rows[0]).toEqual({ titel: "Unterlagen schicken", zugewiesen_an: betreuerS1Id });
   });
 

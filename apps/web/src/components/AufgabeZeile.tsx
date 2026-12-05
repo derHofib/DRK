@@ -3,6 +3,7 @@ import { AUFGABE_PRIORITAET_LABEL, AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakt
 import { formatDatum, heuteBerlin } from "../format";
 import { AktionsMenue } from "./AktionsMenue";
 import { IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal } from "./icons";
+import { UebernehmenKnopf, ZustaendigeAuswahl, zustaendigeText } from "./ZustaendigeAuswahl";
 
 // Exportiert, damit andere Stellen (z.B. Dashboard.tsx) dieselbe Zuordnung
 // verwenden statt sie ein zweites Mal nachzubauen -- sonst laeuft eine
@@ -59,8 +60,11 @@ export function aufgabeOrtText(a: {
   standortName: string | null;
   raumName: string | null;
   zimmerNummer: string | null;
+  klientName?: string | null;
 }): string {
   switch (a.bezug) {
+    case "klient":
+      return a.standortName ? `${a.klientName} · ${a.standortName}` : (a.klientName ?? "Klient:in");
     case "einrichtung":
       return a.standortName ?? "Einrichtung";
     case "raum":
@@ -83,22 +87,34 @@ function WiederholungHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
   );
 }
 
+/**
+ * Spalten der Aufgabenliste am Desktop (--zv-liste-spalten). Ohne sie
+ * standen die Zellen untereinander, weil .zv-info-karte ein Grid ohne
+ * Spalten war -- jede Karte vier, fuenf Zeilen hoch.
+ */
+export function aufgabeSpalten(mitOrt: boolean): string {
+  return `minmax(0, 2.2fr) ${mitOrt ? "minmax(0, 1.4fr) " : ""}minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 1.2fr)`;
+}
+
 export function AufgabeZeile({
   aufgabe,
   benutzerListe,
   aktuelleBenutzerId,
   zeigeZimmer = false,
   onErledigen,
-  onZuweisenAendern,
+  onZustaendigeAendern,
   onLoeschen,
+  onKlientOeffnen,
 }: {
   aufgabe: AufgabeDto;
   benutzerListe: BenutzerListEintragDto[];
   aktuelleBenutzerId: string | null;
   zeigeZimmer?: boolean;
   onErledigen: () => void;
-  onZuweisenAendern: (benutzerId: string | null) => void;
+  onZustaendigeAendern: (ids: string[]) => void;
   onLoeschen: () => void;
+  /** Gesetzt: der Name der Klient:in springt in die Akte. */
+  onKlientOeffnen?: (klientId: string) => void;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
   const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm, aufgabe.faelligUm);
@@ -117,7 +133,13 @@ export function AufgabeZeile({
       </span>
       {zeigeZimmer && (
         <span className="zv-liste-zelle" data-label="Ort">
-          {aufgabeOrtText(aufgabe)}
+          {aufgabe.klientId && onKlientOeffnen ? (
+            <button type="button" className="zv-link-btn" onClick={() => onKlientOeffnen(aufgabe.klientId!)} title="Akte öffnen">
+              {aufgabeOrtText(aufgabe)}
+            </button>
+          ) : (
+            aufgabeOrtText(aufgabe)
+          )}
         </span>
       )}
       <span className="zv-liste-zelle" data-label="Priorität">
@@ -138,28 +160,16 @@ export function AufgabeZeile({
           <WiederholungHinweis aufgabe={aufgabe} />
         </span>
       </span>
-      <span className="zv-liste-zelle" data-label="Zugewiesen">
+      <span className="zv-liste-zelle" data-label="Zuständig">
         {aufgabe.erledigtAm ? (
           <span className="zv-sub-inline">
             erledigt von {aufgabe.erledigtVonName} am {formatDatum(aufgabe.erledigtAm.slice(0, 10))}
           </span>
         ) : (
-          <select
-            value={aufgabe.zugewiesenAn ?? ""}
-            aria-label={`Zuweisung für "${aufgabe.titel}"`}
-            onChange={(e) => onZuweisenAendern(e.target.value || null)}
-          >
-            <option value="">Niemand</option>
-            {benutzerListe.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-                {b.id === aktuelleBenutzerId ? " (ich)" : ""}
-              </option>
-            ))}
-          </select>
+          <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} />
         )}
       </span>
-      <span className="zv-liste-zelle" data-label="Aktion">
+      <span className="zv-liste-zelle zv-aufgabe-aktionen" data-label="Aktion">
         {!aufgabe.erledigtAm && darfSchreiben && (
           <button className="zv-link-btn" onClick={onErledigen}>
             <IGenehmigen />
@@ -190,14 +200,14 @@ export function AufgabeKompakt({
   benutzerListe,
   aktuelleBenutzerId,
   onErledigen,
-  onZuweisenAendern,
+  onZustaendigeAendern,
   onLoeschen,
 }: {
   aufgabe: AufgabeDto;
   benutzerListe: BenutzerListEintragDto[];
   aktuelleBenutzerId: string | null;
   onErledigen: () => void;
-  onZuweisenAendern: (benutzerId: string | null) => void;
+  onZustaendigeAendern: (ids: string[]) => void;
   onLoeschen: () => void;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
@@ -228,20 +238,7 @@ export function AufgabeKompakt({
                 <span>ohne Termin</span>
               )}
               <WiederholungHinweis aufgabe={aufgabe} />
-              <select
-                className="zv-aufgabe-kompakt-zuweisung"
-                value={aufgabe.zugewiesenAn ?? ""}
-                aria-label={`Zuweisung für "${aufgabe.titel}"`}
-                onChange={(e) => onZuweisenAendern(e.target.value || null)}
-              >
-                <option value="">Niemand zugewiesen</option>
-                {benutzerListe.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                    {b.id === aktuelleBenutzerId ? " (ich)" : ""}
-                  </option>
-                ))}
-              </select>
+              <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} />
             </>
           )}
         </div>
@@ -263,5 +260,39 @@ export function AufgabeKompakt({
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * Wer die Aufgabe voll bearbeiten darf, waehlt die Zustaendigen frei; alle
+ * anderen sehen die Namen und koennen sich nur selbst dazunehmen oder
+ * herausnehmen -- genau die Regel des Servers (darfBearbeiten).
+ */
+function Zustaendigkeit({
+  aufgabe,
+  benutzerListe,
+  aktuelleBenutzerId,
+  onAendern,
+}: {
+  aufgabe: AufgabeDto;
+  benutzerListe: BenutzerListEintragDto[];
+  aktuelleBenutzerId: string | null;
+  onAendern: (ids: string[]) => void;
+}) {
+  if (aufgabe.darfBearbeiten) {
+    return (
+      <ZustaendigeAuswahl
+        benutzerListe={benutzerListe}
+        aktuelleBenutzerId={aktuelleBenutzerId}
+        gewaehlt={aufgabe.zustaendige.map((p) => p.id)}
+        onAendern={onAendern}
+      />
+    );
+  }
+  return (
+    <span className="zv-aufgabe-zustaendig">
+      <span className="zv-sub-inline">{zustaendigeText(aufgabe.zustaendige, aktuelleBenutzerId, "noch niemand")}</span>
+      <UebernehmenKnopf zustaendige={aufgabe.zustaendige} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onAendern} />
+    </span>
   );
 }

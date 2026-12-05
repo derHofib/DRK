@@ -257,8 +257,11 @@ describe("Dashboard: Kennzahlen und Standort-Einschraenkung", () => {
       [mandantId, zimmer2Rows[0].id, bereichsleitungId]
     );
     await admin.query(
-      `INSERT INTO aufgabe (mandant_id, titel, erstellt_von, zugewiesen_an)
-       VALUES ($1, 'Persoenlich fuer S1-Leitung', $2, $2)`,
+      `WITH a AS (
+         INSERT INTO aufgabe (mandant_id, titel, erstellt_von)
+         VALUES ($1, 'Persoenlich fuer S1-Leitung', $2) RETURNING id
+       )
+       INSERT INTO aufgabe_zustaendig (mandant_id, aufgabe_id, benutzer_id) SELECT $1, id, $2 FROM a`,
       [mandantId, einrichtungsleitungS1Id]
     );
 

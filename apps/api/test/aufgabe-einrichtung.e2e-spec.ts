@@ -191,9 +191,9 @@ describe("Aufgaben an Einrichtung, Raum und Zimmer; Uhrzeit und Wiederholung", (
     });
 
     it("eine mir zugewiesene Aufgabe einer fremden Einrichtung steht in 'Meine Aufgaben' und lässt sich erledigen", async () => {
-      const neu = await als(tokenLeitung).post("/aufgaben", { titel: "Schlüssel abholen", standortId: standort1Id, zugewiesenAn: betreuerS2Id });
+      const neu = await als(tokenLeitung).post("/aufgaben", { titel: "Schlüssel abholen", standortId: standort1Id, zustaendigIds: [betreuerS2Id] });
       expect(neu.status).toBe(201);
-      const meine = await als(tokenBetreuerS2).get("/aufgaben?nurEigene=true&offen=true");
+      const meine = await als(tokenBetreuerS2).get("/aufgaben?ansicht=meine&offen=true");
       expect(meine.body.map((a: { id: string }) => a.id)).toContain(neu.body.id);
       const anzahl = await als(tokenBetreuerS2).get("/aufgaben/anzahl-offen");
       expect(anzahl.body.eigene).toBeGreaterThanOrEqual(1);
@@ -255,7 +255,7 @@ describe("Aufgaben an Einrichtung, Raum und Zimmer; Uhrzeit und Wiederholung", (
         faelligAm: start,
         faelligUm: "10:00",
         wiederholung: "woechentlich",
-        zugewiesenAn: betreuerS1Id,
+        zustaendigIds: [betreuerS1Id],
       });
       expect(neu.status).toBe(201);
       expect((await als(tokenBetreuerS1).patch(`/aufgaben/${neu.body.id}/erledigen`)).status).toBe(200);
@@ -269,8 +269,9 @@ describe("Aufgaben an Einrichtung, Raum und Zimmer; Uhrzeit und Wiederholung", (
         faelligUm: "10:00",
         wiederholung: "woechentlich",
         bezug: "raum",
-        zugewiesenAn: betreuerS1Id,
       });
+      // Die Zustaendigen wandern mit in die naechste Aufgabe der Reihe.
+      expect(offen[0].zustaendige.map((p: { id: string }) => p.id)).toEqual([betreuerS1Id]);
       // Doppeltes Erledigen der alten Instanz legt keine zweite Nachfolgerin an.
       expect((await als(tokenBetreuerS1).patch(`/aufgaben/${neu.body.id}/erledigen`)).status).toBe(409);
     });
@@ -301,7 +302,7 @@ describe("Aufgaben an Einrichtung, Raum und Zimmer; Uhrzeit und Wiederholung", (
       const geaendert = await als(tokenLeitung).patch(`/aufgaben/${neu.body.id}`, { wiederholung: null });
       expect(geaendert.body.wiederholung).toBeNull();
       await als(tokenLeitung).patch(`/aufgaben/${neu.body.id}/erledigen`);
-      const offen = (await als(tokenLeitung).get("/aufgaben?offen=true&nurEigene=true")).body.filter(
+      const offen = (await als(tokenLeitung).get("/aufgaben?offen=true&ansicht=meine")).body.filter(
         (a: { titel: string }) => a.titel === "Einmalig gemacht"
       );
       expect(offen).toHaveLength(0);
@@ -310,7 +311,7 @@ describe("Aufgaben an Einrichtung, Raum und Zimmer; Uhrzeit und Wiederholung", (
     it("persönliche wiederkehrende Aufgabe bleibt persönlich und für andere unsichtbar", async () => {
       const neu = await als(tokenBetreuerS1).post("/aufgaben", { titel: "Mein Wochenplan", faelligAm: heute, wiederholung: "woechentlich" });
       await als(tokenBetreuerS1).patch(`/aufgaben/${neu.body.id}/erledigen`);
-      const meine = (await als(tokenBetreuerS1).get("/aufgaben?offen=true&nurEigene=true")).body.filter(
+      const meine = (await als(tokenBetreuerS1).get("/aufgaben?offen=true&ansicht=meine")).body.filter(
         (a: { titel: string }) => a.titel === "Mein Wochenplan"
       );
       expect(meine).toHaveLength(1);

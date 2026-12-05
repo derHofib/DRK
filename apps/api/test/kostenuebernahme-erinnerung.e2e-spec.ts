@@ -53,7 +53,7 @@ describe("Kostenübernahme-Erinnerungen", () => {
   const aufgabenFuer = async (kuId: string) =>
     (
       await admin.query(
-        `SELECT e.stufe_tage, a.id AS aufgabe_id, a.titel, a.beschreibung, a.prioritaet, a.zugewiesen_an, a.zimmer_id
+        `SELECT e.stufe_tage, a.id AS aufgabe_id, a.titel, a.beschreibung, a.prioritaet, (SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zugewiesen_an, a.zimmer_id
          FROM kostenuebernahme_erinnerung e LEFT JOIN aufgabe a ON a.id = e.aufgabe_id
          WHERE e.kostenuebernahme_id = $1 ORDER BY e.stufe_tage DESC`,
         [kuId]

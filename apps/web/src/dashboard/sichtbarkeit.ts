@@ -17,6 +17,10 @@ export type WidgetId =
   | "mitarbeitende"
   | "unzugewieseneAufgaben"
   | "meineAufgaben"
+  // Konzept Aufgaben nach Regeln (05.12.2026): Freigaben als Eintraege in
+  // "Zu erledigen" und eine eigene Kachel mit den eigenen Aufgaben.
+  | "freigaben"
+  | "aufgabenKachel"
   | "kostenuebernahmen"
   | "kostenuebersicht"
   | "tagesberichte"
@@ -37,6 +41,8 @@ export const WIDGET_REIHENFOLGE: WidgetId[] = [
   "mitarbeitende",
   "unzugewieseneAufgaben",
   "meineAufgaben",
+  "freigaben",
+  "aufgabenKachel",
   "kostenuebernahmen",
   "kostenuebersicht",
   "tagesberichte",
@@ -55,8 +61,10 @@ export const WIDGET_LABEL: Record<WidgetId, string> = {
   rechnungen: "Offene Rechnungen",
   stornoantraege: "Offene Storno-Anträge",
   mitarbeitende: "Mitarbeitende",
-  unzugewieseneAufgaben: "Unzugewiesene Zimmer-Aufgaben",
-  meineAufgaben: "Mir zugewiesene Aufgaben",
+  unzugewieseneAufgaben: "Zimmer-Aufgaben ohne Zuständige",
+  meineAufgaben: "Meine Aufgaben (in „Zu erledigen“)",
+  freigaben: "Freigaben, die ich entscheiden darf (in „Zu erledigen“)",
+  aufgabenKachel: "Meine Aufgaben (eigene Kachel)",
   kostenuebernahmen: "Kostenübernahmen laufen bald aus (in „Zu erledigen“)",
   kostenuebersicht: "Kostenübernahmen (eigene Kachel)",
   tagesberichte: "Klienten ohne aktuellen Tagesbericht",

@@ -28,3 +28,68 @@
 .zv-standort-aufgaben .zv-seiten-kopf h3 {
   margin: 0;
 }
+
+/* Mehrere Zustaendige (Migration 0096): Namen und "Übernehmen" in einer
+   Zelle. Darf umbrechen, damit "Anna Berger +2" und der Knopf in der
+   Handy-Karte nicht ueber den Rand laufen. */
+.zv-aufgabe-zustaendig {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--zv-space-1) var(--zv-space-2);
+  min-width: 0;
+}
+
+.zv-aufgaben-gruppe {
+  margin-bottom: var(--zv-space-5);
+}
+
+/* Kachel "Meine Aufgaben" auf Heute: vier Zahlen in einer Reihe, darunter
+   die naechsten drei. Vier gleich breite Spalten statt flex, damit die
+   Zahlen auch bei schmaler Kachel (3 von 12 Spalten) untereinander buendig
+   stehen; minmax(0, 1fr), damit ein langes Label nicht die Kachel sprengt. */
+.zv-aufgaben-kachel-zahlen {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--zv-space-2);
+  margin: 0 0 var(--zv-space-3);
+}
+.zv-aufgaben-kachel-zahlen dt {
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zv-aufgaben-kachel-zahlen dd {
+  margin: 0;
+  font-size: var(--zv-text-xl);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text);
+}
+.zv-aufgaben-kachel-zahlen .zv-stat-achtung {
+  color: var(--zv-achtung-text);
+}
+.zv-aufgaben-kachel-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zv-aufgaben-kachel-liste li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-2) 0;
+  border-top: 1px solid var(--zv-border);
+}
+
+/* Erledigen und Loeschen nebeneinander mit Abstand; am Handy rechtsbuendig
+   wie die anderen Zellen der Karte. */
+.zv-aufgabe-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--zv-space-1) var(--zv-space-3);
+}
