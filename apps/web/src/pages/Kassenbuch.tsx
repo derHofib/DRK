@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatBelegnummer } from "@zimmerakte/shared";
+import { formatBelegnummer, ZAHLUNGSWEG_LABEL } from "@zimmerakte/shared";
 import type {
   BenutzerListEintragDto,
   KassenbuchUeberblickDto,
@@ -28,7 +28,9 @@ import {
   ISperre,
   IStandort,
   ITag,
+  IDrucken,
   IUebersicht,
+  IUeberweisung,
   IUnterschrift,
   IVor,
   IZurueckPfeil,
@@ -41,7 +43,8 @@ import { BuchungsListe } from "../components/kassenbuch/BuchungsListe";
 import { useBuchungsAktionen } from "../components/kassenbuch/BuchungDetail";
 import { KontoAnsicht } from "../components/kassenbuch/KontoAnsicht";
 import { Bestaende } from "../components/kassenbuch/Bestaende";
-import { laufendeStaende } from "../components/kassenbuch/kassenbuch-logik";
+import { hzlVorschlagCent, laufendeStaende, quittungOeffnen } from "../components/kassenbuch/kassenbuch-logik";
+import { HzlUeberweisungen } from "../components/kassenbuch/HzlUeberweisungen";
 
 type Teil = "buchungen" | "personen" | "hauskasse";
 /** Buchungen je Ladeschritt („Ältere Buchungen laden“). */
@@ -150,6 +153,9 @@ export function Kassenbuch({
   const [typFilter, setTypFilter] = useState("");
   const [richtung, setRichtung] = useState<Richtung | "">("");
   const [gebuchtVonFilter, setGebuchtVonFilter] = useState("");
+  const [wegFilter, setWegFilter] = useState<"" | "bar" | "ueberweisung" | "umbuchung">("");
+  const [ueberweisungenOffen, setUeberweisungenOffen] = useState(false);
+  const [sammelquittungLaeuft, setSammelquittungLaeuft] = useState(false);
   const [kontoKlientId, setKontoKlientId] = useState<string | null>(startFilterKlientId ?? null);
   const [kontoStand, setKontoStand] = useState(0);
   const [formular, setFormular] = useState<BuchungVorbelegung | null>(null);
@@ -270,6 +276,19 @@ export function Kassenbuch({
   }
 
   const bezahltAnzahl = uebersicht.filter((e) => e.bezahlt).length;
+  // Die Sammelquittung gilt je Haus (Unterschriftenliste am Tisch).
+  const sammelStandortId = filterStandortId || (standorte.filter((st) => st.aktiv).length === 1 ? standorte.find((st) => st.aktiv)!.id : "");
+  async function sammelquittung() {
+    setSammelquittungLaeuft(true);
+    setFehler(null);
+    try {
+      await quittungOeffnen(sammelStandortId, (id) => api.kassenbuchSammelquittungUrl(uebersichtJahr, uebersichtWoche, id));
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Die Sammelquittung konnte nicht erzeugt werden.");
+    } finally {
+      setSammelquittungLaeuft(false);
+    }
+  }
   const standortName = filterStandortId
     ? standorte.find((s) => s.id === filterStandortId)?.name
     : standorte.length === 1
@@ -289,6 +308,7 @@ export function Kassenbuch({
 
   const passtFilter = (b: KassenbuchungDto) =>
     (!typFilter || b.typId === typFilter) &&
+    (!wegFilter || b.zahlungsweg === wegFilter) &&
     (!gebuchtVonFilter || b.gebuchtVonName === gebuchtVonFilter) &&
     (richtung === ""
       ? true
@@ -298,21 +318,25 @@ export function Kassenbuch({
           ? b.betragCent < 0 && !b.storniert
           : b.storniert || b.offenerStornoantrag !== null) &&
     trifftSuche(suche, [b.verwendungszweck, b.klientName, b.standortName, b.typBezeichnung, b.gebuchtVonName, formatBelegnummer(b.belegnummer)]);
-  const sichtbar = personenBuchungen.filter(passtFilter);
+  // Trifft ein Teil einer Sammelbuchung, zeigen wir die ganze Sammelbuchung:
+  // ein einzelner Teil ohne seine Geschwister laese sich wie eine eigene Buchung.
+  const treffendeSammeln = new Set(personenBuchungen.filter((b) => b.sammelId && passtFilter(b)).map((b) => b.sammelId));
+  const sichtbar = personenBuchungen.filter((b) => (b.sammelId ? treffendeSammeln.has(b.sammelId) : passtFilter(b)));
 
-  const typOptionen = [...new Map(alle.map((b) => [b.typId, b.typBezeichnung])).entries()]
+  const typOptionen = [...new Map(alle.filter((b) => b.typId !== null).map((b) => [b.typId as string, b.typBezeichnung])).entries()]
     .map(([wert, label]) => ({ wert, label }))
     .sort((a, b) => a.label.localeCompare(b.label, "de"));
   const gebuchtVonOptionen = [...new Set(alle.map((b) => b.gebuchtVonName).filter((n): n is string => Boolean(n)))]
     .sort((a, b) => a.localeCompare(b, "de"))
     .map((n) => ({ wert: n, label: n }));
-  const filterAktiv = Boolean(filterStandortId || personFilter || typFilter || richtung || gebuchtVonFilter || suche.trim());
+  const filterAktiv = Boolean(filterStandortId || personFilter || typFilter || richtung || gebuchtVonFilter || wegFilter || suche.trim());
   function filterZuruecksetzen() {
     setFilterStandortId("");
     setPersonFilter("");
     setTypFilter("");
     setRichtung("");
     setGebuchtVonFilter("");
+    setWegFilter("");
     setSuche("");
   }
 
@@ -321,6 +345,7 @@ export function Kassenbuch({
   const zuEntscheiden = (ueberblick?.offeneStornoantraege ?? []).filter((b) => b.darfStornoEntscheiden);
   const andereOffen = (ueberblick?.offeneStornoantraege ?? []).length - zuEntscheiden.length;
   const hzlOffen = hzlWoche.filter((e) => !e.bezahlt).length;
+  const spartopfZuEntscheiden = ueberblick?.offeneSpartopfAntraege ?? [];
   const jetzt = aktuelleIsoWoche();
 
   const hzlJePerson = new Map(hzlWoche.map((e) => [e.klientId, e.bezahlt]));
@@ -410,15 +435,27 @@ export function Kassenbuch({
             )}
           </div>
           <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-            {uebersicht.some((e) => !e.bezahlt) && (
+            {uebersicht.some((e) => !e.bezahlt && e.hzlAuszahlungsart === "bar") && (
               <button
                 type="button"
                 className="zv-btn zv-btn-sekundaer"
                 disabled={uebergabePruefung}
-                onClick={() => void uebergabeStarten(uebersicht.filter((e) => !e.bezahlt).map((e) => e.klientId))}
+                onClick={() => void uebergabeStarten(uebersicht.filter((e) => !e.bezahlt && e.hzlAuszahlungsart === "bar").map((e) => e.klientId))}
               >
                 <IUnterschrift />
-                Alle offenen nacheinander
+                Alle offenen bar nacheinander
+              </button>
+            )}
+            {uebersicht.some((e) => e.bezahlt) && (
+              <button
+                type="button"
+                className="zv-btn zv-btn-sekundaer"
+                disabled={sammelquittungLaeuft || !sammelStandortId}
+                title={sammelStandortId ? "Eine Liste aller Auszahlungen dieser Woche zum Ausdrucken" : "Bitte oben ein Haus wählen"}
+                onClick={() => void sammelquittung()}
+              >
+                <IDrucken />
+                Sammelquittung
               </button>
             )}
             <button
@@ -470,56 +507,111 @@ export function Kassenbuch({
         {uebersicht.length === 0 ? (
           <Leerzustand icon={ILeerWoche}>Keine Klient:innen mit wöchentlichem HZL-Rhythmus.</Leerzustand>
         ) : (
-          <div className="zv-journal-wrapper" role="region" aria-label="HZL-Auszahlungen der Woche" tabIndex={0}>
-            <table className="zv-journal">
-              <thead>
-                <tr>
-                  <th>Klient:in</th>
-                  <th>Status</th>
-                  <th className="zv-journal-zahl">Betrag</th>
-                  <th>
-                    <span className="zv-sr-only">Aktion</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {uebersicht.map((e) => (
-                  <tr key={e.klientId}>
-                    <td>{e.klientName}</td>
-                    <td>
-                      <span className={`zv-pill ${e.bezahlt ? "zv-pill-ok" : "zv-pill-achtung"}`}>
-                        {e.bezahlt ? <ISErledigt /> : <ISOffen />}
-                        {e.bezahlt ? "Ausgezahlt" : "Offen"}
-                      </span>
-                      {e.bezahlt && e.datum && <span className="zv-todo-meta"> am {formatDatum(e.datum)}</span>}
-                    </td>
-                    <td className="zv-journal-zahl zv-mono">
-                      {e.bezahlt && e.betragCent !== null ? formatBetrag(e.betragCent) : ""}
-                    </td>
-                    <td className="zv-journal-aktionen">
-                      {!e.bezahlt && (
-                        <>
-                          <button
-                            type="button"
-                            className="zv-btn zv-btn-klein"
-                            disabled={uebergabePruefung}
-                            onClick={() => void uebergabeStarten([e.klientId])}
-                          >
-                            <IUnterschrift />
-                            Auszahlen + unterschreiben
-                          </button>
-                          <button type="button" className="zv-link-btn" onClick={() => setFormular({ klientId: e.klientId, art: "ausgabe", isoJahr: uebersichtJahr, isoWoche: uebersichtWoche })}>
-                            <IAuszahlen />
-                            Manuell buchen
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          (["bar", "ueberweisung"] as const).map((weg) => {
+            // Getrennt nach Vorgabe aus der Akte (Konzept 05.12.2026): die
+            // Barauszahlung passiert am Tisch mit Unterschrift, die
+            // Ueberweisungen gesammelt am Schreibtisch.
+            const gruppe = uebersicht.filter((e) => (e.bezahlt && e.zahlungsweg ? e.zahlungsweg === weg : e.hzlAuszahlungsart === weg));
+            if (gruppe.length === 0) return null;
+            const offeneUeberweisungen = gruppe.filter((e) => !e.bezahlt);
+            const offeneSumme = offeneUeberweisungen.reduce((s, e) => s + (hzlVorschlagCent(e) ?? 0), 0);
+            return (
+              <div key={weg} className="zv-kb-hzl-gruppe">
+                <div className="zv-kb-abschnitt-kopf">
+                  <h4 className="zv-kb-abschnitt">
+                    {weg === "bar" ? <IAuszahlen /> : <IUeberweisung />}
+                    {weg === "bar" ? "Bar" : "Überweisung"} · {gruppe.length}
+                  </h4>
+                  {weg === "ueberweisung" && offeneUeberweisungen.length > 0 && (
+                    <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={() => setUeberweisungenOffen(true)}>
+                      <IUeberweisung />
+                      {offeneUeberweisungen.length === 1 ? "1 Überweisung buchen" : `${offeneUeberweisungen.length} Überweisungen buchen`} · {formatBetrag(offeneSumme)}
+                    </button>
+                  )}
+                </div>
+                <div className="zv-journal-wrapper" role="region" aria-label={`HZL ${weg === "bar" ? "bar" : "per Überweisung"}`} tabIndex={0}>
+                  <table className="zv-journal">
+                    <thead>
+                      <tr>
+                        <th>Klient:in</th>
+                        <th>Status</th>
+                        <th className="zv-journal-zahl">Betrag</th>
+                        <th>
+                          <span className="zv-sr-only">Aktion</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {gruppe.map((e) => {
+                        const vorschlag = hzlVorschlagCent(e);
+                        return (
+                          <tr key={e.klientId}>
+                            <td>
+                              {e.klientName}
+                              {e.plan.length >= 2 && (
+                                <span className="zv-todo-meta">
+                                  {" "}
+                                  · {e.plan.map((t) => t.typBezeichnung).join(", ")}
+                                </span>
+                              )}
+                              {weg === "ueberweisung" && !e.bezahlt && (
+                                <span className="zv-todo-meta"> · {e.ibanKurz ?? "keine IBAN in der Akte"}</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`zv-pill ${e.bezahlt ? "zv-pill-ok" : "zv-pill-achtung"}`}>
+                                {e.bezahlt ? <ISErledigt /> : <ISOffen />}
+                                {e.bezahlt ? (e.zahlungsweg === "ueberweisung" ? "Überwiesen" : "Ausgezahlt") : "Offen"}
+                              </span>
+                              {e.bezahlt && e.datum && <span className="zv-todo-meta"> am {formatDatum(e.datum)}</span>}
+                            </td>
+                            <td className="zv-journal-zahl zv-mono">
+                              {e.bezahlt
+                                ? formatBetrag(e.summeCent ?? e.betragCent ?? 0)
+                                : vorschlag !== null
+                                  ? <span className="zv-kb-klein" title="Vorschlag aus Auszahlungsplan bzw. letzter HZL">{formatBetrag(vorschlag)}</span>
+                                  : ""}
+                            </td>
+                            <td className="zv-journal-aktionen">
+                              {!e.bezahlt && (
+                                <>
+                                  {weg === "bar" && (
+                                    <button
+                                      type="button"
+                                      className="zv-btn zv-btn-klein"
+                                      disabled={uebergabePruefung}
+                                      onClick={() => void uebergabeStarten([e.klientId])}
+                                    >
+                                      <IUnterschrift />
+                                      Auszahlen + unterschreiben
+                                    </button>
+                                  )}
+                                  <button type="button" className="zv-link-btn" onClick={() => setFormular({ klientId: e.klientId, art: "ausgabe", isoJahr: uebersichtJahr, isoWoche: uebersichtWoche })}>
+                                    <IAuszahlen />
+                                    Manuell buchen
+                                  </button>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })
+        )}
+        {ueberweisungenOffen && (
+          <HzlUeberweisungen
+            jahr={uebersichtJahr}
+            woche={uebersichtWoche}
+            eintraege={uebersicht.filter((e) => !e.bezahlt && e.hzlAuszahlungsart === "ueberweisung")}
+            typen={typen}
+            onSchliessen={() => setUeberweisungenOffen(false)}
+            onGebucht={() => ladeUebersicht(uebersichtJahr, uebersichtWoche)}
+          />
         )}
       </section>
       )}
@@ -528,7 +620,7 @@ export function Kassenbuch({
         <>
           <Bestaende ueberblick={ueberblick} hinweis={standortName ? `in ${standortName}` : undefined} />
 
-          {(zuEntscheiden.length > 0 || andereOffen > 0 || hzlOffen > 0) && (
+          {(zuEntscheiden.length > 0 || andereOffen > 0 || hzlOffen > 0 || spartopfZuEntscheiden.length > 0) && (
             <div className="zv-kb-wartet" aria-label="Wartet auf Sie">
               {zuEntscheiden.length > 0 && (
                 <div className="zv-kb-wartet-eintrag zv-kb-wartet-achtung">
@@ -542,6 +634,24 @@ export function Kassenbuch({
                       ` · ${zuEntscheiden[0].klientName ?? zuEntscheiden[0].standortName}, ${zuEntscheiden[0].verwendungszweck} ${formatBetrag(Math.abs(zuEntscheiden[0].betragCent))}`}
                   </span>
                   <button type="button" className="zv-link-btn" onClick={() => aktionen.oeffnen(zuEntscheiden[0])}>
+                    Ansehen
+                    <IVor />
+                  </button>
+                </div>
+              )}
+              {spartopfZuEntscheiden.length > 0 && (
+                <div className="zv-kb-wartet-eintrag zv-kb-wartet-achtung">
+                  <ISOffen />
+                  <span>
+                    <strong>
+                      {spartopfZuEntscheiden.length === 1
+                        ? "1 Auszahlung aus dem Spartopf wartet"
+                        : `${spartopfZuEntscheiden.length} Auszahlungen aus dem Spartopf warten`}
+                    </strong>{" "}
+                    auf Ihre Freigabe · {spartopfZuEntscheiden[0].klientName}, {spartopfZuEntscheiden[0].anschaffung}{" "}
+                    {formatBetrag(spartopfZuEntscheiden[0].betragCent)}
+                  </span>
+                  <button type="button" className="zv-link-btn" onClick={() => setKontoKlientId(spartopfZuEntscheiden[0].klientId)}>
                     Ansehen
                     <IVor />
                   </button>
@@ -616,6 +726,16 @@ export function Kassenbuch({
                     gewaehlt: typFilter || null,
                     onWaehlen: setTypFilter,
                     onEntfernen: () => setTypFilter(""),
+                  },
+                  {
+                    id: "zahlungsweg",
+                    label: "Zahlungsweg",
+                    icon: <IUeberweisung />,
+                    wert: wegFilter ? ZAHLUNGSWEG_LABEL[wegFilter] : null,
+                    optionen: (Object.keys(ZAHLUNGSWEG_LABEL) as (keyof typeof ZAHLUNGSWEG_LABEL)[]).map((w) => ({ wert: w, label: ZAHLUNGSWEG_LABEL[w] })),
+                    gewaehlt: wegFilter || null,
+                    onWaehlen: (w) => setWegFilter(w as typeof wegFilter),
+                    onEntfernen: () => setWegFilter(""),
                   },
                   {
                     id: "gebucht-von",
@@ -699,7 +819,11 @@ export function Kassenbuch({
                           <button type="button" className="zv-kb-oeffnen" onClick={() => setKontoKlientId(k.klientId)}>
                             {k.klientName}
                           </button>
-                          <small>{k.standortName ?? "ohne Zimmer"}</small>
+                          <small>
+                            {k.standortName ?? "ohne Zimmer"}
+                            {/* Spartopf getrennt vom Stand: er liegt auf dem Traegerkonto, nicht in der Kasse. */}
+                            {k.angespartCent !== 0 && ` · ${formatBetrag(k.angespartCent)} angespart`}
+                          </small>
                         </span>
                         <span role="cell" className={`zv-mono zv-kb-konto-stand${k.standCent < 0 ? " zv-kb-negativ" : ""}`}>
                           {formatBetrag(k.standCent)}

@@ -188,6 +188,11 @@
   }
   .zv-kb-leiste .zv-segmented button {
     padding-inline: var(--zv-space-2);
+    gap: var(--zv-space-1);
+  }
+  /* Zweistellige Zahlen (ab 10 Personen) liessen „Modern“ 7 px ueberlaufen (gemessen 05.12.2026). */
+  .zv-kb-leiste .zv-kb-anzahl {
+    padding-inline: var(--zv-space-1);
   }
 }
 .zv-kb-anzahl {
@@ -710,4 +715,248 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--zv-space-2);
+}
+
+/* ------------------------------------------------------------------
+   Sammelbuchung, Zahlungsweg, Spartopf (Konzept 05.12.2026, Migration 0094)
+   ------------------------------------------------------------------ */
+/* Liegt wie das Menue ueber der Zeilenflaeche (::after des Oeffnen-Knopfs). */
+.zv-kb-teile-knopf {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+  border: 1px solid var(--zv-border);
+  background: var(--zv-surface);
+  color: var(--zv-text);
+  font: inherit;
+  font-size: var(--zv-text-xs);
+}
+.zv-kb-teile-knopf:hover {
+  background: var(--zv-surface-gedaempft);
+}
+.zv-kb-teilzeile {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 7rem 2.5rem;
+  grid-template-areas: "beleg zweck betrag menue";
+  align-items: center;
+  column-gap: var(--zv-space-3);
+  padding: var(--zv-space-1) var(--zv-space-3) var(--zv-space-1) var(--zv-space-6);
+  border-bottom: 1px solid var(--zv-haarlinie);
+  background: var(--zv-surface-gedaempft);
+  font-size: var(--zv-text-xs);
+}
+.zv-kb-teilzeile .zv-kb-zweck {
+  flex-wrap: wrap;
+  row-gap: var(--zv-space-1);
+}
+.zv-kb-teilzeile .zv-kb-beleg {
+  white-space: nowrap;
+}
+@container (max-width: 40rem) {
+  .zv-kb-teilzeile {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "beleg zweck betrag";
+    padding-left: var(--zv-space-4);
+  }
+  .zv-kb-teilzeile .zv-kb-zweck > .zv-kb-typ {
+    display: none;
+  }
+}
+
+/* Zahlungsweg-Kacheln im Formular, HZL-Auszahlung in der Akte */
+.zv-kb-weg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--zv-space-2);
+}
+.zv-kb-hinweiszeile {
+  margin: var(--zv-space-1) 0 0;
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-xs);
+}
+.zv-kb-konto-box {
+  display: flex;
+  gap: var(--zv-space-2);
+  align-items: flex-start;
+  padding: var(--zv-space-2) var(--zv-space-3);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-surface-gedaempft);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-konto-box > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Teile einer Sammelbuchung im Formular und im Auszahlungsplan */
+/* Eigener Container: im Fenster (Modal) gibt es sonst keinen, und die
+   Umstellung auf zwei Zeilen am Handy griffe nie (gemessen: 8 px Ueberlauf). */
+.zv-kb-teile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  container-type: inline-size;
+}
+.zv-kb-teil {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) 6.5rem auto;
+  gap: var(--zv-space-2);
+  align-items: end;
+}
+.zv-kb-teil .zv-field {
+  margin: 0;
+}
+.zv-kb-teile-summe {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--zv-space-2);
+  padding-top: var(--zv-space-2);
+  border-top: 1px solid var(--zv-haarlinie);
+  font-weight: var(--zv-weight-semibold);
+}
+@container (max-width: 34rem) {
+  .zv-kb-teil {
+    grid-template-columns: minmax(0, 1fr) 6rem auto;
+  }
+  .zv-kb-teil > .zv-kb-teil-zweck {
+    grid-column: 1 / -1;
+    order: 9;
+  }
+}
+
+/* Konto: Verfuegbar / Angespart */
+.zv-kb-toepfe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--zv-space-2);
+  margin: var(--zv-space-2) 0;
+}
+.zv-kb-topf {
+  padding: var(--zv-space-2) var(--zv-space-3);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-surface);
+}
+.zv-kb-topf strong {
+  display: block;
+  font-size: var(--zv-text-l);
+}
+
+/* Ausgezahlt nach Art: Balken */
+.zv-kb-art-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-kb-art-zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--zv-space-1) var(--zv-space-2);
+  font-size: var(--zv-text-s);
+}
+.zv-kb-art-balken {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-surface-gedaempft);
+  overflow: hidden;
+}
+.zv-kb-art-balken > span {
+  display: block;
+  height: 100%;
+  background: var(--zv-accent);
+}
+
+/* Import: Pruefergebnis */
+.zv-kb-import-tabelle {
+  max-height: 22rem;
+  overflow: auto;
+}
+.zv-kb-import-zeile-rot td {
+  color: var(--zv-text-muted);
+}
+
+/* Bestand: mit Spartoepfen vier statt drei Zahlen */
+.zv-kb-bestaende .zv-kb-rechnung-zahlen:has(> div:nth-child(4)) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (max-width: 34rem) {
+  .zv-kb-bestaende .zv-kb-rechnung-zahlen:has(> div:nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Abschnitte im Konto: Ueberschrift links, Knoepfe rechts, am Handy untereinander */
+.zv-kb-abschnitt-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zv-space-2);
+  margin-top: var(--zv-space-4);
+}
+.zv-kb-abschnitt-kopf .zv-kb-abschnitt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  margin: 0;
+}
+.zv-kb-spartopf,
+.zv-kb-nach-art {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-kb-hzl-gruppe + .zv-kb-hzl-gruppe {
+  margin-top: var(--zv-space-4);
+}
+.zv-kb-hzl-gruppe .zv-kb-abschnitt-kopf {
+  margin: 0 0 var(--zv-space-2);
+}
+/* Auszahlungsplan in „Weitere Informationen“ */
+.zv-kb-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  margin-top: var(--zv-space-3);
+  padding-top: var(--zv-space-3);
+  border-top: 1px solid var(--zv-haarlinie);
+}
+.zv-kb-plan .zv-kb-abschnitt-kopf {
+  margin: 0;
+}
+.zv-kb-plan-titel {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+/* Import-Assistent */
+.zv-kb-import-schritte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+.zv-kb-import-schritte li.active {
+  color: var(--zv-text);
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-kb-import-zuordnung {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--zv-space-2) var(--zv-space-3);
+}
+/* Zwei Toepfe nebeneinander: ohne Wachstum war der Namensblock nur so breit
+   wie sein Text, und die Kacheln standen untereinander. */
+.zv-kb-konto-kopf > div:first-child {
+  flex: 1 1 18rem;
+  min-width: 0;
 }

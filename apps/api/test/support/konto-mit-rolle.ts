@@ -67,6 +67,9 @@ const MITARBEITER_RECHTE: readonly RechtEintrag[] = [
 const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "aufgaben", aktion: "koordinieren", scope: "einrichtung" },
   { modul: "kassenbuch", aktion: "storno-entscheiden", scope: "einrichtung" },
+  // Migration 0094 gibt beide jedem Account-Typ, der storno-entscheiden hat.
+  { modul: "kassenbuch", aktion: "startwert", scope: "einrichtung" },
+  { modul: "kassenbuch", aktion: "spartopf-freigeben", scope: "einrichtung" },
   { modul: "stunden", aktion: "stornieren", scope: "einrichtung" },
   { modul: "stunden", aktion: "einstellungen-verwalten", scope: "einrichtung" },
   { modul: "stunden", aktion: "fuer-andere-buchen", scope: "einrichtung" },

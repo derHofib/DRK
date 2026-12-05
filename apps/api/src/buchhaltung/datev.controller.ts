@@ -19,6 +19,9 @@ const einstellungenSchema = z.object({
     namensregel: z.enum(["aktenzeichen", "initialen", "name"]),
     kost2Aktenzeichen: z.boolean(),
     festschreiben: z.boolean(),
+    // Optional, damit ein Client von vor Migration 0094 weiter speichern kann.
+    bankkonto: kontoSchema.optional(),
+    datevAb: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT.").nullable().optional(),
   }),
   kassen: z.array(z.object({ standortId: z.uuid(), konto: kontoSchema })).max(500),
   typen: z

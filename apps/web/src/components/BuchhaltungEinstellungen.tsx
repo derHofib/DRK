@@ -8,6 +8,7 @@ import {
 } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { IFehler, IInfo, ISpeichern } from "./icons";
+import { Datumsfeld } from "./Datumsfeld";
 
 /**
  * Einstellungen → Träger → Buchhaltung (DATEV), Konzept datev-export
@@ -40,6 +41,7 @@ export function BuchhaltungEinstellungen() {
   const [e, setE] = useState<DatevEinstellungDto | null>(null);
   const [berater, setBerater] = useState("");
   const [mandant, setMandant] = useState("");
+  const [bankkonto, setBankkonto] = useState("");
   const [kassen, setKassen] = useState<Record<string, string>>({});
   const [typen, setTypen] = useState<Record<string, { konto: string; bu: string }>>({});
   const [fehler, setFehler] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function BuchhaltungEinstellungen() {
     setE(d.einstellung);
     setBerater(d.einstellung.beraternummer?.toString() ?? "");
     setMandant(d.einstellung.mandantennummer?.toString() ?? "");
+    setBankkonto(d.einstellung.bankkonto?.toString() ?? "");
     setKassen(Object.fromEntries(d.kassen.map((k) => [k.standortId, k.konto?.toString() ?? ""])));
     setTypen(Object.fromEntries(d.typen.map((t) => [t.typId, { konto: t.gegenkonto?.toString() ?? "", bu: t.buSchluessel ?? "" }])));
   }
@@ -87,6 +90,11 @@ export function BuchhaltungEinstellungen() {
       setFehler("Berater- und Mandantennummer bestehen nur aus Ziffern.");
       return;
     }
+    const bank = zahlOderNull(bankkonto);
+    if (bank === "fehler") {
+      setFehler("Das Bankkonto besteht nur aus Ziffern.");
+      return;
+    }
     const kassenWerte = daten.kassen.map((k) => ({ standortId: k.standortId, konto: zahlOderNull(kassen[k.standortId] ?? "") }));
     const typWerte = daten.typen.map((t) => ({
       typId: t.typId,
@@ -100,7 +108,7 @@ export function BuchhaltungEinstellungen() {
     setSpeichert(true);
     try {
       const neu = await api.datevEinstellungenSpeichern({
-        einstellung: { ...e, beraternummer: b, mandantennummer: m, diktatkuerzel: e.diktatkuerzel?.trim() || null },
+        einstellung: { ...e, beraternummer: b, mandantennummer: m, bankkonto: bank, datevAb: e.datevAb || null, diktatkuerzel: e.diktatkuerzel?.trim() || null },
         kassen: kassenWerte as { standortId: string; konto: number | null }[],
         typen: typWerte as { typId: string; gegenkonto: number | null; buSchluessel: string | null }[],
       });
@@ -229,6 +237,39 @@ export function BuchhaltungEinstellungen() {
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="zv-einstellungen-abschnitt">
+        <h3>Überweisungen und Übernahme</h3>
+        <p className="zv-sub">
+          Eine Auszahlung per Überweisung geht nicht durch die Kasse, sondern vom Trägerkonto. In DATEV steht sie deshalb auf diesem Bankkonto statt
+          auf dem Kassenkonto. Ohne Bankkonto sperrt die Vorprüfung den Export, sobald im Monat eine Überweisung vorkommt.
+        </p>
+        <div className="zv-field-row">
+          <div className="zv-field">
+            <label htmlFor="datev-bank">Bankkonto (Sachkonto)</label>
+            <input
+              id="datev-bank"
+              className="zv-datev-konto"
+              inputMode="numeric"
+              maxLength={9}
+              placeholder="z. B. 1800"
+              value={bankkonto}
+              onChange={(ev) => {
+                setBankkonto(ev.target.value);
+                setGespeichert(false);
+              }}
+            />
+          </div>
+          <div className="zv-field">
+            <label htmlFor="datev-ab">Importierte Buchungen an DATEV ab</label>
+            <Datumsfeld id="datev-ab" value={e.datevAb ?? ""} onChange={(v) => aendern({ datevAb: v || null })} />
+          </div>
+        </div>
+        <p className="zv-sub">
+          Buchungen aus einem Import, die vor diesem Tag liegen, hat die Kanzlei schon aus dem Vorsystem. Leer: alle importierten Buchungen gehen mit, die
+          Vorprüfung weist darauf hin. Startwerte und Umbuchungen in den Spartopf gehen nie an DATEV.
+        </p>
       </section>
 
       <section className="zv-einstellungen-abschnitt zv-einstellungen-abschnitt-breit">

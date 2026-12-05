@@ -1,13 +1,13 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import type { KassenbuchungDto, KassenbuchungVerlaufDto } from "@zimmerakte/shared";
-import { formatBelegnummer } from "@zimmerakte/shared";
+import { formatBelegnummer, ZAHLUNGSWEG_LABEL } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { GrundAbfrage } from "../GrundAbfrage";
 import { Seitenpanel } from "../Seitenpanel";
-import { IAblehnen, IFehler, IGenehmigen, ISOffen, ISStorniert, IStornieren, IUebertragen } from "../icons";
-import { formatDatum } from "../../format";
+import { IAblehnen, IDrucken, IFehler, IGenehmigen, ISOffen, ISStorniert, IStornieren, IUebertragen } from "../icons";
+import { formatBetrag, formatDatum } from "../../format";
 import type { BuchungsAktionen } from "./BuchungsListe";
-import { formatMitVorzeichen, tagTitel } from "./kassenbuch-logik";
+import { formatMitVorzeichen, quittungOeffnen, sichtbareTeile, tagTitel, teilNummer, type KassenbuchEintrag } from "./kassenbuch-logik";
 
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const monatName = (jjjjmm: string) => `${MONATE[Number(jjjjmm.slice(5, 7)) - 1]} ${jjjjmm.slice(0, 4)}`;
@@ -31,7 +31,13 @@ export function useBuchungsAktionen(onGeaendert: () => void, setFehler: (f: stri
   const nachAenderung = useCallback(
     (neu: KassenbuchungDto) => {
       // Das offene Panel zeigt sofort den neuen Zustand, nicht erst nach dem Nachladen.
-      setDetail((d) => (d && d.id === neu.id ? neu : d));
+      // Die Antwort ist nur der Kopf einer Sammelbuchung: die Teile behalten
+      // (ihr Storno-Zustand folgt dem Kopf, storniert wird nur ganz).
+      setDetail((d) => {
+        if (!d || d.id !== neu.id) return d;
+        const teile = "teile" in d ? (d as KassenbuchEintrag).teile.map((t) => ({ ...t, storniert: neu.storniert, stornoGrund: neu.stornoGrund })) : undefined;
+        return teile ? ({ ...neu, teile } as KassenbuchEintrag) : neu;
+      });
       onGeaendert();
     },
     [onGeaendert]
@@ -52,6 +58,12 @@ export function useBuchungsAktionen(onGeaendert: () => void, setFehler: (f: stri
     stornoBeantragen: setStornoFuer,
     stornoGenehmigen: (b) => void entscheiden(b, "genehmigt"),
     stornoAblehnen: setAblehnenFuer,
+    quittung: (b) => {
+      setFehler(null);
+      quittungOeffnen(b.id, api.kassenbuchQuittungUrl).catch((err) =>
+        setFehler(err instanceof Error ? err.message : "Die Quittung konnte nicht erzeugt werden.")
+      );
+    },
   };
 
   const dialoge = (
@@ -133,6 +145,8 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
   }, [b.id, b.hatUnterschrift]);
 
   const bezug = b.klientName ?? b.standortName ?? "–";
+  const teile = "teile" in b ? sichtbareTeile(b as KassenbuchEintrag) : [];
+  const beleg = formatBelegnummer(b.belegnummer);
   const typ = b.istHzl && b.isoWoche ? `${b.typBezeichnung} · KW ${b.isoWoche}/${b.isoJahr}` : b.typBezeichnung;
   const datevBuchung = verlauf?.datev.find((d) => d.art === "buchung");
   const datevStorno = verlauf?.datev.find((d) => d.art === "storno");
@@ -221,6 +235,31 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
         <dd>{bezug}</dd>
         <dt>Datum</dt>
         <dd>{tagTitel(b.datum)}</dd>
+        {b.herkunft === "erfasst" && (
+          <>
+            <dt>Zahlungsweg</dt>
+            <dd>
+              {teile.length === 0 && b.zahlungsweg === "umbuchung" ? "Umbuchung in den Spartopf (kein Geld geflossen)" : ZAHLUNGSWEG_LABEL[b.zahlungsweg]}
+              {b.zahlungsvermerk && <span className="zv-kb-klein"> · {b.zahlungsvermerk}</span>}
+            </dd>
+          </>
+        )}
+        {b.topf === "angespart" && (
+          <>
+            <dt>Topf</dt>
+            <dd>Spartopf (angespart, Trägerkonto)</dd>
+          </>
+        )}
+        {b.herkunft !== "erfasst" && (
+          <>
+            <dt>Herkunft</dt>
+            <dd>
+              {b.herkunft === "startwert"
+                ? "Startwert (Übernahme aus dem Vorsystem, keine Geldbewegung, nicht an DATEV)"
+                : `Import aus ${b.importDatei ?? "Datei"}${b.importZeile ? `, Zeile ${b.importZeile}` : ""}`}
+            </dd>
+          </>
+        )}
         <dt>Gebucht von</dt>
         <dd>
           {b.gebuchtVonName ?? "–"}
@@ -247,6 +286,28 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
           </>
         )}
       </dl>
+
+      {teile.length > 1 && (
+        <>
+          <h3 className="zv-kb-abschnitt">Besteht aus {teile.length} Teilen</h3>
+          <ul className="zv-kb-art-liste" aria-label={`Teile von ${beleg}`}>
+            {teile.map((t) => (
+              <li key={t.id} className="zv-kb-art-zeile">
+                <span>
+                  <span className="zv-mono zv-kb-klein">{teilNummer(beleg, t.sammelPos)}</span> <strong>{t.typBezeichnung}</strong>
+                  {t.verwendungszweck && t.verwendungszweck !== t.typBezeichnung ? ` · ${t.verwendungszweck}` : ""}
+                  {t.zahlungsweg === "umbuchung" && <span className="zv-kb-klein"> · Umbuchung in den Spartopf</span>}
+                </span>
+                <span className={`zv-mono${t.storniert ? " zv-kb-durchgestrichen" : ""}`}>{formatBetrag(Math.abs(t.betragCent))}</span>
+              </li>
+            ))}
+            <li className="zv-kb-art-zeile zv-kb-teile-summe">
+              <span>Summe</span>
+              <span className="zv-mono">{formatBetrag(Math.abs(b.betragCent))}</span>
+            </li>
+          </ul>
+        </>
+      )}
 
       {b.hatUnterschrift && (
         <>
@@ -288,14 +349,20 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
         </>
       )}
 
-      {!b.storniert && !b.offenerStornoantrag && (
-        <div className="zv-kb-knoepfe">
+      <div className="zv-kb-knoepfe">
+        {aktionen.quittung && b.herkunft === "erfasst" && (
+          <button type="button" className="zv-btn zv-btn-sekundaer" onClick={() => aktionen.quittung?.(b)}>
+            <IDrucken />
+            {b.zahlungsweg === "ueberweisung" ? "Auszahlungsbeleg" : "Quittung"}
+          </button>
+        )}
+        {!b.storniert && !b.offenerStornoantrag && (
           <button type="button" className="zv-btn zv-btn-sekundaer" onClick={() => aktionen.stornoBeantragen(b)}>
             <IStornieren />
-            Storno beantragen
+            {teile.length > 1 ? "Ganze Sammelbuchung stornieren …" : "Storno beantragen"}
           </button>
-        </div>
-      )}
+        )}
+      </div>
       <p className="zv-kb-klein">Buchungen sind unveränderlich. Korrekturen nur per Storno.</p>
     </div>
   );

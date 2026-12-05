@@ -32,10 +32,12 @@ export const STANDARD_EINSTELLUNG: DatevEinstellungDto = {
   namensregel: "aktenzeichen",
   kost2Aktenzeichen: false,
   festschreiben: true,
+  bankkonto: null,
+  datevAb: null,
 };
 
 export interface EinstellungenPatch {
-  einstellung: DatevEinstellungDto;
+  einstellung: Omit<DatevEinstellungDto, "bankkonto" | "datevAb"> & { bankkonto?: number | null; datevAb?: string | null };
   kassen: { standortId: string; konto: number | null }[];
   typen: { typId: string; gegenkonto: number | null; buSchluessel: string | null }[];
 }
@@ -60,6 +62,10 @@ interface Quellbuchung {
   nachname: string | null;
   aktenzeichen: string | null;
   standort_id: string | null;
+  zahlungsweg: "bar" | "ueberweisung";
+  herkunft: "erfasst" | "import";
+  sammel_pos: number | null;
+  kopf_id: string;
 }
 
 interface Position {
@@ -108,9 +114,13 @@ const QUELLE_SELECT = `
   SELECT b.id, b.belegnummer, b.datum::text AS datum, b.betrag_cent, b.verwendungszweck, b.iso_woche, b.ist_hzl,
          b.storniert, b.storno_grund, b.storniert_am::date::text AS storniert_am, b.erstellt_am::date::text AS erstellt_am,
          b.typ_id, t.bezeichnung AS typ, b.klient_id, k.vorname, k.nachname, k.aktenzeichen,
-         COALESCE(b.standort_id, bel.standort_id) AS standort_id
+         COALESCE(b.standort_id, bel.standort_id) AS standort_id,
+         b.zahlungsweg, b.herkunft, b.sammel_pos,
+         COALESCE((SELECT kk.id FROM kassenbuchung kk WHERE b.sammel_id IS NOT NULL AND kk.sammel_id = b.sammel_id
+                   AND kk.sammel_pos = 1 AND kk.topf = 'verfuegbar'), b.id) AS kopf_id
   FROM kassenbuchung b
   JOIN kassenbuchung_typ t ON t.id = b.typ_id
+  LEFT JOIN datev_einstellung de ON true
   LEFT JOIN klient k ON k.id = b.klient_id
   LEFT JOIN LATERAL (
     SELECT z.standort_id
@@ -121,6 +131,13 @@ const QUELLE_SELECT = `
              abs(bl.einzug - b.datum)
     LIMIT 1
   ) bel ON b.klient_id IS NOT NULL`;
+
+// Was an DATEV gehen kann (Migration 0094): keine Umbuchung zwischen den
+// Toepfen (das Spargeld liegt vorher und nachher auf dem Traegerkonto), kein
+// Startwert (Uebernahme eines Bestands; der Typ-JOIN schliesst ihn ohnehin
+// aus) und kein Import vor "DATEV ab" -- den Altbestand hat die Kanzlei schon.
+const DATEV_RELEVANT = `b.zahlungsweg <> 'umbuchung' AND b.herkunft <> 'startwert'
+  AND NOT (b.herkunft = 'import' AND de.datev_ab IS NOT NULL AND b.datum < de.datev_ab)`;
 
 function stellen(n: number): number {
   return String(Math.abs(n)).length;
@@ -169,6 +186,8 @@ export class DatevService {
       namensregel: r.namensregel,
       kost2Aktenzeichen: r.kost2_aktenzeichen,
       festschreiben: r.festschreiben,
+      bankkonto: r.bankkonto,
+      datevAb: r.datev_ab,
     };
   }
 
@@ -206,16 +225,19 @@ export class DatevService {
       const vorher = await this.ladeEinstellungen(client);
       await client.query(
         `INSERT INTO datev_einstellung (mandant_id, beraternummer, mandantennummer, wj_beginn_monat, kontenrahmen,
-           sachkontenlaenge, diktatkuerzel, namensregel, kost2_aktenzeichen, festschreiben, geaendert_von, geaendert_am)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+           sachkontenlaenge, diktatkuerzel, namensregel, kost2_aktenzeichen, festschreiben, geaendert_von, geaendert_am, bankkonto, datev_ab)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13)
          ON CONFLICT (mandant_id) DO UPDATE SET
            beraternummer = EXCLUDED.beraternummer, mandantennummer = EXCLUDED.mandantennummer,
            wj_beginn_monat = EXCLUDED.wj_beginn_monat, kontenrahmen = EXCLUDED.kontenrahmen,
            sachkontenlaenge = EXCLUDED.sachkontenlaenge, diktatkuerzel = EXCLUDED.diktatkuerzel,
            namensregel = EXCLUDED.namensregel, kost2_aktenzeichen = EXCLUDED.kost2_aktenzeichen,
-           festschreiben = EXCLUDED.festschreiben, geaendert_von = EXCLUDED.geaendert_von, geaendert_am = now()`,
+           festschreiben = EXCLUDED.festschreiben, geaendert_von = EXCLUDED.geaendert_von, geaendert_am = now(),
+           bankkonto = EXCLUDED.bankkonto, datev_ab = EXCLUDED.datev_ab`,
         [mandantId, e.beraternummer, e.mandantennummer, e.wjBeginnMonat, e.kontenrahmen, e.sachkontenlaenge,
-          e.diktatkuerzel || null, e.namensregel, e.kost2Aktenzeichen, e.festschreiben, benutzerId]
+          e.diktatkuerzel || null, e.namensregel, e.kost2Aktenzeichen, e.festschreiben, benutzerId,
+          e.bankkonto === undefined ? vorher.einstellung.bankkonto : e.bankkonto,
+          e.datevAb === undefined ? vorher.einstellung.datevAb : e.datevAb]
       );
       // Ein unbekannter oder fremder Standort/Typ ist per RLS unsichtbar und
       // scheitert am zusammengesetzten FK -- hier vorher als 400 abgefangen,
@@ -298,7 +320,7 @@ export class DatevService {
     const beginn = `${monat}-01`;
     const ende = monatsende(monat);
     const { rows: quelle } = await client.query<Quellbuchung>(
-      `${QUELLE_SELECT} WHERE b.datum BETWEEN $1::date AND $2::date ORDER BY b.datum, b.belegnummer`,
+      `${QUELLE_SELECT} WHERE ${DATEV_RELEVANT} AND b.datum BETWEEN $1::date AND $2::date ORDER BY b.datum, b.belegnummer, b.sammel_pos`,
       [beginn, ende]
     );
     const { rows: monatExport } = await client.query("SELECT 1 FROM datev_export WHERE monat = $1::date AND art = 'monat'", [beginn]);
@@ -341,7 +363,8 @@ export class DatevService {
       // auch wenn sich die Einstellungen seitdem geaendert haben.
       const standortId = position ? position.standort_id : q.standort_id;
       const st = standortId ? standorte.get(standortId) : undefined;
-      const konto = position ? position.konto : (st?.konto ?? null);
+      // Eine Ueberweisung ist keine Kassenbewegung: Bankkonto statt Kasse.
+      const konto = position ? position.konto : q.zahlungsweg === "ueberweisung" ? einstellung.bankkonto : (st?.konto ?? null);
       const tk = typkonten.get(q.typ_id);
       const gegenkonto = position ? position.gegenkonto : (tk?.gegenkonto ?? null);
       const einnahme = q.betrag_cent > 0;
@@ -390,7 +413,7 @@ export class DatevService {
     const beginn = `${monat}-01`;
     const { rows } = await client.query<{ standort_id: string | null; datum: string; summe: string }>(
       `SELECT q.standort_id, q.datum, sum(q.betrag_cent) AS summe
-       FROM (${QUELLE_SELECT} WHERE NOT b.storniert AND b.datum <= $1::date) q
+       FROM (${QUELLE_SELECT} WHERE ${DATEV_RELEVANT} AND b.zahlungsweg = 'bar' AND NOT b.storniert AND b.datum <= $1::date) q
        GROUP BY q.standort_id, q.datum ORDER BY q.datum`,
       [monatsende(monat)]
     );
@@ -455,7 +478,27 @@ export class DatevService {
     }
 
     const ohneKasse = new Map<string, number>();
-    for (const k of neu) if (k.standortId && k.konto === null) ohneKasse.set(s.standorte.get(k.standortId)?.name ?? "?", (ohneKasse.get(s.standorte.get(k.standortId)?.name ?? "?") ?? 0) + 1);
+    const ohneBank = neu.filter((k) => k.quelle.zahlungsweg === "ueberweisung" && k.konto === null);
+    if (ohneBank.length > 0) {
+      punkte.push({
+        stufe: "fehler",
+        code: "bankkonto-fehlt",
+        titel: "Bankkonto fehlt",
+        text: `${ohneBank.length} ${ohneBank.length === 1 ? "Überweisung" : "Überweisungen"} im Monat. Eine Überweisung geht nicht über die Kasse, sondern über das Bankkonto. Bitte unter Buchhaltung (DATEV) eintragen.`,
+        ziel: "einstellungen",
+      });
+    }
+    const imp = neu.filter((k) => k.quelle.herkunft === "import");
+    if (imp.length > 0 && !e.datevAb) {
+      punkte.push({
+        stufe: "warnung",
+        code: "import-ohne-datev-ab",
+        titel: `${imp.length} importierte ${imp.length === 1 ? "Buchung" : "Buchungen"} gehen mit`,
+        text: "Hat die Kanzlei diese Buchungen schon aus dem Vorsystem? Dann unter Buchhaltung (DATEV) „DATEV ab“ setzen.",
+        ziel: "einstellungen",
+      });
+    }
+    for (const k of neu) if (k.standortId && k.konto === null && k.quelle.zahlungsweg !== "ueberweisung") ohneKasse.set(s.standorte.get(k.standortId)?.name ?? "?", (ohneKasse.get(s.standorte.get(k.standortId)?.name ?? "?") ?? 0) + 1);
     for (const [name, n] of ohneKasse) {
       punkte.push({ stufe: "fehler", code: "kassenkonto-fehlt", titel: `Kasse ${name} hat kein Kassenkonto`, text: `${n} ${n === 1 ? "Buchung" : "Buchungen"} betroffen.`, ziel: "einstellungen" });
     }
@@ -587,7 +630,7 @@ export class DatevService {
       const dateien: ZipDatei[] = [{ name: stapelName, inhalt: stapel }];
 
       // Belege: einer je Buchung, auch fuer Gegenbuchungen (dann mit Storno-Vermerk).
-      const ids = s.kandidaten.map((k) => k.quelle.id);
+      const ids = s.kandidaten.map((k) => k.quelle.kopf_id);
       const { rows: unterschriften } = await client.query<{ kassenbuchung_id: string; bild: Buffer }>(
         "SELECT kassenbuchung_id, bild FROM unterschrift WHERE kassenbuchung_id = ANY($1)",
         [ids]
@@ -610,17 +653,19 @@ export class DatevService {
           gegenkonto: k.gegenkonto!,
           kost1: k.zeile.kost1,
           storniert: q.storniert && q.storniert_am ? { am: q.storniert_am, grund: q.storno_grund ?? "" } : null,
-          unterschriftPng: bilder.get(q.id) ?? null,
+          unterschriftPng: bilder.get(q.kopf_id) ?? null,
           exportNummer: nummerText,
         });
-        dateien.push({ name: `belege/${k.zeile.belegfeld1}${k.art === "storno" ? "_Storno" : ""}.pdf`, inhalt: pdf });
+        // Teile einer Sammelbuchung teilen die Belegnummer -- Dateiname je Teil.
+        const teil = q.sammel_pos ? `-${q.sammel_pos}` : "";
+        dateien.push({ name: `belege/${k.zeile.belegfeld1}${teil}${k.art === "storno" ? "_Storno" : ""}.pdf`, inhalt: pdf });
       }
 
       // Kassenbericht je Standort -- nur beim Monatsexport; ein Nachtrag
       // aendert nur wenige Zeilen, der Bericht dafuer waere irrefuehrend.
       if (s.art === "monat") {
         const { rows: alle } = await client.query<Quellbuchung>(
-          `${QUELLE_SELECT} WHERE b.datum BETWEEN $1::date AND $2::date ORDER BY b.datum, b.belegnummer`,
+          `${QUELLE_SELECT} WHERE ${DATEV_RELEVANT} AND b.zahlungsweg = 'bar' AND b.datum BETWEEN $1::date AND $2::date ORDER BY b.datum, b.belegnummer, b.sammel_pos`,
           [`${monat}-01`, monatsende(monat)]
         );
         for (const kasse of s.kassen) {

@@ -58,6 +58,10 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "kassenbuch", aktion: "storno-entscheiden", sensibel: true },
   // Heutiges ROLLEN_MIT_KASSENBUCHUNG_TYP_VERWALTEN.
   { modul: "kassenbuch", aktion: "typen-verwalten" },
+  // Startwert und Import aus dem Vorsystem (Migration 0094) -- nur Leitungen.
+  { modul: "kassenbuch", aktion: "startwert", sensibel: true },
+  // Freigabe einer Auszahlung aus dem Spartopf (Vier-Augen, Migration 0094).
+  { modul: "kassenbuch", aktion: "spartopf-freigeben", sensibel: true },
 
   { modul: "kostenuebernahmen", aktion: "ansehen" },
   { modul: "kostenuebernahmen", aktion: "anlegen" },

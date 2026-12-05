@@ -43,6 +43,7 @@ export interface KlientStammdaten {
   personaldokumente: string | null;
   bankkonto: string | null;
   iban: string | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung";
   jugendamtAdresse: string | null;
   jugendamtSachbearbeiter: string | null;
   jugendamtStellenzeichen: string | null;
@@ -363,6 +364,7 @@ export function zuStammdatenDto(r: any): KlientStammdaten {
     personaldokumente: r.personaldokumente,
     bankkonto: r.bankkonto,
     iban: r.iban,
+    hzlAuszahlungsart: r.hzl_auszahlungsart ?? "bar",
     jugendamtAdresse: r.jugendamt_adresse,
     jugendamtSachbearbeiter: r.jugendamt_sachbearbeiter,
     jugendamtStellenzeichen: r.jugendamt_stellenzeichen,

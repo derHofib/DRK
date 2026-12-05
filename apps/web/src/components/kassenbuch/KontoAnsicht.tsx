@@ -8,6 +8,8 @@ import { BuchungsListe, type BuchungsAktionen } from "./BuchungsListe";
 import { useBuchungsAktionen } from "./BuchungDetail";
 import { laufendeStaende } from "./kassenbuch-logik";
 import { Monatsfeld } from "../Datumsfeld";
+import { SpartopfBereich } from "./SpartopfBereich";
+import { NachArtKarte } from "./NachArtKarte";
 
 /**
  * Konto EINER Klient:in: Stand gross, alle Buchungen (neueste zuerst) mit
@@ -55,6 +57,8 @@ export function KontoAnsicht({
     return m === 1 ? `${j - 1}-12` : `${j}-${String(m - 1).padStart(2, "0")}`;
   });
   const [abschlussLaeuft, setAbschlussLaeuft] = useState(false);
+  /** Nach einer Buchung aus dem Spartopf auch Karte und Antraege neu laden. */
+  const [neuLaden, setNeuLaden] = useState(0);
 
   const laden = useCallback(() => {
     api
@@ -66,6 +70,7 @@ export function KontoAnsicht({
 
   const geaendert = useCallback(() => {
     laden();
+    setNeuLaden((n) => n + 1);
     onGeaendert?.();
   }, [laden, onGeaendert]);
   const eigene = useBuchungsAktionen(geaendert, setFehler);
@@ -84,7 +89,12 @@ export function KontoAnsicht({
   }
 
   const alle = buchungen ?? [];
-  const stand = alle.filter((b) => !b.storniert).reduce((s, b) => s + b.betragCent, 0);
+  // Zwei Toepfe (Migration 0094): „verfuegbar“ ist das Geld der Person in
+  // der Kasse, „angespart“ liegt auf dem Traegerkonto. Der Stand, der unter
+  // null fallen kann und den der Monatsabschluss zeigt, ist nur „verfuegbar“.
+  const gueltig = alle.filter((b) => !b.storniert);
+  const stand = gueltig.filter((b) => b.topf === "verfuegbar").reduce((s, b) => s + b.betragCent, 0);
+  const angespart = gueltig.filter((b) => b.topf === "angespart").reduce((s, b) => s + b.betragCent, 0);
   const staende = laufendeStaende(alle, 0);
   // Zukuenftige Monate gibt es noch nicht abzuschliessen; der laufende ist
   // erlaubt -- ein vorlaeufiger Abschluss wird fuer Amtsnachfragen gebraucht.
@@ -96,10 +106,20 @@ export function KontoAnsicht({
         <div>
           {unterzeile && <p className="zv-kontextzeile">{unterzeile}</p>}
           {titel && <h2 className="zv-kb-detail-titel">{titel}</h2>}
-          <p className="zv-kb-klein">Stand heute</p>
-          <p className={`zv-kb-stand-gross zv-mono${stand < 0 ? " zv-kb-negativ" : ""}`} data-pruef="konto-stand">
-            {buchungen ? formatBetrag(stand) : "…"}
-          </p>
+          <div className="zv-kb-toepfe">
+            <div className="zv-kb-topf">
+              <span className="zv-kb-klein">Verfügbar heute</span>
+              <strong className={`zv-mono${stand < 0 ? " zv-kb-negativ" : ""}`} data-pruef="konto-stand">
+                {buchungen ? formatBetrag(stand) : "…"}
+              </strong>
+            </div>
+            <div className="zv-kb-topf">
+              <span className="zv-kb-klein">Angespart (Trägerkonto)</span>
+              <strong className="zv-mono" data-pruef="konto-angespart">
+                {buchungen ? formatBetrag(angespart) : "…"}
+              </strong>
+            </div>
+          </div>
         </div>
         <div className="zv-kb-knoepfe">
           {kopfAktionen}
@@ -133,6 +153,9 @@ export function KontoAnsicht({
           {fehler}
         </div>
       )}
+      <SpartopfBereich klientId={klientId} angespartCent={angespart} aktualisierung={aktualisierung + neuLaden} onGebucht={geaendert} />
+      <NachArtKarte klientId={klientId} aktualisierung={aktualisierung + neuLaden} />
+      <h3 className="zv-kb-abschnitt">Buchungen</h3>
       {buchungen && alle.length === 0 ? (
         <Leerzustand icon={ILeerKassenbuch}>Noch keine Buchungen für diese Person.</Leerzustand>
       ) : (

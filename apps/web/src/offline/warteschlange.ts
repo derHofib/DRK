@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiFehler, api, tokenBenutzerId, type KassenbuchungAnlegenPayload } from "../api/client";
+import type { KassenbuchungDto } from "@zimmerakte/shared";
 
 /**
  * Offline-Warteschlange fuer Kassenbuchungen (Bauplan Phase 4).
@@ -121,12 +122,15 @@ export type SendeErgebnis = "gebucht" | "wartet" | "abgelehnt";
 const imFlug = new Set<string>();
 
 /** Ein einzelner Versuch fuer einen Eintrag. Wirft nie. */
-export async function senden(eintrag: WarteschlangenEintrag): Promise<{ ergebnis: SendeErgebnis; fehler?: unknown }> {
+export async function senden(
+  eintrag: WarteschlangenEintrag
+): Promise<{ ergebnis: SendeErgebnis; fehler?: unknown; buchung?: KassenbuchungDto }> {
   imFlug.add(eintrag.schluessel);
   try {
-    await api.kassenbuchungAnlegen(eintrag.payload, eintrag.schluessel);
+    // Die Antwort (Belegnummer, Id) braucht das Formular fuer „Quittung öffnen“.
+    const buchung = await api.kassenbuchungAnlegen(eintrag.payload, eintrag.schluessel);
     entfernen(eintrag.schluessel);
-    return { ergebnis: "gebucht" };
+    return { ergebnis: "gebucht", buchung };
   } catch (err) {
     if (istEndgueltig(err)) {
       ablehnen(eintrag.schluessel, err.message);
