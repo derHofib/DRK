@@ -11,5 +11,7 @@ import { PdfExportService } from "./pdf-export.service";
   imports: [AuthModule, RechteModule, ProtokollModule],
   controllers: [PdfExportController],
   providers: [PdfExportService],
+  // Der Akten-Export (klient-export/) erzeugt Protokolle ueber denselben Weg.
+  exports: [PdfExportService],
 })
 export class PdfExportModule {}

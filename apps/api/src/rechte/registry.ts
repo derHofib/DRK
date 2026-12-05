@@ -32,6 +32,7 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "klienten", aktion: "anlegen" },
   { modul: "klienten", aktion: "bearbeiten" },
   { modul: "klienten", aktion: "archivieren" },
+  { modul: "klienten", aktion: "exportieren", sensibel: true },
   { modul: "klienten", aktion: "anonymisieren" },
   { modul: "klienten", aktion: "zugang-verwalten", sensibel: true },
 

@@ -88,6 +88,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "rechnungen", aktion: "status-wechseln", scope: "einrichtung" },
   { modul: "anwaerter", aktion: "entscheiden", scope: "einrichtung" },
   { modul: "klienten", aktion: "archivieren", scope: "einrichtung" },
+  // Spiegel von Migration 0093.
+  { modul: "klienten", aktion: "exportieren", scope: "einrichtung" },
   { modul: "zimmer", aktion: "voller-verlauf", scope: "einrichtung" },
   { modul: "zimmer", aktion: "bearbeiten", scope: "einrichtung" },
   { modul: "klienten", aktion: "anonymisieren", scope: "einrichtung" },

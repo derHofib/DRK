@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KlientEintragArt, VerlaufRechteDto, KlientDetailDto, TagesberichtDto } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { AktionsMenue } from "../components/AktionsMenue";
+import { AkteExportDialog } from "../components/AkteExportDialog";
 import { KlientZugang } from "../components/KlientZugang";
 import { Modal } from "../components/Modal";
 import { Profilbild, ProfilbildAuswahl, profilbildGeaendert } from "../components/Profilbild";
@@ -11,6 +12,7 @@ import {
   IArchivieren,
   IBildAnhaengen,
   IEntarchivieren,
+  IExportieren,
   IFehler,
   IHerunterladen,
   ILoeschen,
@@ -141,6 +143,10 @@ export function KlientDetail({
   const [entarchivierenOffen, setEntarchivierenOffen] = useState(false);
   const [wirdArchiviert, setWirdArchiviert] = useState(false);
   const [fotoOffen, setFotoOffen] = useState(false);
+  const [exportOffen, setExportOffen] = useState(false);
+  // Eigenes Recht (klienten.exportieren, Migration 0093): ein Export trägt
+  // Sozialdaten aus dem System hinaus, das darf nicht an "ansehen" hängen.
+  const [darfExportieren, setDarfExportieren] = useState(false);
 
   const setAnsicht = useCallback((teil: Partial<AkteAnsicht>) => {
     setAnsichtRoh((alt) => {
@@ -156,6 +162,10 @@ export function KlientDetail({
   }
 
   useEffect(laden, [klientId]);
+
+  useEffect(() => {
+    api.klientExportRechte().then((r) => setDarfExportieren(r.exportieren)).catch(() => setDarfExportieren(false));
+  }, []);
 
   useEffect(() => {
     api.verlaufRechte().then(setVerlaufRechte).catch(() => setVerlaufRechte(null));
@@ -371,6 +381,13 @@ export function KlientDetail({
                   Foto …
                 </button>
               )}
+              {/* Auch bei archivierten Akten: gerade dann fragen Ämter nach. */}
+              {darfExportieren && (
+                <button type="button" role="menuitem" onClick={() => setExportOffen(true)}>
+                  <IExportieren />
+                  Exportieren …
+                </button>
+              )}
               {klient.archiviertAm ? (
                 <button type="button" role="menuitem" onClick={() => setEntarchivierenOffen(true)}>
                   <IEntarchivieren />
@@ -402,6 +419,18 @@ export function KlientDetail({
           onSchliessen={() => setEintragFenster(null)}
           onAngelegt={() => {
             setEintragFenster(null);
+            setVerlaufStand((n) => n + 1);
+          }}
+        />
+      )}
+
+      {exportOffen && klient && (
+        <AkteExportDialog
+          klientId={klientId}
+          klientName={`${klient.vorname} ${klient.nachname}`}
+          onSchliessen={() => setExportOffen(false)}
+          onExportiert={() => {
+            setExportOffen(false);
             setVerlaufStand((n) => n + 1);
           }}
         />

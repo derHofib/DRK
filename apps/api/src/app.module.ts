@@ -36,6 +36,7 @@ import { ProtokollModule } from "./protokolle/protokoll.module";
 import { VerlaufModule } from "./verlauf/verlauf.module";
 import { PdfExportModule } from "./pdf-export/pdf-export.module";
 import { BuchhaltungModule } from "./buchhaltung/buchhaltung.module";
+import { KlientExportModule } from "./klient-export/klient-export.module";
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { BuchhaltungModule } from "./buchhaltung/buchhaltung.module";
     VerlaufModule,
     PdfExportModule,
     BuchhaltungModule,
+    KlientExportModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

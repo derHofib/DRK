@@ -4956,3 +4956,58 @@ export function formatArbeitszeit(minuten: number): string {
   const m = Math.abs(Math.round(minuten));
   return `${vorzeichen}${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 }
+
+// ---------------------------------------------------------------------------
+// Akte exportieren (Konzept klienten-export, 05.12.2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * Ein Knoten im Auswahlbaum des Export-Fensters. Der Server baut den Baum,
+ * der Browser zeigt ihn nur an und schickt die angekreuzten Blaetter zurueck.
+ * Die Schluessel der Blaetter sind zugleich die Auswahl beim Export:
+ * "bereich:<name>" fuer einen ganzen Bereich ohne Einzeldokumente,
+ * "tagesbericht:<id>", "protokoll:<id>", "rechnung:<id>" fuer ein Dokument.
+ * Ordner ("ordner:…", "formular:<id>") werden nie geschickt -- ein Ordner ist
+ * nur die Summe seiner Blaetter.
+ */
+export interface KlientExportKnotenDto {
+  schluessel: string;
+  titel: string;
+  /** Klein rechts neben dem Titel, z. B. "Stand heute" oder der Autor. */
+  zusatz: string | null;
+  /** Anzahl der Dokumente/Eintraege, die das Blatt bzw. der Ordner umfasst; 0 = leer. */
+  anzahl: number;
+  /** Anhaenge (Fotos, Scans), die an diesem Blatt haengen. */
+  anhaenge: number;
+  /** Beim Oeffnen nicht angekreuzt (Termine). */
+  standardAus: boolean;
+  /** Nur an Formular-Ordnern: die internen PDF-Exporte des Formulars, Standard zuerst. */
+  exporte: { id: string; name: string; istStandard: boolean }[] | null;
+  kinder: KlientExportKnotenDto[] | null;
+}
+
+export interface KlientExportInhaltDto {
+  /** null/null = ganze Akte. */
+  von: string | null;
+  bis: string | null;
+  baum: KlientExportKnotenDto[];
+  anhaenge: { anzahl: number; bytes: number };
+}
+
+export type KlientExportFormat = "zip" | "pdf";
+
+export interface KlientExportAnfrageDto {
+  von: string | null;
+  bis: string | null;
+  auswahl: string[];
+  /** formularId -> exportId; fehlt ein Formular, gilt sein Standard-Export. */
+  protokollExporte: Record<string, string>;
+  mitAnhaengen: boolean;
+  format: KlientExportFormat;
+  anlass: string;
+}
+
+export const KLIENT_EXPORT_FORMAT_LABEL: Record<KlientExportFormat, string> = {
+  zip: "ZIP-Ordner",
+  pdf: "Eine PDF-Datei",
+};
