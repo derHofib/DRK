@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { EinstellungenRechteDto } from "@zimmerakte/shared";
 import { KassenbuchTypen } from "./KassenbuchTypen";
+import { Hauskonten } from "./Hauskonten";
 import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
 
-type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "leistungsarten";
+type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten";
 
 interface ListenEintrag {
   wert: Liste;
@@ -28,7 +29,12 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
   const listen: ListenEintrag[] = [
     ...(rechte?.termintypen ? [{ wert: "termintypen" as const, label: "Termintypen", gruppe: "Kalender" }] : []),
     { wert: "abwesenheit", label: "Abwesenheitsgründe", gruppe: "Kalender" },
-    ...(rechte?.kassenbuch ? [{ wert: "buchungstypen" as const, label: "Buchungstypen", gruppe: "Geld" }] : []),
+    ...(rechte?.kassenbuch
+      ? [
+          { wert: "buchungstypen" as const, label: "Buchungsarten", gruppe: "Geld" },
+          { wert: "hauskonten" as const, label: "Hauskonten", gruppe: "Geld" },
+        ]
+      : []),
     { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
   ];
   const [gewaehlt, setGewaehlt] = useState<Liste | null>(null);
@@ -61,8 +67,14 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
         {aktiv.wert === "termintypen" && <TerminTypen />}
         {aktiv.wert === "buchungstypen" && (
           <>
-            <h3 className="zv-typen-titel">Buchungstypen</h3>
+            <h3 className="zv-typen-titel">Buchungsarten</h3>
             <KassenbuchTypen />
+          </>
+        )}
+        {aktiv.wert === "hauskonten" && (
+          <>
+            <h3 className="zv-typen-titel">Hauskonten</h3>
+            <Hauskonten />
           </>
         )}
         {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}

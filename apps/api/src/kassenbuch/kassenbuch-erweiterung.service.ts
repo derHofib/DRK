@@ -66,10 +66,11 @@ export class KassenbuchErweiterungService {
       const { rows: start } = await client.query("SELECT sammel_id FROM kassenbuchung WHERE id = $1", [id]);
       if (!start[0]) throw new NotFoundException("Buchung nicht gefunden.");
       const { rows } = await client.query(
-        `SELECT b.*, COALESCE(t.bezeichnung, 'Startwert') AS typ, t.spartopf,
+        `SELECT b.*, COALESCE(t.bezeichnung, 'Startwert') AS typ, t.spartopf, ha.bezeichnung AS hauskonto,
                 k.vorname, k.nachname, k.aktenzeichen, s.name AS hauskasse, mb.name AS fachkraft
          FROM kassenbuchung b
          LEFT JOIN kassenbuchung_typ t ON t.id = b.typ_id
+         LEFT JOIN hauskonto_art ha ON ha.id = b.hauskonto_art_id
          LEFT JOIN klient k ON k.id = b.klient_id
          LEFT JOIN standort s ON s.id = b.standort_id
          LEFT JOIN benutzer mb ON mb.id = b.gebucht_von
@@ -108,7 +109,9 @@ export class KassenbuchErweiterungService {
           typ: r.typ,
           zweck: r.verwendungszweck,
           betragCent: r.betrag_cent,
-          angespart: r.zahlungsweg === "umbuchung",
+          // Einbehalten ist auch eine Umbuchung, landet aber im Haus, nicht im Spartopf.
+          angespart: r.zahlungsweg === "umbuchung" && !r.hauskonto_art_id,
+          einbehalten: r.klient_id && r.hauskonto_art_id ? r.hauskonto : null,
         });
       }
       const spartopfStand = async (bis: string) => {
@@ -125,7 +128,7 @@ export class KassenbuchErweiterungService {
         const nachher = await spartopfStand(auszahlen.erstellt_am);
         spartopf = { anschaffung: auszahlen.verwendungszweck, vorherCent: nachher - auszahlen.betrag_cent, nachherCent: nachher };
       }
-      const angespartDanach = rows.some((r) => r.zahlungsweg === "umbuchung") ? await spartopfStand(kopf.erstellt_am) : null;
+      const angespartDanach = rows.some((r) => r.topf === "angespart") ? await spartopfStand(kopf.erstellt_am) : null;
 
       const { rows: drucke } = await client.query(
         "SELECT count(*)::int AS n FROM audit_log WHERE modul = 'kassenbuch' AND aktion = 'quittung.gedruckt' AND objekt_id = $1",
@@ -328,8 +331,12 @@ export class KassenbuchErweiterungService {
 
   async einstellung(): Promise<KassenbuchEinstellungDto> {
     return this.db.withTenant(async (client) => {
-      const { rows } = await client.query("SELECT spartopf_freigabe, uebernahme_stichtag FROM kassenbuch_einstellung");
-      return { spartopfFreigabe: rows[0]?.spartopf_freigabe ?? true, uebernahmeStichtag: rows[0]?.uebernahme_stichtag ?? null };
+      const { rows } = await client.query("SELECT spartopf_freigabe, uebernahme_stichtag, fuenfte_woche FROM kassenbuch_einstellung");
+      return {
+        spartopfFreigabe: rows[0]?.spartopf_freigabe ?? true,
+        uebernahmeStichtag: rows[0]?.uebernahme_stichtag ?? null,
+        fuenfteWoche: rows[0]?.fuenfte_woche ?? "verschieben",
+      };
     });
   }
 
@@ -342,11 +349,12 @@ export class KassenbuchErweiterungService {
       const vorher = await this.einstellungIntern(client);
       const neu = { ...vorher, ...e };
       await client.query(
-        `INSERT INTO kassenbuch_einstellung (mandant_id, spartopf_freigabe, uebernahme_stichtag, geaendert_von)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO kassenbuch_einstellung (mandant_id, spartopf_freigabe, uebernahme_stichtag, geaendert_von, fuenfte_woche)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (mandant_id) DO UPDATE SET spartopf_freigabe = EXCLUDED.spartopf_freigabe,
-           uebernahme_stichtag = EXCLUDED.uebernahme_stichtag, geaendert_von = EXCLUDED.geaendert_von, geaendert_am = now()`,
-        [mandantId, neu.spartopfFreigabe, neu.uebernahmeStichtag, benutzerId]
+           uebernahme_stichtag = EXCLUDED.uebernahme_stichtag, geaendert_von = EXCLUDED.geaendert_von, geaendert_am = now(),
+           fuenfte_woche = EXCLUDED.fuenfte_woche`,
+        [mandantId, neu.spartopfFreigabe, neu.uebernahmeStichtag, benutzerId, neu.fuenfteWoche]
       );
       await this.audit.protokollieren(client, { modul: "kassenbuch", aktion: "einstellung.geaendert", objektTyp: "mandant", objektId: mandantId, vorher, nachher: neu });
       return neu;
@@ -354,8 +362,12 @@ export class KassenbuchErweiterungService {
   }
 
   private async einstellungIntern(client: PoolClient): Promise<KassenbuchEinstellungDto> {
-    const { rows } = await client.query("SELECT spartopf_freigabe, uebernahme_stichtag FROM kassenbuch_einstellung");
-    return { spartopfFreigabe: rows[0]?.spartopf_freigabe ?? true, uebernahmeStichtag: rows[0]?.uebernahme_stichtag ?? null };
+    const { rows } = await client.query("SELECT spartopf_freigabe, uebernahme_stichtag, fuenfte_woche FROM kassenbuch_einstellung");
+    return {
+      spartopfFreigabe: rows[0]?.spartopf_freigabe ?? true,
+      uebernahmeStichtag: rows[0]?.uebernahme_stichtag ?? null,
+      fuenfteWoche: rows[0]?.fuenfte_woche ?? "verschieben",
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -435,7 +447,8 @@ export class KassenbuchErweiterungService {
     // eigene Zeile), Umbuchungen und Startwerte sind keine Ausgaben.
     const { rows } = await client.query(
       `SELECT b.typ_id, t.bezeichnung,
-              COALESCE(-SUM(b.betrag_cent) FILTER (WHERE b.betrag_cent < 0 AND b.zahlungsweg <> 'umbuchung'), 0) AS ausgaben,
+              -- Einbehaltenes Geld (Stromgeld, Teil 5) ist fuer die Person eine Ausgabe nach Art.
+              COALESCE(-SUM(b.betrag_cent) FILTER (WHERE b.betrag_cent < 0 AND (b.zahlungsweg <> 'umbuchung' OR b.hauskonto_art_id IS NOT NULL)), 0) AS ausgaben,
               COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.betrag_cent > 0 AND b.zahlungsweg <> 'umbuchung'), 0) AS einnahmen,
               COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.zahlungsweg = 'umbuchung' AND b.topf = 'angespart'), 0) AS angespart
        FROM kassenbuchung b JOIN kassenbuchung_typ t ON t.id = b.typ_id

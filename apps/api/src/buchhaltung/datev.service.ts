@@ -34,10 +34,15 @@ export const STANDARD_EINSTELLUNG: DatevEinstellungDto = {
   festschreiben: true,
   bankkonto: null,
   datevAb: null,
+  klientgeldKonto: null,
 };
 
 export interface EinstellungenPatch {
-  einstellung: Omit<DatevEinstellungDto, "bankkonto" | "datevAb"> & { bankkonto?: number | null; datevAb?: string | null };
+  einstellung: Omit<DatevEinstellungDto, "bankkonto" | "datevAb" | "klientgeldKonto"> & {
+    bankkonto?: number | null;
+    datevAb?: string | null;
+    klientgeldKonto?: number | null;
+  };
   kassen: { standortId: string; konto: number | null }[];
   typen: { typId: string; gegenkonto: number | null; buSchluessel: string | null }[];
 }
@@ -62,7 +67,7 @@ interface Quellbuchung {
   nachname: string | null;
   aktenzeichen: string | null;
   standort_id: string | null;
-  zahlungsweg: "bar" | "ueberweisung";
+  zahlungsweg: "bar" | "ueberweisung" | "umbuchung";
   herkunft: "erfasst" | "import";
   sammel_pos: number | null;
   kopf_id: string;
@@ -114,7 +119,7 @@ const QUELLE_SELECT = `
   SELECT b.id, b.belegnummer, b.datum::text AS datum, b.betrag_cent, b.verwendungszweck, b.iso_woche, b.ist_hzl,
          b.storniert, b.storno_grund, b.storniert_am::date::text AS storniert_am, b.erstellt_am::date::text AS erstellt_am,
          b.typ_id, t.bezeichnung AS typ, b.klient_id, k.vorname, k.nachname, k.aktenzeichen,
-         COALESCE(b.standort_id, bel.standort_id) AS standort_id,
+         COALESCE(b.standort_id, b.hauskonto_standort_id, bel.standort_id) AS standort_id, b.hauskonto_art_id,
          b.zahlungsweg, b.herkunft, b.sammel_pos,
          COALESCE((SELECT kk.id FROM kassenbuchung kk WHERE b.sammel_id IS NOT NULL AND kk.sammel_id = b.sammel_id
                    AND kk.sammel_pos = 1 AND kk.topf = 'verfuegbar'), b.id) AS kopf_id
@@ -136,7 +141,14 @@ const QUELLE_SELECT = `
 // Toepfen (das Spargeld liegt vorher und nachher auf dem Traegerkonto), kein
 // Startwert (Uebernahme eines Bestands; der Typ-JOIN schliesst ihn ohnehin
 // aus) und kein Import vor "DATEV ab" -- den Altbestand hat die Kanzlei schon.
-const DATEV_RELEVANT = `b.zahlungsweg <> 'umbuchung' AND b.herkunft <> 'startwert'
+//
+// Teil 5 (Migration 0095): einbehaltenes Geld (Umbuchung MIT Hauskonto am
+// Konto einer Person) geht an DATEV -- es wechselt vom Verrechnungskonto der
+// Klientengelder auf ein Erloeskonto. Buchungen direkt auf einem Hauskonto
+// (Stromabschlag vom Traegerkonto) gehen NICHT an DATEV: die Kanzlei bucht den
+// Kontoauszug ohnehin, sonst stuende es doppelt (Dennis, 05.12.2026).
+const DATEV_RELEVANT = `(b.zahlungsweg <> 'umbuchung' OR (b.hauskonto_art_id IS NOT NULL AND b.klient_id IS NOT NULL))
+  AND NOT (b.standort_id IS NOT NULL AND b.hauskonto_art_id IS NOT NULL) AND b.herkunft <> 'startwert'
   AND NOT (b.herkunft = 'import' AND de.datev_ab IS NOT NULL AND b.datum < de.datev_ab)`;
 
 function stellen(n: number): number {
@@ -188,6 +200,7 @@ export class DatevService {
       festschreiben: r.festschreiben,
       bankkonto: r.bankkonto,
       datevAb: r.datev_ab,
+      klientgeldKonto: r.klientgeld_konto,
     };
   }
 
@@ -225,19 +238,20 @@ export class DatevService {
       const vorher = await this.ladeEinstellungen(client);
       await client.query(
         `INSERT INTO datev_einstellung (mandant_id, beraternummer, mandantennummer, wj_beginn_monat, kontenrahmen,
-           sachkontenlaenge, diktatkuerzel, namensregel, kost2_aktenzeichen, festschreiben, geaendert_von, geaendert_am, bankkonto, datev_ab)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13)
+           sachkontenlaenge, diktatkuerzel, namensregel, kost2_aktenzeichen, festschreiben, geaendert_von, geaendert_am, bankkonto, datev_ab, klientgeld_konto)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14)
          ON CONFLICT (mandant_id) DO UPDATE SET
            beraternummer = EXCLUDED.beraternummer, mandantennummer = EXCLUDED.mandantennummer,
            wj_beginn_monat = EXCLUDED.wj_beginn_monat, kontenrahmen = EXCLUDED.kontenrahmen,
            sachkontenlaenge = EXCLUDED.sachkontenlaenge, diktatkuerzel = EXCLUDED.diktatkuerzel,
            namensregel = EXCLUDED.namensregel, kost2_aktenzeichen = EXCLUDED.kost2_aktenzeichen,
            festschreiben = EXCLUDED.festschreiben, geaendert_von = EXCLUDED.geaendert_von, geaendert_am = now(),
-           bankkonto = EXCLUDED.bankkonto, datev_ab = EXCLUDED.datev_ab`,
+           bankkonto = EXCLUDED.bankkonto, datev_ab = EXCLUDED.datev_ab, klientgeld_konto = EXCLUDED.klientgeld_konto`,
         [mandantId, e.beraternummer, e.mandantennummer, e.wjBeginnMonat, e.kontenrahmen, e.sachkontenlaenge,
           e.diktatkuerzel || null, e.namensregel, e.kost2Aktenzeichen, e.festschreiben, benutzerId,
           e.bankkonto === undefined ? vorher.einstellung.bankkonto : e.bankkonto,
-          e.datevAb === undefined ? vorher.einstellung.datevAb : e.datevAb]
+          e.datevAb === undefined ? vorher.einstellung.datevAb : e.datevAb,
+          e.klientgeldKonto === undefined ? vorher.einstellung.klientgeldKonto : e.klientgeldKonto]
       );
       // Ein unbekannter oder fremder Standort/Typ ist per RLS unsichtbar und
       // scheitert am zusammengesetzten FK -- hier vorher als 400 abgefangen,
@@ -364,7 +378,13 @@ export class DatevService {
       const standortId = position ? position.standort_id : q.standort_id;
       const st = standortId ? standorte.get(standortId) : undefined;
       // Eine Ueberweisung ist keine Kassenbewegung: Bankkonto statt Kasse.
-      const konto = position ? position.konto : q.zahlungsweg === "ueberweisung" ? einstellung.bankkonto : (st?.konto ?? null);
+      const konto = position
+        ? position.konto
+        : q.zahlungsweg === "ueberweisung"
+          ? einstellung.bankkonto
+          : q.zahlungsweg === "umbuchung"
+            ? einstellung.klientgeldKonto
+            : (st?.konto ?? null);
       const tk = typkonten.get(q.typ_id);
       const gegenkonto = position ? position.gegenkonto : (tk?.gegenkonto ?? null);
       const einnahme = q.betrag_cent > 0;
@@ -488,6 +508,16 @@ export class DatevService {
         ziel: "einstellungen",
       });
     }
+    const ohneKlientgeld = neu.filter((k) => k.quelle.zahlungsweg === "umbuchung" && k.konto === null);
+    if (ohneKlientgeld.length > 0) {
+      punkte.push({
+        stufe: "fehler",
+        code: "klientgeld-konto-fehlt",
+        titel: "Konto für Klientengelder fehlt",
+        text: `${ohneKlientgeld.length} ${ohneKlientgeld.length === 1 ? "Buchung" : "Buchungen"} mit einbehaltenem Geld (z. B. Stromgeld). Es geht nicht über die Kasse, sondern vom Verrechnungskonto der Klientengelder auf das Konto der Art. Bitte unter Buchhaltung (DATEV) eintragen.`,
+        ziel: "einstellungen",
+      });
+    }
     const imp = neu.filter((k) => k.quelle.herkunft === "import");
     if (imp.length > 0 && !e.datevAb) {
       punkte.push({
@@ -498,7 +528,7 @@ export class DatevService {
         ziel: "einstellungen",
       });
     }
-    for (const k of neu) if (k.standortId && k.konto === null && k.quelle.zahlungsweg !== "ueberweisung") ohneKasse.set(s.standorte.get(k.standortId)?.name ?? "?", (ohneKasse.get(s.standorte.get(k.standortId)?.name ?? "?") ?? 0) + 1);
+    for (const k of neu) if (k.standortId && k.konto === null && k.quelle.zahlungsweg === "bar") ohneKasse.set(s.standorte.get(k.standortId)?.name ?? "?", (ohneKasse.get(s.standorte.get(k.standortId)?.name ?? "?") ?? 0) + 1);
     for (const [name, n] of ohneKasse) {
       punkte.push({ stufe: "fehler", code: "kassenkonto-fehlt", titel: `Kasse ${name} hat kein Kassenkonto`, text: `${n} ${n === 1 ? "Buchung" : "Buchungen"} betroffen.`, ziel: "einstellungen" });
     }
@@ -659,6 +689,24 @@ export class DatevService {
         // Teile einer Sammelbuchung teilen die Belegnummer -- Dateiname je Teil.
         const teil = q.sammel_pos ? `-${q.sammel_pos}` : "";
         dateien.push({ name: `belege/${k.zeile.belegfeld1}${teil}${k.art === "storno" ? "_Storno" : ""}.pdf`, inhalt: pdf });
+      }
+
+      // Externe Belege (Bon, Rechnung; Migration 0095) liegen daneben, benannt
+      // nach der Belegnummer -- einmal je Buchung, nicht je Teil, und nicht
+      // noch einmal bei einer Gegenbuchung. Ersetzte Belege gehen nicht mit.
+      const mitBeleg = [...new Set(s.kandidaten.filter((k) => k.art === "buchung").map((k) => k.quelle.kopf_id))];
+      const { rows: externe } = await client.query<{ kassenbuchung_id: string; inhalt: Buffer; mime_type: string }>(
+        `SELECT kassenbuchung_id, inhalt, mime_type FROM kassenbuchung_beleg
+         WHERE kassenbuchung_id = ANY($1) AND ersetzt_am IS NULL ORDER BY hochgeladen_am`,
+        [mitBeleg]
+      );
+      const zaehler = new Map<string, number>();
+      for (const e of externe) {
+        const k = s.kandidaten.find((x) => x.quelle.kopf_id === e.kassenbuchung_id)!;
+        const n = (zaehler.get(e.kassenbuchung_id) ?? 0) + 1;
+        zaehler.set(e.kassenbuchung_id, n);
+        const endung = e.mime_type === "application/pdf" ? "pdf" : e.mime_type === "image/png" ? "png" : "jpg";
+        dateien.push({ name: `belege/${k.zeile.belegfeld1}_Original-${n}.${endung}`, inhalt: e.inhalt });
       }
 
       // Kassenbericht je Standort -- nur beim Monatsexport; ein Nachtrag

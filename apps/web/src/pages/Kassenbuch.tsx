@@ -15,6 +15,7 @@ import { Leerzustand } from "../components/Leerzustand";
 import { Seitenpanel } from "../components/Seitenpanel";
 import {
   IAnpassen,
+  IAnhang,
   IAuszahlen,
   IFehler,
   IInfo,
@@ -45,6 +46,8 @@ import { KontoAnsicht } from "../components/kassenbuch/KontoAnsicht";
 import { Bestaende } from "../components/kassenbuch/Bestaende";
 import { hzlVorschlagCent, laufendeStaende, quittungOeffnen } from "../components/kassenbuch/kassenbuch-logik";
 import { HzlUeberweisungen } from "../components/kassenbuch/HzlUeberweisungen";
+import { HaeuserAnsicht } from "../components/kassenbuch/HaeuserAnsicht";
+import { Monatsumbuchungen } from "../components/kassenbuch/Monatsumbuchungen";
 
 type Teil = "buchungen" | "personen" | "hauskasse";
 /** Buchungen je Ladeschritt („Ältere Buchungen laden“). */
@@ -154,6 +157,9 @@ export function Kassenbuch({
   const [richtung, setRichtung] = useState<Richtung | "">("");
   const [gebuchtVonFilter, setGebuchtVonFilter] = useState("");
   const [wegFilter, setWegFilter] = useState<"" | "bar" | "ueberweisung" | "umbuchung">("");
+  // Teil 5: "Beleg fehlt" aus „Wartet auf Sie“; Monatsumbuchungen im Dialog.
+  const [belegFilter, setBelegFilter] = useState<"" | "fehlt" | "vorhanden">("");
+  const [umbuchungOffen, setUmbuchungOffen] = useState(false);
   const [ueberweisungenOffen, setUeberweisungenOffen] = useState(false);
   const [sammelquittungLaeuft, setSammelquittungLaeuft] = useState(false);
   const [kontoKlientId, setKontoKlientId] = useState<string | null>(startFilterKlientId ?? null);
@@ -300,7 +306,8 @@ export function Kassenbuch({
   // Hauskasse (Spaßgeld) gehoert dem Haus, nicht einer Person (Migration
   // 0030) -- deshalb eigene Ansicht statt in der Personen-Rechnung mitgezaehlt.
   const personenBuchungen = alle.filter((b) => b.klientId !== null);
-  const hausBuchungen = alle.filter((b) => b.standortId !== null);
+  // Hauskasse = Bargeld; Bankzeilen eines Hauskontos (Teil 5) zeigt die Haus-Übersicht.
+  const hausBuchungen = alle.filter((b) => b.standortId !== null && !b.hauskontoArtId);
   // Die Grenze schneidet die aelteste Buchung ab; „Ältere laden“ zeigen,
   // solange sie gegriffen haben kann.
   const mehrVorhanden = buchungen !== null && buchungen.length >= anzahl;
@@ -310,6 +317,7 @@ export function Kassenbuch({
     (!typFilter || b.typId === typFilter) &&
     (!wegFilter || b.zahlungsweg === wegFilter) &&
     (!gebuchtVonFilter || b.gebuchtVonName === gebuchtVonFilter) &&
+    (!belegFilter || (belegFilter === "fehlt" ? b.belegNoetig && b.belegAnzahl === 0 && !b.storniert : b.belegAnzahl > 0)) &&
     (richtung === ""
       ? true
       : richtung === "einnahmen"
@@ -329,7 +337,7 @@ export function Kassenbuch({
   const gebuchtVonOptionen = [...new Set(alle.map((b) => b.gebuchtVonName).filter((n): n is string => Boolean(n)))]
     .sort((a, b) => a.localeCompare(b, "de"))
     .map((n) => ({ wert: n, label: n }));
-  const filterAktiv = Boolean(filterStandortId || personFilter || typFilter || richtung || gebuchtVonFilter || wegFilter || suche.trim());
+  const filterAktiv = Boolean(filterStandortId || personFilter || typFilter || richtung || gebuchtVonFilter || wegFilter || belegFilter || suche.trim());
   function filterZuruecksetzen() {
     setFilterStandortId("");
     setPersonFilter("");
@@ -337,6 +345,7 @@ export function Kassenbuch({
     setRichtung("");
     setGebuchtVonFilter("");
     setWegFilter("");
+    setBelegFilter("");
     setSuche("");
   }
 
@@ -356,7 +365,7 @@ export function Kassenbuch({
   const teile: { wert: Teil; label: string; icon: JSX.Element; anzahl: number | null }[] = [
     { wert: "buchungen", label: "Buchungen", icon: <IUebersicht />, anzahl: buchungen ? personenBuchungen.length : null },
     { wert: "personen", label: "Personen", icon: <IKlienten />, anzahl: ueberblick ? ueberblick.konten.length : null },
-    { wert: "hauskasse", label: "Hauskasse", icon: <IStandort />, anzahl: ueberblick ? ueberblick.hauskassen.length : null },
+    { wert: "hauskasse", label: "Häuser", icon: <IStandort />, anzahl: ueberblick ? ueberblick.hauskassen.length : null },
   ];
 
   const standortPille = (
@@ -548,7 +557,13 @@ export function Kassenbuch({
                           <tr key={e.klientId}>
                             <td>
                               {e.klientName}
-                              {e.plan.length >= 2 && (
+                              {e.regel && !e.bezahlt && (
+                                <span className="zv-todo-meta zv-kb-regel-hinweis" data-pruefung="regel-hinweis">
+                                  {" "}
+                                  · {e.regel.art === "kein-anteil" ? "Woche ohne Anteil (Monat hat 4 Auszahlungen)" : e.regel.text}
+                                </span>
+                              )}
+                              {!e.regel && e.plan.length >= 2 && (
                                 <span className="zv-todo-meta">
                                   {" "}
                                   · {e.plan.map((t) => t.typBezeichnung).join(", ")}
@@ -569,7 +584,7 @@ export function Kassenbuch({
                               {e.bezahlt
                                 ? formatBetrag(e.summeCent ?? e.betragCent ?? 0)
                                 : vorschlag !== null
-                                  ? <span className="zv-kb-klein" title="Vorschlag aus Auszahlungsplan bzw. letzter HZL">{formatBetrag(vorschlag)}</span>
+                                  ? <span className="zv-kb-klein" title={e.regel ? "Anteil aus der Auszahlungsregel" : "Vorschlag aus Auszahlungsplan bzw. letzter HZL"}>{formatBetrag(vorschlag)}</span>
                                   : ""}
                             </td>
                             <td className="zv-journal-aktionen">
@@ -620,7 +635,13 @@ export function Kassenbuch({
         <>
           <Bestaende ueberblick={ueberblick} hinweis={standortName ? `in ${standortName}` : undefined} />
 
-          {(zuEntscheiden.length > 0 || andereOffen > 0 || hzlOffen > 0 || spartopfZuEntscheiden.length > 0) && (
+          {(zuEntscheiden.length > 0 ||
+            andereOffen > 0 ||
+            hzlOffen > 0 ||
+            spartopfZuEntscheiden.length > 0 ||
+            (ueberblick?.monatsumbuchungenFaellig ?? 0) > 0 ||
+            (ueberblick?.ohneBeleg ?? 0) > 0 ||
+            (ueberblick?.regelnLaufenAus.length ?? 0) > 0) && (
             <div className="zv-kb-wartet" aria-label="Wartet auf Sie">
               {zuEntscheiden.length > 0 && (
                 <div className="zv-kb-wartet-eintrag zv-kb-wartet-achtung">
@@ -665,6 +686,46 @@ export function Kassenbuch({
                   </span>
                 </div>
               )}
+              {(ueberblick?.monatsumbuchungenFaellig ?? 0) > 0 && (
+                <div className="zv-kb-wartet-eintrag zv-kb-wartet-achtung" data-pruefung="wartet-umbuchung">
+                  <ISOffen />
+                  <span>
+                    <strong>Monatsumbuchung:</strong> {ueberblick!.monatsumbuchungenFaellig}{" "}
+                    {ueberblick!.monatsumbuchungenFaellig === 1 ? "Person" : "Personen"} mit fälligen Abzügen (Spargeld, Stromgeld …)
+                  </span>
+                  <button type="button" className="zv-link-btn" onClick={() => setUmbuchungOffen(true)}>
+                    Prüfen und buchen
+                    <IVor />
+                  </button>
+                </div>
+              )}
+              {(ueberblick?.ohneBeleg ?? 0) > 0 && (
+                <div className="zv-kb-wartet-eintrag zv-kb-wartet-info">
+                  <IInfo />
+                  <span>
+                    <strong>
+                      {ueberblick!.ohneBeleg === 1 ? "1 Buchung wartet" : `${ueberblick!.ohneBeleg} Buchungen warten`}
+                    </strong>{" "}
+                    auf einen Beleg (Bon oder Rechnung)
+                  </span>
+                  <button type="button" className="zv-link-btn" onClick={() => { setTeil("buchungen"); setBelegFilter("fehlt"); }}>
+                    Zeigen
+                    <IVor />
+                  </button>
+                </div>
+              )}
+              {(ueberblick?.regelnLaufenAus ?? []).map((r) => (
+                <div key={r.klientId} className="zv-kb-wartet-eintrag zv-kb-wartet-info">
+                  <IInfo />
+                  <span>
+                    <strong>Auszahlungsregel endet:</strong> {r.klientName} am {formatDatum(r.giltBis)}, noch keine neue Regel
+                  </span>
+                  <button type="button" className="zv-link-btn" onClick={() => setKontoKlientId(r.klientId)}>
+                    Zum Konto
+                    <IVor />
+                  </button>
+                </div>
+              ))}
               {hzlOffen > 0 && (
                 <div className="zv-kb-wartet-eintrag zv-kb-wartet-info">
                   <IInfo />
@@ -736,6 +797,19 @@ export function Kassenbuch({
                     gewaehlt: wegFilter || null,
                     onWaehlen: (w) => setWegFilter(w as typeof wegFilter),
                     onEntfernen: () => setWegFilter(""),
+                  },
+                  {
+                    id: "beleg",
+                    label: "Beleg",
+                    icon: <IAnhang />,
+                    wert: belegFilter === "fehlt" ? "Beleg fehlt" : belegFilter === "vorhanden" ? "Mit Beleg" : null,
+                    optionen: [
+                      { wert: "fehlt", label: "Beleg fehlt" },
+                      { wert: "vorhanden", label: "Mit Beleg" },
+                    ],
+                    gewaehlt: belegFilter || null,
+                    onWaehlen: (w) => setBelegFilter(w as typeof belegFilter),
+                    onEntfernen: () => setBelegFilter(""),
                   },
                   {
                     id: "gebucht-von",
@@ -863,22 +937,8 @@ export function Kassenbuch({
 
           {teil === "hauskasse" && (
             <>
-              <div className="zv-kb-hauskassen">
-                {(ueberblick?.hauskassen ?? []).map((h) => {
-                  return (
-                    <section key={h.standortId} className="zv-kb-hauskasse" aria-label={`Hauskasse ${h.standortName}`}>
-                      <h3>
-                        <IStandort />
-                        {h.standortName}
-                      </h3>
-                      <p className="zv-kb-stand-gross zv-mono">{formatBetrag(h.standCent)}</p>
-                      <p className="zv-kb-klein">
-                        {h.anzahlBuchungen} {h.anzahlBuchungen === 1 ? "Buchung" : "Buchungen"}
-                      </p>
-                    </section>
-                  );
-                })}
-              </div>
+              <HaeuserAnsicht standortFilter={filterStandortId} />
+              <h3 className="zv-abschnittstitel">Hauskasse: letzte Buchungen</h3>
               {buchungen && hausBuchungen.length === 0 ? (
                 <Leerzustand icon={ILeerKassenbuch}>Unter den letzten Buchungen ist keine der Hauskasse.</Leerzustand>
               ) : (
@@ -913,6 +973,12 @@ export function Kassenbuch({
             Buchungen sind unveränderlich. Korrekturen nur per Storno.
           </p>
 
+          {umbuchungOffen && (
+            <Monatsumbuchungen
+              onSchliessen={() => setUmbuchungOffen(false)}
+              onGebucht={() => ladeBuchungen()}
+            />
+          )}
           <Seitenpanel offen={kontoKlientId !== null} onSchliessen={() => setKontoKlientId(null)} label="Konto" angedockt>
             {kontoKlientId && (
               <KontoAnsicht

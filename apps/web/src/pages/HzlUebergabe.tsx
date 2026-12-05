@@ -50,6 +50,8 @@ function euroZuCent(text: string): number | null {
 /** "Anna Maria" + "Beispiel" -> "Anna M." -- mehr Name soll die Klient:in-Seite nie zeigen. */
 /** Vorschlag: ein Plan mit nur HZL gibt den Betrag vor, sonst die letzte HZL. */
 function vorschlagText(e: WochenuebersichtEintragDto): string {
+  // Auszahlungsregel (Teil 5) vor Plan: ihr Anteil ist reine HZL.
+  if (e.regel) return e.regel.art === "auszahlung" ? (e.regel.betragCent / 100).toFixed(2).replace(".", ",") : "";
   const cent = e.plan.length === 1 && e.plan[0].istHzl ? e.plan[0].betragCent : e.letzterHzlBetragCent;
   return cent !== null ? (cent / 100).toFixed(2).replace(".", ",") : "";
 }
@@ -170,7 +172,7 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
   // ist der Plan in der Akte oder die Buchung im normalen Formular).
   // Unterschrieben wird nur, was bar uebergeben wird -- Spargeld bleibt beim
   // Traeger (Umbuchung in den Spartopf).
-  const planTeile = aktuell && aktuell.plan.length >= 2 ? aktuell.plan : null;
+  const planTeile = aktuell && !aktuell.regel && aktuell.plan.length >= 2 ? aktuell.plan : null;
   const betragCent = planTeile ? planTeile.reduce((s, t) => s + t.betragCent, 0) : euroZuCent(betragText);
   const barCent = planTeile ? planTeile.filter((t) => t.spartopfRolle !== "ansparen").reduce((s, t) => s + t.betragCent, 0) : (betragCent ?? 0);
 
@@ -347,6 +349,13 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
         <p>
           Aktueller Barbetrag: <span className="zv-mono">{formatBetrag(aktuell.saldoCent)}</span>
         </p>
+        {aktuell.regel && (
+          <p className="zv-uebergabe-hinweis" role="status">
+            {aktuell.regel.art === "kein-anteil"
+              ? "Diese Woche ohne Anteil: der Monat hat seine vier Auszahlungen schon. Bitte überspringen oder bewusst manuell buchen."
+              : `Auszahlungsregel: ${aktuell.regel.text}`}
+          </p>
+        )}
         {planTeile ? (
           <dl className="zv-uebergabe-kontrolle" aria-label="Auszahlungsplan">
             {planTeile.map((t, i) => (

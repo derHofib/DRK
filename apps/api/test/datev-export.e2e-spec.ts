@@ -68,6 +68,7 @@ const EINSTELLUNG: DatevEinstellungDto = {
   festschreiben: true,
   bankkonto: 1800,
   datevAb: null,
+  klientgeldKonto: 1590,
 };
 
 // 1x1 PNG (transparent), als Unterschriftenbild.

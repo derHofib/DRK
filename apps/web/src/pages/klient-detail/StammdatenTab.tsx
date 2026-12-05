@@ -24,6 +24,7 @@ import {
 import { formatDatum, heuteBerlin } from "../../format";
 import { Datumsfeld, Zeitraumfeld } from "../../components/Datumsfeld";
 import { AuszahlungsplanKarte } from "../../components/kassenbuch/AuszahlungsplanKarte";
+import { AuszahlungsregelKarte } from "../../components/kassenbuch/AuszahlungsregelKarte";
 
 export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto; onGeaendert: () => void }) {
   const [aktuelleKostenuebernahme, setAktuelleKostenuebernahme] = useState<KostenuebernahmeDto | null | undefined>(
@@ -616,6 +617,7 @@ function StammdatenAbschnitt({
           </div>
         ))}
       </div>
+      {mitAuszahlung && <AuszahlungsregelKarte klientId={klientId} />}
       {mitAuszahlung && <AuszahlungsplanKarte klientId={klientId} auszahlungsart={auszahlungsart} />}
 
       {bearbeitenOffen && (

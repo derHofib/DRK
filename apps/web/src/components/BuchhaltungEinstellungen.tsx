@@ -42,6 +42,7 @@ export function BuchhaltungEinstellungen() {
   const [berater, setBerater] = useState("");
   const [mandant, setMandant] = useState("");
   const [bankkonto, setBankkonto] = useState("");
+  const [klientgeldKonto, setKlientgeldKonto] = useState("");
   const [kassen, setKassen] = useState<Record<string, string>>({});
   const [typen, setTypen] = useState<Record<string, { konto: string; bu: string }>>({});
   const [fehler, setFehler] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export function BuchhaltungEinstellungen() {
     setBerater(d.einstellung.beraternummer?.toString() ?? "");
     setMandant(d.einstellung.mandantennummer?.toString() ?? "");
     setBankkonto(d.einstellung.bankkonto?.toString() ?? "");
+    setKlientgeldKonto(d.einstellung.klientgeldKonto?.toString() ?? "");
     setKassen(Object.fromEntries(d.kassen.map((k) => [k.standortId, k.konto?.toString() ?? ""])));
     setTypen(Object.fromEntries(d.typen.map((t) => [t.typId, { konto: t.gegenkonto?.toString() ?? "", bu: t.buSchluessel ?? "" }])));
   }
@@ -91,7 +93,8 @@ export function BuchhaltungEinstellungen() {
       return;
     }
     const bank = zahlOderNull(bankkonto);
-    if (bank === "fehler") {
+    const klientgeld = zahlOderNull(klientgeldKonto);
+    if (bank === "fehler" || klientgeld === "fehler") {
       setFehler("Das Bankkonto besteht nur aus Ziffern.");
       return;
     }
@@ -108,7 +111,7 @@ export function BuchhaltungEinstellungen() {
     setSpeichert(true);
     try {
       const neu = await api.datevEinstellungenSpeichern({
-        einstellung: { ...e, beraternummer: b, mandantennummer: m, bankkonto: bank, datevAb: e.datevAb || null, diktatkuerzel: e.diktatkuerzel?.trim() || null },
+        einstellung: { ...e, beraternummer: b, mandantennummer: m, bankkonto: bank, klientgeldKonto: klientgeld, datevAb: e.datevAb || null, diktatkuerzel: e.diktatkuerzel?.trim() || null },
         kassen: kassenWerte as { standortId: string; konto: number | null }[],
         typen: typWerte as { typId: string; gegenkonto: number | null; buSchluessel: string | null }[],
       });
@@ -262,13 +265,30 @@ export function BuchhaltungEinstellungen() {
             />
           </div>
           <div className="zv-field">
+            <label htmlFor="datev-klientgeld">Klientgeld (einbehalten)</label>
+            <input
+              id="datev-klientgeld"
+              className="zv-datev-konto"
+              inputMode="numeric"
+              maxLength={9}
+              placeholder="z. B. 1590"
+              value={klientgeldKonto}
+              onChange={(ev) => {
+                setKlientgeldKonto(ev.target.value);
+                setGespeichert(false);
+              }}
+            />
+          </div>
+          <div className="zv-field">
             <label htmlFor="datev-ab">Importierte Buchungen an DATEV ab</label>
             <Datumsfeld id="datev-ab" value={e.datevAb ?? ""} onChange={(v) => aendern({ datevAb: v || null })} />
           </div>
         </div>
         <p className="zv-sub">
           Buchungen aus einem Import, die vor diesem Tag liegen, hat die Kanzlei schon aus dem Vorsystem. Leer: alle importierten Buchungen gehen mit, die
-          Vorprüfung weist darauf hin. Startwerte und Umbuchungen in den Spartopf gehen nie an DATEV.
+          Vorprüfung weist darauf hin. Startwerte und Umbuchungen in den Spartopf gehen nie an DATEV. Einbehaltenes Geld (z. B. Stromgeld) steht auf dem Konto
+          „Klientgeld“ gegen das Erlöskonto der Buchungsart; Bankzahlungen eines Hauskontos gehen nicht an DATEV. Beide Konten bitte mit der Kanzlei
+          abstimmen.
         </p>
       </section>
 

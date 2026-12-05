@@ -119,6 +119,15 @@ import type {
   KassenbuchStartwertEingabe,
   KassenbuchUebernahmeDto,
   KassenbuchVorgabeDto,
+  KassenbuchVerwendung,
+  KassenbuchBelegDto,
+  HauskontoArtDto,
+  HauskontoAbschlagDto,
+  HausUebersichtDto,
+  HausDetailDto,
+  AuszahlungsregelDto,
+  AuszahlungsregelEingabe,
+  MonatsumbuchungDto,
   AuszahlungsplanTeilDto,
   SpartopfAntragDto,
   KlientDetailDto,
@@ -184,6 +193,8 @@ export interface KassenbuchungAnlegenPayload {
   zahlungsvermerk?: string;
   teile?: KassenbuchTeilEingabe[];
   spartopfAntragId?: string;
+  /** Bankzahlung eines Hauses auf ein Hauskonto (nur mit Ueberweisung). */
+  hauskontoArtId?: string;
 }
 
 /**
@@ -286,6 +297,13 @@ export function istKlientToken(): boolean {
  * wuerde sonst mitgeschickt, und ein 401 der Link-Pruefung wuerde als
  * "Sitzung abgelaufen" die fremde Sitzung beenden.
  */
+export interface TypRegelPayload {
+  verwendung: KassenbuchVerwendung;
+  hauskontoArtId: string | null;
+  alsAbzug: boolean;
+  belegNoetig: boolean;
+}
+
 async function request<T>(path: string, init?: RequestInit, ohneToken = false): Promise<T> {
   const token = ohneToken ? null : getToken();
   const res = await fetch(`/api${path}`, {
@@ -365,6 +383,23 @@ async function profilbildHochladen(path: string, datei: File): Promise<{ version
   if (res.status === 401 && token) sitzungBeenden();
   if (!res.ok) {
     if (res.status === 413) throw new Error("Das Foto ist zu groß (maximal 15 MB).");
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(body.message ?? `Hochladen fehlgeschlagen (${res.status})`);
+  }
+  return res.json();
+}
+
+// Beleg (Foto/PDF) an eine Buchung: roher Body wie beim Profilbild.
+async function belegHochladen(kassenbuchungId: string, datei: File): Promise<KassenbuchBelegDto[]> {
+  const token = getToken();
+  const res = await fetch(`/api/kassenbuchungen/${kassenbuchungId}/belege?name=${encodeURIComponent(datei.name || "Beleg")}`, {
+    method: "POST",
+    headers: { "Content-Type": datei.type || "application/octet-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: datei,
+  });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) {
+    if (res.status === 413) throw new Error("Die Datei ist zu groß (maximal 15 MB).");
     const body = await res.json().catch(() => ({ message: res.statusText }));
     throw new Error(body.message ?? `Hochladen fehlgeschlagen (${res.status})`);
   }
@@ -993,11 +1028,11 @@ export const api = {
     }),
 
   kassenbuchungTypenListe: () => request<KassenbuchungTypDto[]>("/kassenbuchungstypen"),
-  kassenbuchungTypAnlegen: (payload: { bezeichnung: string; kommentarPflicht: boolean }) =>
+  kassenbuchungTypAnlegen: (payload: { bezeichnung: string; kommentarPflicht: boolean } & Partial<TypRegelPayload>) =>
     request<KassenbuchungTypDto>("/kassenbuchungstypen", { method: "POST", body: JSON.stringify(payload) }),
   kassenbuchungTypAktualisieren: (
     id: string,
-    payload: { bezeichnung?: string; kommentarPflicht?: boolean; aktiv?: boolean }
+    payload: { bezeichnung?: string; kommentarPflicht?: boolean; aktiv?: boolean } & Partial<TypRegelPayload>
   ) =>
     request<KassenbuchungTypDto>(`/kassenbuchungstypen/${id}`, {
       method: "PATCH",
@@ -1066,6 +1101,37 @@ export const api = {
   kassenbuchImportStornieren: (id: string, grund: string) =>
     request<KassenbuchImportDto>(`/kassenbuchungen/import/${id}/storno`, { method: "POST", body: JSON.stringify({ grund }) }),
   unterschriftBildUrl: (kassenbuchungId: string) => blobUrl(`/kassenbuchungen/${kassenbuchungId}/unterschrift`),
+
+  // Kassenbuch Teil 5 (Migration 0095): Hauskonten, Haeuser, Auszahlungsregel, Belege.
+  hauskonten: () => request<HauskontoArtDto[]>("/kassenbuchungen/hauskonten"),
+  hauskontoAnlegen: (e: { bezeichnung: string; beschreibung?: string | null; mitAbschlag?: boolean }) =>
+    request<HauskontoArtDto[]>("/kassenbuchungen/hauskonten", { method: "POST", body: JSON.stringify(e) }),
+  hauskontoAendern: (id: string, e: { bezeichnung?: string; beschreibung?: string | null; mitAbschlag?: boolean; aktiv?: boolean }) =>
+    request<HauskontoArtDto[]>(`/kassenbuchungen/hauskonten/${id}`, { method: "PATCH", body: JSON.stringify(e) }),
+  hauskontoAbschlaege: () => request<HauskontoAbschlagDto[]>("/kassenbuchungen/hauskonto-abschlaege"),
+  hauskontoAbschlagSetzen: (e: { standortId: string; hauskontoArtId: string; betragCent: number; giltAb: string }) =>
+    request<HauskontoAbschlagDto[]>("/kassenbuchungen/hauskonto-abschlaege", { method: "POST", body: JSON.stringify(e) }),
+  hauskontoAbschlagLoeschen: (id: string) =>
+    request<HauskontoAbschlagDto[]>(`/kassenbuchungen/hauskonto-abschlaege/${id}`, { method: "DELETE" }),
+  haeuser: (von: string, bis: string) => request<HausUebersichtDto[]>(`/kassenbuchungen/haeuser?von=${von}&bis=${bis}`),
+  haus: (standortId: string, von: string, bis: string) =>
+    request<HausDetailDto>(`/kassenbuchungen/haeuser/${standortId}?von=${von}&bis=${bis}`),
+  auszahlungsregeln: (klientId: string) => request<AuszahlungsregelDto[]>(`/kassenbuchungen/klient/${klientId}/auszahlungsregeln`),
+  auszahlungsregelAnlegen: (klientId: string, e: AuszahlungsregelEingabe) =>
+    request<AuszahlungsregelDto[]>(`/kassenbuchungen/klient/${klientId}/auszahlungsregeln`, { method: "POST", body: JSON.stringify(e) }),
+  auszahlungsregelAufheben: (id: string) =>
+    request<AuszahlungsregelDto[]>(`/kassenbuchungen/auszahlungsregeln/${id}/aufheben`, { method: "POST" }),
+  monatsumbuchungen: () => request<MonatsumbuchungDto[]>("/kassenbuchungen/monatsumbuchungen"),
+  monatsumbuchungenBuchen: (eintraege: { klientId: string; monat: string }[]) =>
+    request<{ klientId: string; monat: string; ok: boolean; fehler: string | null; buchungId: string | null }[]>(
+      "/kassenbuchungen/monatsumbuchungen",
+      { method: "POST", body: JSON.stringify({ eintraege }) }
+    ),
+  belege: (kassenbuchungId: string) => request<KassenbuchBelegDto[]>(`/kassenbuchungen/${kassenbuchungId}/belege`),
+  belegHochladen,
+  belegUrl: (belegId: string) => blobUrl(`/kassenbuchungen/belege/${belegId}`),
+  belegErsetzt: (belegId: string, grund: string) =>
+    request<KassenbuchBelegDto[]>(`/kassenbuchungen/belege/${belegId}/ersetzt`, { method: "POST", body: JSON.stringify({ grund }) }),
 
   hilfeplaeneListe: (klientId: string) => request<HilfeplanDto[]>(`/hilfeplaene?klientId=${klientId}`),
   hilfeplanAnlegen: (payload: {
