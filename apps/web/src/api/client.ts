@@ -93,6 +93,9 @@ import type {
   AccountTypDto,
   AufgabeDto,
   AufgabenAnzahlDto,
+  AufgabenAnsicht,
+  AufgabenZaehlerDto,
+  FreigabeDto,
   AufgabePrioritaet,
   AufgabeWiederholung,
   BelegungsverlaufEintragDto,
@@ -1191,8 +1194,9 @@ export const api = {
   aufgabenListe: (filter?: {
     zimmerId?: string;
     standortId?: string;
-    zugewiesenAn?: string;
-    nurEigene?: boolean;
+    klientId?: string;
+    zustaendig?: string;
+    ansicht?: AufgabenAnsicht;
     offen?: boolean;
     faelligBis?: string;
     erledigtSeit?: string;
@@ -1202,8 +1206,9 @@ export const api = {
     const params = new URLSearchParams();
     if (filter?.zimmerId) params.set("zimmerId", filter.zimmerId);
     if (filter?.standortId) params.set("standortId", filter.standortId);
-    if (filter?.zugewiesenAn) params.set("zugewiesenAn", filter.zugewiesenAn);
-    if (filter?.nurEigene) params.set("nurEigene", "true");
+    if (filter?.klientId) params.set("klientId", filter.klientId);
+    if (filter?.zustaendig) params.set("zustaendig", filter.zustaendig);
+    if (filter?.ansicht) params.set("ansicht", filter.ansicht);
     if (filter?.offen !== undefined) params.set("offen", String(filter.offen));
     if (filter?.faelligBis) params.set("faelligBis", filter.faelligBis);
     if (filter?.erledigtSeit) params.set("erledigtSeit", filter.erledigtSeit);
@@ -1213,6 +1218,8 @@ export const api = {
     return request<AufgabeDto[]>(`/aufgaben${qs ? `?${qs}` : ""}`);
   },
   aufgabenAnzahlOffen: () => request<AufgabenAnzahlDto>("/aufgaben/anzahl-offen"),
+  aufgabenZaehler: () => request<AufgabenZaehlerDto>("/aufgaben/zaehler"),
+  freigaben: () => request<FreigabeDto[]>("/freigaben"),
   aufgabeAnlegen: (payload: {
     titel: string;
     beschreibung?: string;
@@ -1224,8 +1231,10 @@ export const api = {
     zimmerId?: string;
     standortId?: string;
     raumId?: string;
-    zugewiesenAn?: string;
+    klientId?: string;
+    zustaendigIds?: string[];
   }) => request<AufgabeDto>("/aufgaben", { method: "POST", body: JSON.stringify(payload) }),
+  /** null: die Aufgabe ist fuer mich nicht mehr sichtbar (mich aus einer fremden persoenlichen Aufgabe herausgenommen). */
   aufgabeAktualisieren: (
     id: string,
     payload: {
@@ -1236,9 +1245,9 @@ export const api = {
       wiederholung?: AufgabeWiederholung | null;
       wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
-      zugewiesenAn?: string | null;
+      zustaendigIds?: string[];
     }
-  ) => request<AufgabeDto>(`/aufgaben/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  ) => request<AufgabeDto | null>(`/aufgaben/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   aufgabeErledigen: (id: string) => request<AufgabeDto>(`/aufgaben/${id}/erledigen`, { method: "PATCH" }),
   aufgabeLoeschen: (id: string) => request<{ ok: true }>(`/aufgaben/${id}`, { method: "DELETE" }),
 

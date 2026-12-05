@@ -321,11 +321,16 @@ export class VerlaufService {
       // Die Aufgabe nennt nur den Schritt, nicht die Klient:in: Aufgaben sieht
       // ein anderer Personenkreis als die Akte. Der Bezug steckt in der Spalte.
       if (!notiz && input.aufgabeFaelligAm !== undefined && input.naechsterSchritt?.trim()) {
-        await client.query(
-          `INSERT INTO aufgabe (mandant_id, titel, faellig_am, zugewiesen_an, erstellt_von, klient_eintrag_id)
-           VALUES ($1, $2, $3, $4, $4, $5)`,
+        const { rows: aufgabe } = await client.query<{ id: string }>(
+          `INSERT INTO aufgabe (mandant_id, titel, faellig_am, erstellt_von, klient_eintrag_id)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
           [mandantId, input.naechsterSchritt.trim(), input.aufgabeFaelligAm || null, benutzerId, id]
         );
+        await client.query("INSERT INTO aufgabe_zustaendig (mandant_id, aufgabe_id, benutzer_id) VALUES ($1, $2, $3)", [
+          mandantId,
+          aufgabe[0].id,
+          benutzerId,
+        ]);
       }
       return ladeEintrag(client, id, benutzerId, r.korrigierenFremde);
     });

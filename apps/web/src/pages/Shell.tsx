@@ -44,6 +44,7 @@ import {
   type UnterpunktEintrag,
 } from "../navigation";
 import { Dashboard } from "./Dashboard";
+import { useAufgabenZaehler } from "../aufgabenZaehler";
 import { Leerzustand } from "../components/Leerzustand";
 import { Profilbild } from "../components/Profilbild";
 import { StandortRaeume } from "./StandortRaeume";
@@ -114,11 +115,14 @@ function OrganisatorischSeite({ eintrag, children }: { eintrag: Tab; children: R
 }
 
 /** Zaehler am Menuepunkt; 0 = unsichtbar. */
-function NavBadge({ anzahl }: { anzahl: number }) {
+function NavBadge({ anzahl, wort = "ungelesen" }: { anzahl: number; wort?: "ungelesen" | "offen" }) {
   if (anzahl <= 0) return null;
+  const anzeige = ungelesenAnzeige(anzahl);
+  // Aufgaben sind nicht "ungelesen": der Screenreader soll "5 offen" hoeren.
+  const label = wort === "ungelesen" ? anzeige.label : anzahl > 99 ? "mehr als 99 offen" : `${anzahl} offen`;
   return (
-    <span className="zv-nav-badge" aria-label={ungelesenAnzeige(anzahl).label}>
-      {ungelesenAnzeige(anzahl).text}
+    <span className="zv-nav-badge" aria-label={label}>
+      {anzeige.text}
     </span>
   );
 }
@@ -215,7 +219,11 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   // "Deine Sicht" (Standort unter dem Namen, Migration 0084).
   const [sichtOffen, setSichtOffen] = useState(false);
   const { badge: chatBadge } = useChatEreignisse();
-  const badgeFuer = (w: HauptReiter) => (w === "nachrichten" ? chatBadge : 0);
+  // Aufgaben: eigene offene plus Freigaben, die ich entscheiden darf -- eine
+  // Zahl fuer "was wartet auf mich", Aufschluesselung in den Reitern der Seite.
+  const aufgabenZaehler = useAufgabenZaehler();
+  const badgeFuer = (w: HauptReiter) =>
+    w === "nachrichten" ? chatBadge : w === "aufgaben" ? aufgabenZaehler.aufgaben + aufgabenZaehler.freigaben : 0;
   // Nach dem Uebergabemodus (ersetzt die Shell, siehe App.tsx) zurueck dorthin, wo man war.
   const [tab, setTab] = useState<Tab>(() => {
     try {
@@ -548,6 +556,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     [geheZu],
   );
 
+  const aufgabenNavigation = useMemo(() => ({ zu: geheZu, belegung: belegungOeffnen }), [geheZu, belegungOeffnen]);
+
   const dashboardNavigation = useMemo(
     () => ({ zu: geheZu, suche: paletteOeffnen, belegung: belegungOeffnen }),
     [geheZu, paletteOeffnen, belegungOeffnen],
@@ -660,7 +670,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
         >
           <Icon />
           <span className="zv-sidebar-label">{label}</span>
-          <NavBadge anzahl={badgeFuer(wert)} />
+          <NavBadge anzahl={badgeFuer(wert)} wort={wert === "aufgaben" ? "offen" : "ungelesen"} />
         </button>
       );
     }
@@ -958,7 +968,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               >
                 <Icon />
                 {label}
-                <NavBadge anzahl={badgeFuer(wert)} />
+                <NavBadge anzahl={badgeFuer(wert)} wort={wert === "aufgaben" ? "offen" : "ungelesen"} />
               </button>
             ))}
             {organisatorisch.length > 0 && (
@@ -1049,7 +1059,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
             >
               <Icon />
               {label}
-              <NavBadge anzahl={badgeFuer(wert)} />
+              <NavBadge anzahl={badgeFuer(wert)} wort={wert === "aufgaben" ? "offen" : "ungelesen"} />
             </button>
           ))}
           <button
@@ -1070,7 +1080,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           className={`zv-content${BREITE_REITER.has(tab) ? " zv-content-weit" : ""}${tab === "nachrichten" ? " zv-content-voll" : ""}`}
         >
           <WarteschlangeLeiste />
-          {tab === "dashboard" && <Dashboard navigation={dashboardNavigation} nutzerId={ich?.id ?? "unbekannt"} sicht={ich?.sicht ?? null} />}
+          {tab === "dashboard" && <Dashboard navigation={dashboardNavigation} nutzerId={ich?.id ?? "unbekannt"} sicht={ich?.sicht ?? null} aufgabenZaehler={aufgabenZaehler} />}
           {tab === "standorte" && standorteGeladen && standorte.length === 0 && (
             <Leerzustand icon={ILeerStandorte}>Ihnen ist kein Standort zugeordnet.</Leerzustand>
           )}
@@ -1105,7 +1115,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           )}
           {tab === "nachrichten" && <Nachrichten key={navZiel.nonce} startChatId={navZiel.chatId} />}
           {tab === "kalender" && <Kalender />}
-          {tab === "aufgaben" && <Aufgaben />}
+          {tab === "aufgaben" && <Aufgaben key={navZiel.nonce} navigation={aufgabenNavigation} zaehler={aufgabenZaehler} />}
           {tab === "mitarbeitende" && (
             <Mitarbeitende
               onKlientOeffnen={(klientId) => geheZu("klienten", { klientId })}

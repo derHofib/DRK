@@ -13,6 +13,7 @@ import { ILeerTagesberichte } from "../../components/icons";
 import { formatBetrag, formatDatum, heuteBerlin, lokalesDatum } from "../../format";
 import { verlaufArtLabel, verlaufKlasse } from "../klient/VerlaufTab";
 import { berichtFormularTexte } from "../Tagesberichte";
+import { KlientAufgaben } from "./KlientAufgaben";
 import { type FinanzTeil } from "../KlientDetail";
 
 export function alterIn(geburtsdatum: string): number {
@@ -274,6 +275,8 @@ export function UeberblickTab({
             </ul>
           </section>
         )}
+
+        <KlientAufgaben klient={klient} />
       </div>
     </div>
   );

@@ -1,13 +1,17 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
-import { AufgabePrioritaet, AufgabeService } from "./aufgabe.service";
+import type { AufgabenZaehlerDto } from "@zimmerakte/shared";
+import { FreigabeService } from "../freigaben/freigabe.service";
+import { AufgabePrioritaet, AufgabeService, MAX_ZUSTAENDIGE } from "./aufgabe.service";
 
 const prioritaetSchema = z.enum(["niedrig", "normal", "hoch"]);
 const wiederholungSchema = z.enum(["taeglich", "woechentlich", "monatlich", "jaehrlich"]);
 // "HH:MM" -- Sekunden braucht eine Aufgabe nicht.
 const uhrzeitSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Uhrzeit als HH:MM angeben.");
 const intervallSchema = z.number().int().min(1).max(99);
+const zustaendigeSchema = z.array(z.uuid()).max(MAX_ZUSTAENDIGE, `Höchstens ${MAX_ZUSTAENDIGE} Zuständige.`);
 
 const anlegenSchema = z.object({
   // .trim() VOR .min(1): sonst zaehlt reines Leerraum-Padding als
@@ -22,7 +26,8 @@ const anlegenSchema = z.object({
   zimmerId: z.uuid().optional(),
   standortId: z.uuid().optional(),
   raumId: z.uuid().optional(),
-  zugewiesenAn: z.uuid().optional(),
+  klientId: z.uuid().optional(),
+  zustaendigIds: zustaendigeSchema.optional(),
 });
 
 const aktualisierenSchema = z
@@ -34,21 +39,25 @@ const aktualisierenSchema = z
     faelligUm: uhrzeitSchema.nullable().optional(),
     wiederholung: wiederholungSchema.nullable().optional(),
     wiederholungIntervall: intervallSchema.optional(),
-    zugewiesenAn: z.uuid().nullable().optional(),
+    zustaendigIds: zustaendigeSchema.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
 
 @Controller()
 @Authenticated()
 export class AufgabeController {
-  constructor(private readonly aufgaben: AufgabeService) {}
+  constructor(
+    private readonly aufgaben: AufgabeService,
+    private readonly freigaben: FreigabeService
+  ) {}
 
   @Get("aufgaben")
   async liste(
     @Query("zimmerId") zimmerId?: string,
     @Query("standortId") standortId?: string,
-    @Query("zugewiesenAn") zugewiesenAn?: string,
-    @Query("nurEigene") nurEigene?: string,
+    @Query("klientId") klientId?: string,
+    @Query("zustaendig") zustaendig?: string,
+    @Query("ansicht") ansicht?: string,
     @Query("offen") offen?: string,
     @Query("faelligBis") faelligBis?: string,
     @Query("erledigtSeit") erledigtSeit?: string,
@@ -60,14 +69,22 @@ export class AufgabeController {
     // ZodError-Filter) -- gleiches Muster wie bei prioritaet.
     const erledigtSeitGeprueft = z.string().date().safeParse(erledigtSeit);
     // Ungueltige ID wuerde sonst als uuid-Castfehler zum 500.
-    if (standortId !== undefined && !z.uuid().safeParse(standortId).success) {
-      throw new BadRequestException("Ungültige Einrichtung.");
+    for (const [wert, meldung] of [
+      [standortId, "Ungültige Einrichtung."],
+      [klientId, "Ungültige Klient:in."],
+      [zustaendig, "Ungültige Person."],
+      [zimmerId, "Ungültiges Zimmer."],
+    ] as const) {
+      if (wert !== undefined && !z.uuid().safeParse(wert).success) throw new BadRequestException(meldung);
     }
+    const ansichtGeprueft = z.enum(["meine", "team", "erledigt"]).safeParse(ansicht);
+    if (ansicht !== undefined && !ansichtGeprueft.success) throw new BadRequestException("Unbekannte Ansicht.");
     return this.aufgaben.findeAlle({
       zimmerId,
       standortId,
-      zugewiesenAn,
-      nurEigene: nurEigene === "true",
+      klientId,
+      zustaendig,
+      ansicht: ansichtGeprueft.success ? ansichtGeprueft.data : undefined,
       offen: offen === "true" ? true : offen === "false" ? false : undefined,
       faelligBis,
       erledigtSeit: erledigtSeitGeprueft.success ? erledigtSeitGeprueft.data : undefined,
@@ -81,6 +98,23 @@ export class AufgabeController {
     return this.aufgaben.zaehleOffene();
   }
 
+  /**
+   * Die Zahl am Menuepunkt: alles, was bei mir liegt -- offene Aufgaben,
+   * fuer die ich (mit) zustaendig bin, und Freigaben, die ich entscheiden
+   * darf. Aufgaben ohne Zustaendige zaehlen nicht (Reiter "Im Team").
+   */
+  @Get("aufgaben/zaehler")
+  async zaehler(): Promise<AufgabenZaehlerDto> {
+    const [a, freigaben] = await Promise.all([this.aufgaben.zaehleOffene(), this.freigaben.anzahl()]);
+    return {
+      aufgaben: a.eigene,
+      ueberfaellig: a.eigeneUeberfaellig,
+      heute: a.eigeneHeute,
+      dieseWoche: a.eigeneDieseWoche,
+      freigaben,
+    };
+  }
+
   @Post("aufgaben")
   async anlegen(@Body() body: unknown) {
     // safeParse statt parse: es gibt keinen globalen ZodError-Filter (CLAUDE.md).
@@ -89,11 +123,18 @@ export class AufgabeController {
     return this.aufgaben.anlegen(geprueft.data);
   }
 
+  /**
+   * 204 ohne Inhalt, wenn die Aufgabe danach fuer mich nicht mehr sichtbar
+   * ist (aus einer fremden persoenlichen Aufgabe herausgenommen) -- das ist
+   * gewollt, kein Fehler.
+   */
   @Patch("aufgaben/:id")
-  async aktualisieren(@Param("id") id: string, @Body() body: unknown) {
+  async aktualisieren(@Param("id") id: string, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const geprueft = aktualisierenSchema.safeParse(body);
     if (!geprueft.success) throw new BadRequestException(geprueft.error.issues[0]?.message ?? "Ungültige Angaben.");
-    return this.aufgaben.aktualisieren(id, geprueft.data);
+    const ergebnis = await this.aufgaben.aktualisieren(id, geprueft.data);
+    if (ergebnis === null) res.status(204);
+    return ergebnis ?? undefined;
   }
 
   // Bewusst kein @Body() hier: erledigt_am/erledigt_von werden ausschliesslich

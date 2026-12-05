@@ -12,6 +12,7 @@ import { isoWoche } from "../common/iso-woche";
 import { AufgabeBezug, AufgabePrioritaet, AufgabeWiederholung } from "../aufgaben/aufgabe.service";
 import type { DashboardAufgabeDto } from "@zimmerakte/shared";
 import { RechteService } from "../rechte/rechte.service";
+import { KlientNamen } from "../common/klient-namen";
 
 /**
  * Schwellen fuer die beiden Hinweislisten -- Vorschlagswerte aus dem
@@ -452,7 +453,11 @@ export class DashboardService {
   private async unzugewieseneZimmeraufgaben(client: PoolClient, erlaubteStandorte: string[] | null) {
     // Seit 0089 auch Aufgaben an Einrichtung und Gemeinschaftsraum: "offen
     // und niemand kuemmert sich" gilt fuer den kaputten Herd genauso.
-    const bedingungen = ["a.erledigt_am IS NULL", "a.zugewiesen_an IS NULL", "s.id IS NOT NULL"];
+    const bedingungen = [
+      "a.erledigt_am IS NULL",
+      "NOT EXISTS (SELECT 1 FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id)",
+      "s.id IS NOT NULL",
+    ];
     const params: unknown[] = [];
     if (erlaubteStandorte) {
       params.push(erlaubteStandorte);
@@ -469,14 +474,13 @@ export class DashboardService {
       `,
       params
     );
-    return rows.map(zuDashboardAufgabe);
+    return zuDashboardAufgaben(client, rows);
   }
 
   /**
-   * Aufgaben (Zimmer- oder persoenlich), die dem eigenen Benutzer
-   * zugewiesen sind -- kein Standort-Filter, richtet sich rein nach der
-   * Zuweisung, gleiches Prinzip wie "eigene" im Zaehlendpunkt fuer die
-   * Badges (aufgabe.service.ts::zaehleOffene()).
+   * Aufgaben, fuer die die eigene Person (mit) zustaendig ist -- kein
+   * Standort-Filter, richtet sich rein nach der Zustaendigkeit, gleiches
+   * Prinzip wie die Zahl am Menuepunkt (aufgabe.service.ts::zaehleOffene()).
    */
   private async meineOffenenAufgaben(client: PoolClient, benutzerId: string) {
     const { rows } = await client.query(
@@ -484,36 +488,56 @@ export class DashboardService {
       SELECT ${AUFGABE_ORT_SPALTEN}
       FROM aufgabe a
       ${AUFGABE_ORT_JOINS}
-      WHERE a.erledigt_am IS NULL AND a.zugewiesen_an = $1
+      WHERE a.erledigt_am IS NULL
+        AND EXISTS (SELECT 1 FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id AND az.benutzer_id = $1)
       ORDER BY a.faellig_am ASC NULLS LAST, a.faellig_um ASC NULLS LAST
       LIMIT ${LISTEN_LIMIT}
       `,
       [benutzerId]
     );
-    return rows.map(zuDashboardAufgabe);
+    return zuDashboardAufgaben(client, rows);
   }
 }
 
-// Ort einer Aufgabe auf jeder Ebene (0089); Standort bei Raum/Zimmer abgeleitet.
+// Ort einer Aufgabe auf jeder Ebene (0089, 0096); Standort bei Raum, Zimmer
+// und Klient:in abgeleitet -- dieselbe Ableitung wie in aufgabe.service.ts.
 const AUFGABE_ORT_SPALTEN = `a.id, a.titel, a.prioritaet, a.faellig_am, to_char(a.faellig_um, 'HH24:MI') AS faellig_um,
        a.wiederholung, z.nummer AS zimmer_nummer, r.name AS raum_name, s.name AS standort_name,
+       a.klient_id, k.vorname AS klient_vorname, k.nachname AS klient_nachname,
+       ARRAY(SELECT zb.name FROM aufgabe_zustaendig az2 JOIN benutzer zb ON zb.id = az2.benutzer_id
+             WHERE az2.aufgabe_id = a.id ORDER BY zb.name) AS zustaendige_namen,
        CASE WHEN a.zimmer_id IS NOT NULL THEN 'zimmer' WHEN a.raum_id IS NOT NULL THEN 'raum'
-            WHEN a.standort_id IS NOT NULL THEN 'einrichtung' ELSE 'persoenlich' END AS bezug`;
+            WHEN a.standort_id IS NOT NULL THEN 'einrichtung' WHEN a.klient_id IS NOT NULL THEN 'klient'
+            ELSE 'persoenlich' END AS bezug`;
 const AUFGABE_ORT_JOINS = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
       LEFT JOIN standort_raum r ON r.id = a.raum_id
-      LEFT JOIN standort s ON s.id = COALESCE(a.standort_id, r.standort_id, z.standort_id)`;
+      LEFT JOIN LATERAL (
+        SELECT kbz.standort_id FROM belegung kbb JOIN zimmer kbz ON kbz.id = kbb.zimmer_id
+        WHERE kbb.klient_id = a.klient_id
+        ORDER BY (kbb.auszug IS NULL AND kbb.einzug <= CURRENT_DATE) DESC, kbb.einzug DESC
+        LIMIT 1
+      ) kb ON a.klient_id IS NOT NULL
+      LEFT JOIN standort s ON s.id = COALESCE(a.standort_id, r.standort_id, z.standort_id, kb.standort_id)
+      LEFT JOIN klient k ON k.id = a.klient_id`;
 
-function zuDashboardAufgabe(r: any) {
-  return {
-    id: r.id,
-    titel: r.titel,
-    bezug: r.bezug as AufgabeBezug,
-    standortName: r.standort_name,
-    zimmerNummer: r.zimmer_nummer,
-    raumName: r.raum_name,
-    prioritaet: r.prioritaet as AufgabePrioritaet,
-    faelligAm: r.faellig_am,
-    faelligUm: r.faellig_um,
-    wiederholung: r.wiederholung as AufgabeWiederholung | null,
-  };
+async function zuDashboardAufgaben(client: PoolClient, rows: any[]): Promise<DashboardAufgabeDto[]> {
+  const namen = new KlientNamen(client, { art: "benutzer", id: requireTenantContext().benutzerId });
+  const out: DashboardAufgabeDto[] = [];
+  for (const r of rows) {
+    out.push({
+      id: r.id,
+      titel: r.titel,
+      bezug: r.bezug as AufgabeBezug,
+      standortName: r.standort_name,
+      zimmerNummer: r.zimmer_nummer,
+      raumName: r.raum_name,
+      klientName: r.klient_id ? await namen.name(r.klient_id, r.klient_vorname, r.klient_nachname) : null,
+      prioritaet: r.prioritaet as AufgabePrioritaet,
+      faelligAm: r.faellig_am,
+      faelligUm: r.faellig_um,
+      wiederholung: r.wiederholung as AufgabeWiederholung | null,
+      zustaendigeNamen: r.zustaendige_namen,
+    });
+  }
+  return out;
 }

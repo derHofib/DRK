@@ -15,6 +15,7 @@ import { api, tokenBenutzerId } from "../api/client";
 import { formatDatum, heuteBerlin, initialen } from "../format";
 import { filterTextAus, type ListenExport } from "../export/listenExport";
 import { AufgabeKompakt } from "../components/AufgabeZeile";
+import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 import { AktionsMenue } from "../components/AktionsMenue";
 import { Seitenpanel, useAngedockt } from "../components/Seitenpanel";
 import { KlientDetail } from "./KlientDetail";
@@ -329,12 +330,15 @@ export function Zimmer({
         zimmerId,
         prioritaet: form.get("prioritaet") as AufgabePrioritaet,
         faelligAm: String(form.get("faelligAm") ?? "") || undefined,
-        zugewiesenAn: String(form.get("zugewiesenAn") ?? "") || undefined,
+        // Das Schnellformular kennt nur eine Person; mehrere waehlt man
+        // danach an der Aufgabe selbst (ZustaendigeAuswahl).
+        zustaendigIds: form.get("zustaendig") ? [String(form.get("zustaendig"))] : undefined,
       });
       formElement.reset();
       setAufgabeFormOffen(false);
       await ladeAufgaben();
       ladeAufgabenAnzahl();
+      meldeAufgabenGeaendert();
     } catch (err) {
       setAufgabeFormFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht angelegt werden.");
     }
@@ -345,14 +349,16 @@ export function Zimmer({
       await api.aufgabeErledigen(aufgabeId);
       await ladeAufgaben();
       ladeAufgabenAnzahl();
+      meldeAufgabenGeaendert();
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht erledigt werden.");
     }
   }
 
-  async function aufgabeZuweisenAendern(aufgabeId: string, zugewiesenAn: string | null) {
+  async function aufgabeZustaendigeAendern(aufgabeId: string, zustaendigIds: string[]) {
     try {
-      await api.aufgabeAktualisieren(aufgabeId, { zugewiesenAn });
+      await api.aufgabeAktualisieren(aufgabeId, { zustaendigIds });
+      meldeAufgabenGeaendert();
       await ladeAufgaben();
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Zuweisung konnte nicht geändert werden.");
@@ -364,6 +370,7 @@ export function Zimmer({
       await api.aufgabeLoeschen(aufgabeId);
       await ladeAufgaben();
       ladeAufgabenAnzahl();
+      meldeAufgabenGeaendert();
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht gelöscht werden.");
     }
@@ -631,7 +638,7 @@ export function Zimmer({
                     benutzerListe={benutzerListe}
                     aktuelleBenutzerId={aktuelleBenutzerId}
                     onErledigen={() => aufgabeErledigen(a.id)}
-                    onZuweisenAendern={(bid) => aufgabeZuweisenAendern(a.id, bid)}
+                    onZustaendigeAendern={(ids) => aufgabeZustaendigeAendern(a.id, ids)}
                     onLoeschen={() => aufgabeImZimmerLoeschen(a.id)}
                   />
                 ))}
@@ -650,7 +657,7 @@ export function Zimmer({
                     <option value="hoch">Hoch</option>
                   </select>
                   <Datumsfeld name="faelligAm" aria-label="Fälligkeit" groesse="kompakt" schnellwahl="faelligkeit" />
-                  <select name="zugewiesenAn" defaultValue="" aria-label="Zuweisen an">
+                  <select name="zustaendig" defaultValue="" aria-label="Zuständig">
                     <option value="">Niemand</option>
                     {benutzerListe.map((b) => (
                       <option key={b.id} value={b.id}>

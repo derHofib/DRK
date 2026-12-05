@@ -19,6 +19,7 @@ import { RechnungModule } from "./rechnungen/rechnung.module";
 import { TagesberichtModule } from "./tagesberichte/tagesbericht.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { AufgabeModule } from "./aufgaben/aufgabe.module";
+import { FreigabeModule } from "./freigaben/freigabe.module";
 import { AnwaerterModule } from "./anwaerter/anwaerter.module";
 import { RechteModule } from "./rechte/rechte.module";
 import { OrganigrammModule } from "./organigramm/organigramm.module";
@@ -74,6 +75,7 @@ import { KlientExportModule } from "./klient-export/klient-export.module";
     TagesberichtModule,
     DashboardModule,
     AufgabeModule,
+    FreigabeModule,
     AnwaerterModule,
     RechteModule,
     OrganigrammModule,

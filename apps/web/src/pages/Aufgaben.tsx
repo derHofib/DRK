@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import type { AufgabeDto, AufgabePrioritaet, BenutzerListEintragDto } from "@zimmerakte/shared";
-import { AUFGABE_PRIORITAET_LABEL } from "@zimmerakte/shared";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import type { AufgabeDto, AufgabePrioritaet, AufgabenAnsicht, AufgabenZaehlerDto, BenutzerListEintragDto, FreigabeArt, FreigabeDto } from "@zimmerakte/shared";
+import { AUFGABE_PRIORITAET_LABEL, FREIGABE_ART_LABEL } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
-import { AufgabeZeile } from "../components/AufgabeZeile";
+import { AufgabeZeile, aufgabeSpalten } from "../components/AufgabeZeile";
 import { Filterleiste, OptionenFilter, trifftSuche } from "../components/Listenfilter";
 import { Leerzustand } from "../components/Leerzustand";
 import { AufgabeFormular } from "../components/AufgabeFormular";
-import { IFehler, ILeerAufgaben, INeu, IPerson, IPrioritaetHoch, IStandort } from "../components/icons";
+import { Reiterleiste, reiterPanelProps } from "../components/Reiterleiste";
+import { FREIGABE_AKTION_LABEL, useFreigabeOeffnen, type FreigabeNavigation } from "../components/FreigabeOeffnen";
+import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
+import { formatDatum, heuteBerlin } from "../format";
+import { IFehler, IFreigabe, ILeerAufgaben, ILeerFreigaben, INeu, IPerson, IPrioritaetHoch, IStandort } from "../components/icons";
 
 /**
  * Sonntag der laufenden Woche (ISO-Woche startet Montag) -- alles bis
@@ -15,18 +19,21 @@ import { IFehler, ILeerAufgaben, INeu, IPerson, IPrioritaetHoch, IStandort } fro
  * diese Woche/ohne Termin) -- "später" kommt bewusst dazu, damit eine
  * Aufgabe mit fernem Fälligkeitsdatum nicht kommentarlos verschwindet.
  */
-function endeDieserWoche(): string {
-  const heute = new Date();
-  const wochentag = heute.getDay(); // 0 = Sonntag .. 6 = Samstag
-  const tageBisSonntag = wochentag === 0 ? 0 : 7 - wochentag;
-  const ende = new Date(heute);
-  ende.setDate(heute.getDate() + tageBisSonntag);
-  return ende.toISOString().slice(0, 10);
+function endeDieserWoche(heuteStr: string): string {
+  // Kalenderrechnung in UTC auf dem Berliner Datum: toISOString() auf
+  // "jetzt" lieferte zwischen 0 und 1/2 Uhr Berliner Zeit noch gestern --
+  // eine heute faellige Aufgabe stand dann unter "Diese Woche" und die
+  // Gruppen passten nicht zu den Zahlen vom Server (gesehen 05.12.2026).
+  const [j, m, t] = heuteStr.split("-").map(Number);
+  const heute = new Date(Date.UTC(j, m - 1, t));
+  const wochentag = heute.getUTCDay(); // 0 = Sonntag .. 6 = Samstag
+  heute.setUTCDate(heute.getUTCDate() + (wochentag === 0 ? 0 : 7 - wochentag));
+  return heute.toISOString().slice(0, 10);
 }
 
 function gruppiere(aufgaben: AufgabeDto[]) {
-  const heuteStr = new Date().toISOString().slice(0, 10);
-  const wochenEnde = endeDieserWoche();
+  const heuteStr = heuteBerlin();
+  const wochenEnde = endeDieserWoche(heuteStr);
   const gruppen: Record<"ueberfaellig" | "heute" | "dieseWoche" | "spaeter" | "ohneTermin", AufgabeDto[]> = {
     ueberfaellig: [],
     heute: [],
@@ -60,98 +67,179 @@ const AUFGABEN_SORTIERUNG_LABEL: Record<AufgabenSortierung, string> = {
 };
 const PRIO_RANG: Record<AufgabePrioritaet, number> = { hoch: 0, normal: 1, niedrig: 2 };
 
-export function Aufgaben() {
-  const benutzerId = tokenBenutzerId();
+type AufgabenReiter = "meine" | "freigaben" | "team" | "erledigt";
 
+/** Erledigtes reicht 30 Tage zurueck: genug fuer "war das schon?", ohne ein Archiv zu werden. */
+const ERLEDIGT_TAGE = 30;
+
+const LEER_TEXT: Record<Exclude<AufgabenReiter, "freigaben">, string> = {
+  meine: "Keine offenen Aufgaben für Sie.",
+  team: "Im Team ist gerade nichts offen, was nicht schon jemandem gehört.",
+  erledigt: `In den letzten ${ERLEDIGT_TAGE} Tagen wurde nichts erledigt.`,
+};
+
+function vorTagen(tage: number): string {
+  const [j, m, t] = heuteBerlin().split("-").map(Number);
+  return new Date(Date.UTC(j, m - 1, t - tage)).toISOString().slice(0, 10);
+}
+
+/** Ohne Navigation (Tests, eingebettete Nutzung) fuehren Freigaben nirgendwohin. */
+const OHNE_NAVIGATION: FreigabeNavigation = { zu: () => {}, belegung: () => {} };
+
+export function Aufgaben({
+  navigation = OHNE_NAVIGATION,
+  zaehler,
+}: {
+  navigation?: FreigabeNavigation;
+  /** Zahlen fuer die Reiter, dieselben wie am Menuepunkt (Shell). */
+  zaehler?: AufgabenZaehlerDto;
+}) {
+  const benutzerId = tokenBenutzerId();
+  const [reiter, setReiter] = useState<AufgabenReiter>("meine");
   const [aufgaben, setAufgaben] = useState<AufgabeDto[]>([]);
+  const [freigaben, setFreigaben] = useState<FreigabeDto[]>([]);
+  const [geladen, setGeladen] = useState(false);
   const [benutzerListe, setBenutzerListe] = useState<BenutzerListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
 
-  function laden() {
-    // nurEigene deckt beide in der Vorgabe genannten Faelle ab (zugewiesene
-    // UND eigene persoenliche Aufgaben) -- und zusaetzlich den Randfall
-    // "Zimmer-Aufgabe von mir angelegt, an jemand anderen zugewiesen":
-    // bewusst mit eingeschlossen, damit der Ueberblick auch selbst
-    // angestossene Arbeit zeigt, nicht nur das, was an einem selbst haengt.
-    api.aufgabenListe({ nurEigene: true, offen: true }).then(setAufgaben).catch((err) => setFehler(err.message));
-  }
+  const laden = useCallback(() => {
+    if (reiter === "freigaben") {
+      api
+        .freigaben()
+        .then((f) => {
+          setFreigaben(f);
+          setGeladen(true);
+        })
+        .catch((err) => setFehler(err.message));
+      return;
+    }
+    const ansicht: AufgabenAnsicht = reiter;
+    api
+      .aufgabenListe(ansicht === "erledigt" ? { ansicht, erledigtSeit: vorTagen(ERLEDIGT_TAGE) } : { ansicht, offen: true })
+      .then((a) => {
+        setAufgaben(a);
+        setGeladen(true);
+      })
+      .catch((err) => setFehler(err.message));
+  }, [reiter]);
 
   useEffect(() => {
+    setGeladen(false);
     laden();
+  }, [laden]);
+
+  useEffect(() => {
     api.benutzerListe().then(setBenutzerListe).catch(() => {});
   }, []);
 
-  async function erledigen(id: string) {
-    try {
-      await api.aufgabeErledigen(id);
-      laden();
-    } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht erledigt werden.");
-    }
-  }
+  const nachUnterschrift = useCallback(() => laden(), [laden]);
+  const { oeffnen: freigabeOeffnen, dialog: unterschriftDialog } = useFreigabeOeffnen(navigation, nachUnterschrift);
 
-  async function zuweisenAendern(id: string, zugewiesenAn: string | null) {
+  async function ausfuehren(aktion: () => Promise<unknown>, fehlerText: string) {
     try {
-      await api.aufgabeAktualisieren(id, { zugewiesenAn });
+      await aktion();
+      meldeAufgabenGeaendert();
       laden();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Zuweisung konnte nicht geändert werden.");
-    }
-  }
-
-  async function loeschen(id: string) {
-    try {
-      await api.aufgabeLoeschen(id);
-      laden();
-    } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Aufgabe konnte nicht gelöscht werden.");
+      setFehler(err instanceof Error ? err.message : fehlerText);
     }
   }
 
   const [suche, setSuche] = useState("");
   const [prioFilter, setPrioFilter] = useState("");
-  const [zugewiesenFilter, setZugewiesenFilter] = useState("");
+  const [zustaendigFilter, setZustaendigFilter] = useState("");
   // "" = alle, "persoenlich" oder eine Einrichtungs-ID (alle Ebenen darin).
   const [ortFilter, setOrtFilter] = useState("");
   const [sortierung, setSortierung] = useState<AufgabenSortierung>("faellig");
+  const [artFilter, setArtFilter] = useState("");
+
   const sichtbar = useMemo(() => {
     const nachFaellig = (a: AufgabeDto, b: AufgabeDto) => (a.faelligAm ?? "9999").localeCompare(b.faelligAm ?? "9999");
-    return aufgaben
-      .filter(
-        (a) =>
-          (!prioFilter || a.prioritaet === prioFilter) &&
-          (!zugewiesenFilter || a.zugewiesenAn === zugewiesenFilter) &&
-          (!ortFilter || (ortFilter === "persoenlich" ? a.bezug === "persoenlich" : a.standortId === ortFilter)) &&
-          trifftSuche(suche, [a.titel, a.beschreibung, a.zimmerNummer, a.raumName, a.standortName, a.zugewiesenAnName, a.erstelltVonName]),
-      )
-      .sort((a, b) => {
-        switch (sortierung) {
-          case "faellig":
-            return nachFaellig(a, b) || PRIO_RANG[a.prioritaet] - PRIO_RANG[b.prioritaet];
-          case "prioritaet":
-            return PRIO_RANG[a.prioritaet] - PRIO_RANG[b.prioritaet] || nachFaellig(a, b);
-          case "titel":
-            return a.titel.localeCompare(b.titel, "de") || nachFaellig(a, b);
-        }
-      });
-  }, [aufgaben, prioFilter, zugewiesenFilter, ortFilter, suche, sortierung]);
+    const gefiltert = aufgaben.filter(
+      (a) =>
+        (!prioFilter || a.prioritaet === prioFilter) &&
+        (!zustaendigFilter || a.zustaendige.some((p) => p.id === zustaendigFilter)) &&
+        (!ortFilter || (ortFilter === "persoenlich" ? a.bezug === "persoenlich" : a.standortId === ortFilter)) &&
+        trifftSuche(suche, [
+          a.titel,
+          a.beschreibung,
+          a.zimmerNummer,
+          a.raumName,
+          a.standortName,
+          a.klientName,
+          a.erstelltVonName,
+          ...a.zustaendige.map((p) => p.name),
+        ]),
+    );
+    // Erledigt bleibt in der Reihenfolge des Servers (zuletzt erledigt zuerst).
+    if (reiter === "erledigt") return gefiltert;
+    return gefiltert.sort((a, b) => {
+      switch (sortierung) {
+        case "faellig":
+          return nachFaellig(a, b) || PRIO_RANG[a.prioritaet] - PRIO_RANG[b.prioritaet];
+        case "prioritaet":
+          return PRIO_RANG[a.prioritaet] - PRIO_RANG[b.prioritaet] || nachFaellig(a, b);
+        case "titel":
+          return a.titel.localeCompare(b.titel, "de") || nachFaellig(a, b);
+      }
+    });
+  }, [aufgaben, prioFilter, zustaendigFilter, ortFilter, suche, sortierung, reiter]);
+
   const ortOptionen = useMemo(() => {
     const einrichtungen = [...new Map(aufgaben.filter((a) => a.standortId).map((a) => [a.standortId as string, a.standortName ?? "?"])).entries()]
       .map(([wert, label]) => ({ wert, label }))
       .sort((a, b) => a.label.localeCompare(b.label, "de"));
     return [...(aufgaben.some((a) => a.bezug === "persoenlich") ? [{ wert: "persoenlich", label: "Persönlich" }] : []), ...einrichtungen];
   }, [aufgaben]);
-  const zugewiesenOptionen = useMemo(
+  const zustaendigOptionen = useMemo(
     () =>
-      [...new Map(aufgaben.filter((a) => a.zugewiesenAn).map((a) => [a.zugewiesenAn as string, a.zugewiesenAnName ?? "?"])).entries()]
+      [...new Map(aufgaben.flatMap((a) => a.zustaendige.map((p) => [p.id, p.name] as const))).entries()]
         .map(([wert, label]) => ({ wert, label }))
         .sort((a, b) => a.label.localeCompare(b.label, "de")),
     [aufgaben],
   );
-  const aufgabenFilterAktiv = Boolean(prioFilter || zugewiesenFilter || ortFilter || suche.trim());
+  const artOptionen = useMemo(
+    () =>
+      [...new Set(freigaben.map((f) => f.art))].map((art) => ({ wert: art, label: FREIGABE_ART_LABEL[art] })).sort((a, b) => a.label.localeCompare(b.label, "de")),
+    [freigaben],
+  );
+  const sichtbareFreigaben = useMemo(
+    () => freigaben.filter((f) => (!artFilter || f.art === artFilter) && trifftSuche(suche, [f.titel, f.meta, f.beantragtVonName])),
+    [freigaben, artFilter, suche],
+  );
+
+  const filterAktiv = Boolean(prioFilter || zustaendigFilter || ortFilter || artFilter || suche.trim());
+  function filterZuruecksetzen() {
+    setPrioFilter("");
+    setZustaendigFilter("");
+    setOrtFilter("");
+    setArtFilter("");
+    setSuche("");
+  }
+
+  function reiterWaehlen(r: AufgabenReiter) {
+    // Filter gehoeren zur Liste, nicht zur Seite: ein Ort aus "Im Team"
+    // liesse "Meine" sonst grundlos leer aussehen.
+    filterZuruecksetzen();
+    setReiter(r);
+  }
+
   const gruppen = gruppiere(sichtbar);
   const reihenfolge = ["ueberfaellig", "heute", "dieseWoche", "spaeter", "ohneTermin"] as const;
+  const zeile = (a: AufgabeDto) => (
+    <AufgabeZeile
+      key={a.id}
+      aufgabe={a}
+      benutzerListe={benutzerListe}
+      aktuelleBenutzerId={benutzerId}
+      zeigeZimmer
+      onErledigen={() => ausfuehren(() => api.aufgabeErledigen(a.id), "Aufgabe konnte nicht erledigt werden.")}
+      onZustaendigeAendern={(ids) => ausfuehren(() => api.aufgabeAktualisieren(a.id, { zustaendigIds: ids }), "Zuständigkeit konnte nicht geändert werden.")}
+      onLoeschen={() => ausfuehren(() => api.aufgabeLoeschen(a.id), "Aufgabe konnte nicht gelöscht werden.")}
+      onKlientOeffnen={(klientId) => navigation.zu("klienten", { klientId })}
+    />
+  );
 
   return (
     <div>
@@ -164,79 +252,115 @@ export function Aufgaben() {
 
       <div className="zv-seiten-kopf">
         <h2>Aufgaben</h2>
-        <button
-          className="zv-btn"
-          onClick={() => setFormularOffen(true)}
-        >
+        <button className="zv-btn" onClick={() => setFormularOffen(true)}>
           <INeu />
           Neue Aufgabe
         </button>
       </div>
 
-      {aufgaben.length > 0 && (
-        <>
-          <Filterleiste
-            ariaLabel="Aufgaben filtern und sortieren"
-            suche={{ wert: suche, onChange: setSuche, placeholder: "Titel, Einrichtung, Zimmer, Person…", ariaLabel: "Aufgaben durchsuchen" }}
-            sortierung={{
-              optionen: (Object.keys(AUFGABEN_SORTIERUNG_LABEL) as AufgabenSortierung[]).map((o) => ({ wert: o, label: AUFGABEN_SORTIERUNG_LABEL[o] })),
-              wert: sortierung,
-              onWaehlen: (o) => setSortierung(o as AufgabenSortierung),
-            }}
-            aktiv={aufgabenFilterAktiv}
-            onZuruecksetzen={() => {
-              setPrioFilter("");
-              setZugewiesenFilter("");
-              setOrtFilter("");
-              setSuche("");
-            }}
-          >
-            <OptionenFilter
-              icon={<IPrioritaetHoch />}
-              label="Priorität"
-              optionen={(Object.keys(AUFGABE_PRIORITAET_LABEL) as AufgabePrioritaet[]).map((p) => ({ wert: p, label: AUFGABE_PRIORITAET_LABEL[p] }))}
-              wert={prioFilter}
-              onWaehlen={setPrioFilter}
-            />
-            <OptionenFilter icon={<IStandort />} label="Ort" optionen={ortOptionen} wert={ortFilter} onWaehlen={setOrtFilter} />
-            <OptionenFilter icon={<IPerson />} label="Zugewiesen an" optionen={zugewiesenOptionen} wert={zugewiesenFilter} onWaehlen={setZugewiesenFilter} />
-          </Filterleiste>
-          <div className="zv-sub-inline" aria-live="polite" style={{ marginBottom: "var(--zv-space-3)" }}>
-            {sichtbar.length} {sichtbar.length === 1 ? "Aufgabe" : "Aufgaben"} · Sortiert nach {AUFGABEN_SORTIERUNG_LABEL[sortierung]}
-          </div>
-          {sichtbar.length === 0 && <Leerzustand icon={ILeerAufgaben}>Keine Aufgaben für diese Auswahl.</Leerzustand>}
-        </>
-      )}
+      <Reiterleiste
+        label="Aufgaben"
+        idPraefix="aufgaben"
+        aktiv={reiter}
+        onWahl={reiterWaehlen}
+        reiter={[
+          { wert: "meine", label: "Meine", zaehler: zaehler?.aufgaben },
+          { wert: "freigaben", label: "Freigaben", zaehler: zaehler?.freigaben },
+          { wert: "team", label: "Im Team" },
+          { wert: "erledigt", label: "Erledigt" },
+        ]}
+      />
 
-      {aufgaben.length === 0 && !fehler && (
-        <Leerzustand icon={ILeerAufgaben}>Keine offenen Aufgaben -- weder zugewiesen noch persönlich angelegt.</Leerzustand>
-      )}
-
-      {reihenfolge.map((schluessel) => {
-        const liste = gruppen[schluessel];
-        if (liste.length === 0) return null;
-        return (
-          <div key={schluessel} style={{ marginBottom: 24 }}>
-            <h3 className="zv-etagen-kopf">
-              {GRUPPEN_LABEL[schluessel]} ({liste.length})
-            </h3>
-            <div className="zv-karten-liste">
-              {liste.map((a) => (
-                <AufgabeZeile
-                  key={a.id}
-                  aufgabe={a}
-                  benutzerListe={benutzerListe}
-                  aktuelleBenutzerId={benutzerId}
-                  zeigeZimmer
-                  onErledigen={() => erledigen(a.id)}
-                  onZuweisenAendern={(zid) => zuweisenAendern(a.id, zid)}
-                  onLoeschen={() => loeschen(a.id)}
-                />
+      <div {...reiterPanelProps("aufgaben", reiter)}>
+        {reiter === "freigaben" ? (
+          <>
+            {freigaben.length > 0 && (
+              <Filterleiste
+                ariaLabel="Freigaben filtern"
+                suche={{ wert: suche, onChange: setSuche, placeholder: "Titel, Person…", ariaLabel: "Freigaben durchsuchen" }}
+                aktiv={filterAktiv}
+                onZuruecksetzen={filterZuruecksetzen}
+              >
+                <OptionenFilter icon={<IFreigabe />} label="Art" optionen={artOptionen} wert={artFilter} onWaehlen={setArtFilter} />
+              </Filterleiste>
+            )}
+            {geladen && freigaben.length === 0 && !fehler && (
+              <Leerzustand icon={ILeerFreigaben}>Nichts wartet auf Ihre Entscheidung. Hier erscheint, was Sie freigeben oder unterschreiben dürfen.</Leerzustand>
+            )}
+            {freigaben.length > 0 && sichtbareFreigaben.length === 0 && <Leerzustand icon={ILeerFreigaben}>Keine Freigaben für diese Auswahl.</Leerzustand>}
+            <div className="zv-karten-liste" style={{ "--zv-liste-spalten": "minmax(0, 2.4fr) minmax(0, 0.8fr) minmax(0, 1.4fr) auto" } as CSSProperties}>
+              {sichtbareFreigaben.map((f) => (
+                <FreigabeZeile key={`${f.art}:${f.id}`} freigabe={f} onOeffnen={() => void freigabeOeffnen(f).catch((err) => setFehler(err.message))} />
               ))}
             </div>
-          </div>
-        );
-      })}
+          </>
+        ) : (
+          <>
+            {reiter === "team" && (
+              <p className="zv-sub">Offene Aufgaben an Einrichtungen, Zimmern und Klient:innen, für die Sie nicht zuständig sind. Mit „Übernehmen“ oder „Mitmachen“ wandern sie zu „Meine“.</p>
+            )}
+            {aufgaben.length > 0 && (
+              <>
+                <Filterleiste
+                  ariaLabel="Aufgaben filtern und sortieren"
+                  suche={{ wert: suche, onChange: setSuche, placeholder: "Titel, Einrichtung, Klient:in, Person…", ariaLabel: "Aufgaben durchsuchen" }}
+                  sortierung={
+                    reiter === "erledigt"
+                      ? undefined
+                      : {
+                          optionen: (Object.keys(AUFGABEN_SORTIERUNG_LABEL) as AufgabenSortierung[]).map((o) => ({ wert: o, label: AUFGABEN_SORTIERUNG_LABEL[o] })),
+                          wert: sortierung,
+                          onWaehlen: (o) => setSortierung(o as AufgabenSortierung),
+                        }
+                  }
+                  aktiv={filterAktiv}
+                  onZuruecksetzen={filterZuruecksetzen}
+                >
+                  <OptionenFilter
+                    icon={<IPrioritaetHoch />}
+                    label="Priorität"
+                    optionen={(Object.keys(AUFGABE_PRIORITAET_LABEL) as AufgabePrioritaet[]).map((p) => ({ wert: p, label: AUFGABE_PRIORITAET_LABEL[p] }))}
+                    wert={prioFilter}
+                    onWaehlen={setPrioFilter}
+                  />
+                  <OptionenFilter icon={<IStandort />} label="Ort" optionen={ortOptionen} wert={ortFilter} onWaehlen={setOrtFilter} />
+                  {zustaendigOptionen.length > 0 && (
+                    <OptionenFilter icon={<IPerson />} label="Zuständig" optionen={zustaendigOptionen} wert={zustaendigFilter} onWaehlen={setZustaendigFilter} />
+                  )}
+                </Filterleiste>
+                <div className="zv-sub-inline" aria-live="polite" style={{ marginBottom: "var(--zv-space-3)" }}>
+                  {sichtbar.length} {sichtbar.length === 1 ? "Aufgabe" : "Aufgaben"}
+                  {reiter !== "erledigt" && ` · Sortiert nach ${AUFGABEN_SORTIERUNG_LABEL[sortierung]}`}
+                </div>
+                {sichtbar.length === 0 && <Leerzustand icon={ILeerAufgaben}>Keine Aufgaben für diese Auswahl.</Leerzustand>}
+              </>
+            )}
+
+            {geladen && aufgaben.length === 0 && !fehler && <Leerzustand icon={ILeerAufgaben}>{LEER_TEXT[reiter]}</Leerzustand>}
+
+            {reiter === "erledigt" ? (
+              <div className="zv-karten-liste" style={{ "--zv-liste-spalten": aufgabeSpalten(true) } as CSSProperties}>
+                {sichtbar.map(zeile)}
+              </div>
+            ) : (
+              reihenfolge.map((schluessel) => {
+                const liste = gruppen[schluessel];
+                if (liste.length === 0) return null;
+                return (
+                  <div key={schluessel} className="zv-aufgaben-gruppe">
+                    <h3 className="zv-etagen-kopf">
+                      {GRUPPEN_LABEL[schluessel]} ({liste.length})
+                    </h3>
+                    <div className="zv-karten-liste" style={{ "--zv-liste-spalten": aufgabeSpalten(true) } as CSSProperties}>
+                      {liste.map(zeile)}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </>
+        )}
+      </div>
 
       {formularOffen && (
         <AufgabeFormular
@@ -249,6 +373,45 @@ export function Aufgaben() {
           }}
         />
       )}
+      {unterschriftDialog}
+    </div>
+  );
+}
+
+const FREIGABE_PILL: Record<FreigabeArt, string> = {
+  storno: "zv-pill-achtung",
+  spartopf: "zv-pill-info",
+  kapazitaet: "zv-pill-info",
+  vertretung: "zv-pill-info",
+  unterschrift: "zv-pill-info",
+  rueckmeldung: "zv-pill-info",
+  rechnung: "zv-pill-offen",
+};
+
+function FreigabeZeile({ freigabe: f, onOeffnen }: { freigabe: FreigabeDto; onOeffnen: () => void }) {
+  return (
+    <div className="zv-info-karte">
+      <span className="zv-liste-zelle-titel">
+        {f.titel}
+        {f.meta && <div className="zv-sub-inline">{f.meta}</div>}
+      </span>
+      <span className="zv-liste-zelle" data-label="Art">
+        <span className={`zv-pill ${FREIGABE_PILL[f.art]}`}>{FREIGABE_ART_LABEL[f.art]}</span>
+      </span>
+      <span className="zv-liste-zelle" data-label="Beantragt">
+        {f.beantragtVonName || f.beantragtAm ? (
+          <span className="zv-sub-inline">
+            {[f.beantragtVonName, f.beantragtAm ? `am ${formatDatum(f.beantragtAm.slice(0, 10))}` : null].filter(Boolean).join(" ")}
+          </span>
+        ) : (
+          <span className="zv-sub-inline">–</span>
+        )}
+      </span>
+      <span className="zv-liste-zelle" data-label="Aktion">
+        <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={onOeffnen}>
+          {FREIGABE_AKTION_LABEL[f.art]}
+        </button>
+      </span>
     </div>
   );
 }

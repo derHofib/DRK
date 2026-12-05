@@ -29,22 +29,25 @@ export const STANDARD_ANORDNUNG: Record<string, KachelPlatz> = {
   "lage-rechnungen": { x: 8, y: 1.5, w: 2, h: 4 },
   "lage-storno": { x: 10, y: 1.5, w: 2, h: 4 },
 
-  // Heute: die Arbeitsliste breit, rechts daneben Termine und Team.
+  // Heute: die Arbeitsliste breit, rechts daneben der eigene Stapel,
+  // Termine und Team (Kachel "Meine Aufgaben" seit 05.12.2026; die Reihe
+  // ist dafuer 5 Zeilen hoeher, alles darunter rueckt mit).
   "abschnitt-heute": { x: 0, y: 5.5, w: 12, h: 1.5 },
-  "zu-erledigen": { x: 0, y: 7, w: 8, h: 10 },
-  termine: { x: 8, y: 7, w: 4, h: 7 },
-  mitarbeitende: { x: 8, y: 14, w: 4, h: 3 },
+  "zu-erledigen": { x: 0, y: 7, w: 8, h: 15 },
+  "meine-aufgaben": { x: 8, y: 7, w: 4, h: 7 },
+  termine: { x: 8, y: 14, w: 4, h: 5 },
+  mitarbeitende: { x: 8, y: 19, w: 4, h: 3 },
 
   // Belegung: freie Plätze neben der Zimmerliste, Klient:innen darunter.
-  "abschnitt-belegung": { x: 0, y: 17, w: 12, h: 1.5 },
-  "freie-zimmer": { x: 0, y: 18.5, w: 4, h: 8 },
-  zimmerliste: { x: 4, y: 18.5, w: 8, h: 8 },
-  klientenliste: { x: 0, y: 26.5, w: 12, h: 8 },
+  "abschnitt-belegung": { x: 0, y: 22, w: 12, h: 1.5 },
+  "freie-zimmer": { x: 0, y: 23.5, w: 4, h: 8 },
+  zimmerliste: { x: 4, y: 23.5, w: 8, h: 8 },
+  klientenliste: { x: 0, y: 31.5, w: 12, h: 8 },
 
   // Kasse: Saldo neben den letzten Buchungen.
-  "abschnitt-kasse": { x: 0, y: 34.5, w: 12, h: 1.5 },
-  hauskasse: { x: 0, y: 36, w: 4, h: 6 },
-  "letzte-buchungen": { x: 4, y: 36, w: 8, h: 6 },
+  "abschnitt-kasse": { x: 0, y: 39.5, w: 12, h: 1.5 },
+  hauskasse: { x: 0, y: 41, w: 4, h: 6 },
+  "letzte-buchungen": { x: 4, y: 41, w: 8, h: 6 },
 };
 
 /** Standardplatz einer Kachel; ohne Eintrag ganz unten (das Raster zieht sie hoch). */

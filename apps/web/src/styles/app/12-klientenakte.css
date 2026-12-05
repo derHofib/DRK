@@ -97,6 +97,9 @@
 }
 .zv-ueberblick-blick { order: 1; }
 .zv-ueberblick-achtung { order: 2; }
+/* Aufgaben zur Person direkt nach "Braucht Aufmerksamkeit": beides ist
+   "was steht an", der Verlauf danach ist "was war". */
+.zv-ueberblick-aufgaben { order: 2; }
 .zv-ueberblick-verlauf { order: 3; }
 .zv-ueberblick-kontakte { order: 4; }
 
