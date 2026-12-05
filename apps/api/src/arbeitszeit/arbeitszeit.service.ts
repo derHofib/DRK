@@ -587,17 +587,22 @@ export class ArbeitszeitService {
     const begruendungen = await this.ladeBegruendungen(client, benutzerId);
 
     const darfArt = benutzerId === ctx.benutzerId || (await this.rechte.hatRecht("abwesenheiten", "art-sehen"));
-    const { rows: abw } = await client.query<{ art: AbwesenheitArt; von: string; bis: string }>(
-      `SELECT art, von, bis FROM abwesenheit WHERE benutzer_id = $1 AND storniert_am IS NULL AND bis >= $2 AND von <= $3`,
+    // gutschrift kommt seit migrations/0092 vom Grund (vorher hart "alles
+    // ausser frei"); fuer frei ist sie gesperrt false, fuer urlaub/krank true.
+    const { rows: abw } = await client.query<{ art: AbwesenheitArt; von: string; bis: string; gutschrift: boolean }>(
+      `SELECT a.art, a.von, a.bis, g.gutschrift
+       FROM abwesenheit a JOIN abwesenheit_grund g ON g.schluessel = a.art
+       WHERE a.benutzer_id = $1 AND a.storniert_am IS NULL AND a.bis >= $2 AND a.von <= $3`,
       [benutzerId, ladeAb, letzter]
     );
-    const abwesenheitAm = (datum: string) => abw.find((a) => a.von <= datum && a.bis >= datum)?.art ?? null;
+    const abwesenheitAn = (datum: string) => abw.find((a) => a.von <= datum && a.bis >= datum) ?? null;
+    const abwesenheitAm = (datum: string) => abwesenheitAn(datum)?.art ?? null;
 
     // Soll je Tag: Wochenstunden / 5 an jedem Werktag Mo-Fr, der kein Feiertag
     // ist. Damit faellt ein Feiertag nicht ins Minus, und Urlaub, Krankheit und
     // Fortbildung an einem solchen Tag werden mit demselben Wert gutgeschrieben.
     // "frei" (Freizeitausgleich) bekommt keine Gutschrift: genau dafuer baut man
-    // das Konto ab.
+    // das Konto ab. Eigene Gruende legen das beim Anlegen fest (gutschrift).
     const sollAm = (datum: string): number => {
       const v = this.vertragAm(vertraege, datum);
       if (!v || v.wochenminuten === null) return 0;
@@ -606,10 +611,7 @@ export class ArbeitszeitService {
       if (feiertagName(datum, this.fassungAm(fassungen, datum).werte.bundesland)) return 0;
       return v.wochenminuten / 5;
     };
-    const gutschriftAm = (datum: string): number => {
-      const a = abwesenheitAm(datum);
-      return a && a !== "frei" ? sollAm(datum) : 0;
-    };
+    const gutschriftAm = (datum: string): number => (abwesenheitAn(datum)?.gutschrift ? sollAm(datum) : 0);
 
     const dienstJeDatum = new Map<string, DienstRoh[]>();
     for (const d of dienste) {

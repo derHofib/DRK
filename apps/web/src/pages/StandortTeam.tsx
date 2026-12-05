@@ -1,11 +1,11 @@
 import { useState } from "react";
 import {
-  ABWESENHEIT_ART_LABEL,
   type MitarbeiterProfilKollegeDto,
   type StandortTeamDto,
   type StandortTeamPersonDto,
 } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
+import { useAbwesenheitGruende } from "../listen/abwesenheitGruende";
 import { MitarbeiterProfilKarte } from "../components/MitarbeiterProfilKarte";
 import { Modal } from "../components/Modal";
 import { Profilbild } from "../components/Profilbild";
@@ -199,9 +199,9 @@ function klientenText(n: number): string {
 }
 
 /** "Abwesend heute" / "Abwesend bis Fr 27.11." -- mit Grund nur, wenn der Server ihn mitliefert. */
-function abwesendText(a: NonNullable<StandortTeamPersonDto["abwesenheit"]>): string {
+function abwesendText(a: NonNullable<StandortTeamPersonDto["abwesenheit"]>, grundLabel: (art: string) => string): string {
   // Das Label ist fuer Satzmitte gedacht ("krank"); hier steht es vorn.
-  const label = a.art ? ABWESENHEIT_ART_LABEL[a.art] : "Abwesend";
+  const label = a.art ? grundLabel(a.art) : "Abwesend";
   const vorne = label.charAt(0).toUpperCase() + label.slice(1);
   if (a.bis === heuteBerlin()) return `${vorne} heute`;
   const [jahr, monat, tag] = a.bis.split("-").map(Number);
@@ -222,6 +222,7 @@ function TeamKarte({
   onNachricht?: () => void;
   onStandortOeffnen?: (standortId: string) => void;
 }) {
+  const gruende = useAbwesenheitGruende();
   const kuerzel = p.name
     .split(/\s+/)
     .filter(Boolean)
@@ -249,7 +250,7 @@ function TeamKarte({
           {p.positionTitel && <span className="zv-team-position">{p.positionTitel}</span>}
         </div>
       </div>
-      {p.abwesenheit && <span className="zv-pill zv-pill-frist zv-team-abwesend">{abwesendText(p.abwesenheit)}</span>}
+      {p.abwesenheit && <span className="zv-pill zv-pill-frist zv-team-abwesend">{abwesendText(p.abwesenheit, gruende.label)}</span>}
       {(p.bezugKlienten > 0 || p.erreichbarkeit || p.weitereStandorte.length > 0) && (
         <ul className="zv-team-zeilen">
           {p.bezugKlienten > 0 && (

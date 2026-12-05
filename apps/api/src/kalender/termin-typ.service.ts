@@ -5,6 +5,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { isPgError } from "../common/pg-error";
 import { RechteService } from "../rechte/rechte.service";
+import { waehlbareLeistungsart } from "../stunden/leistungsart.service";
 
 const UNIQUE_VIOLATION = "23505";
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -68,6 +69,7 @@ export class TerminTypService {
     await this.verlangeRecht();
     try {
       return await this.db.withTenant(async (client) => {
+        if (eingabe.leistungsart) await waehlbareLeistungsart(client, eingabe.leistungsart);
         // Neue Typen ans Ende: wer einen Typ ergaenzt, will die gewohnte
         // Reihenfolge im Termin-Dialog nicht durcheinanderbringen.
         const { rows } = await client.query<TypZeile>(
@@ -95,6 +97,7 @@ export class TerminTypService {
     try {
       return await this.db.withTenant(async (client) => {
         const alt = await ladeTyp(client, id);
+        if (eingabe.leistungsart && eingabe.leistungsart !== alt.leistungsart) await waehlbareLeistungsart(client, eingabe.leistungsart);
         if (alt.ist_standard && eingabe.aktiv === false) {
           throw new BadRequestException("Der Standardtyp kann nicht ausgeblendet werden: Termine ohne gewählten Typ landen dort.");
         }

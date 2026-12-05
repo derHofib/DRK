@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Leistungsart, StundenbuchungDto, StundenHerkunft, StundenSummeDto } from "@zimmerakte/shared";
+import { waehlbareLeistungsart } from "./leistungsart.service";
 import { DatabaseService } from "../database/database.service";
 import { heuteBerlin } from "../common/heute";
 import { isPgError } from "../common/pg-error";
@@ -166,6 +167,7 @@ export class StundenbuchungService {
 
         const fehler = await buchbarkeitsFehler(client, benutzerId, mitarbeiterId, input.klientId, input.datum, input.minuten);
         if (fehler) throw fehler.status === 404 ? new NotFoundException(fehler.meldung) : new BadRequestException(fehler.meldung);
+        await waehlbareLeistungsart(client, input.leistungsart);
 
         const { rows } = await client.query(
           `INSERT INTO stundenbuchung (mandant_id, klient_id, mitarbeiter_id, datum, minuten, leistungsart, notiz, gebucht_von,

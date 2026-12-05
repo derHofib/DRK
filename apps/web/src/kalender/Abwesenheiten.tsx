@@ -1,16 +1,16 @@
 import { FormEvent, useState } from "react";
 import type { AbwesenheitArt, AbwesenheitDto, BenutzerListEintragDto } from "@zimmerakte/shared";
-import { ABWESENHEIT_ART_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { Modal } from "../components/Modal";
 import { IFehler, IStornieren } from "../components/icons";
 import { formatDatum } from "../format";
 import { personFarbStil } from "../personFarbe";
-import { ABWESENHEIT_ARTEN, ABWESENHEIT_LABEL, abwesenheitArt } from "./eintraege";
+import { abwesenheitArt } from "./eintraege";
+import { useAbwesenheitGruende } from "../listen/abwesenheitGruende";
 import { Zeitraumfeld } from "../components/Datumsfeld";
 
 /** Dreieck in der Farbe einer Art -- dieselbe Form wie die Statusecke der Tageszelle, damit die Legende sie erklaert. */
-/** klasse: Farbklasse aus kalenderArten().klasse oder zv-art-<abwesenheit>. */
+/** klasse: Farbklasse aus kalenderArten().klasse oder grundAnzeige().klasse. */
 export function ArtDreieck({ klasse }: { klasse: string }) {
   return <span className={`zv-art-dreieck ${klasse}`} aria-hidden="true" />;
 }
@@ -34,6 +34,7 @@ export function AbwesenheitsZeile({
   farbIndizes: Map<string, number>;
   onOeffnen: (a: AbwesenheitDto) => void;
 }) {
+  const gruende = useAbwesenheitGruende();
   if (abwesenheiten.length === 0) return null;
   return (
     <section className="zv-kal-abwesend" aria-label="Abwesenheiten in diesem Zeitraum">
@@ -51,7 +52,7 @@ export function AbwesenheitsZeile({
                   <span className="zv-person-punkt zv-kal-vorschau-punkt" aria-hidden="true" />
                 )}
                 <strong>{a.benutzer.name}</strong>
-                <span className={`zv-art-marke zv-art-${art}`}>{ABWESENHEIT_LABEL[art]}</span>
+                <span className={`zv-art-marke ${gruende.klasse(art)}`}>{gruende.label(art)}</span>
                 <span className="zv-kal-abwesend-zeit">{zeitraumText(a)}</span>
               </button>
             </li>
@@ -67,6 +68,7 @@ export function AbwesenheitDetail({ abwesenheit, onClose, onStorniert }: { abwes
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const art = abwesenheitArt(abwesenheit);
+  const gruende = useAbwesenheitGruende();
 
   async function stornieren() {
     setLaeuft(true);
@@ -81,7 +83,7 @@ export function AbwesenheitDetail({ abwesenheit, onClose, onStorniert }: { abwes
   }
 
   return (
-    <Modal titel={`${abwesenheit.benutzer.name}: ${ABWESENHEIT_LABEL[art]}`} onClose={onClose}>
+    <Modal titel={`${abwesenheit.benutzer.name}: ${gruende.label(art)}`} onClose={onClose}>
       {fehler && (
         <div className="zv-hinweis zv-hinweis-fehler" role="alert">
           <IFehler />
@@ -93,7 +95,7 @@ export function AbwesenheitDetail({ abwesenheit, onClose, onStorniert }: { abwes
         <dd>{zeitraumText(abwesenheit)}</dd>
         <dt>Art</dt>
         <dd>
-          <span className={`zv-art-marke zv-art-${art}`}>{ABWESENHEIT_LABEL[art]}</span>
+          <span className={`zv-art-marke ${gruende.klasse(art)}`}>{gruende.label(art)}</span>
           {abwesenheit.art === null && <span className="zv-sub-inline"> · Den Grund sieht nur die Leitung.</span>}
         </dd>
         {abwesenheit.notiz && (
@@ -148,6 +150,9 @@ export function AbwesenheitEintragen({
   onAngelegt: (a: AbwesenheitDto) => void;
 }) {
   const [fuer, setFuer] = useState(ichId ?? "");
+  const gruende = useAbwesenheitGruende();
+  // Neu waehlbar sind nur eingeblendete Gruende; urlaub ist gesperrt, also immer da.
+  const waehlbar = gruende.liste.filter((g) => g.aktiv);
   const [art, setArt] = useState<AbwesenheitArt>("urlaub");
   const [von, setVon] = useState(standardDatum);
   const [bis, setBis] = useState(standardDatum);
@@ -203,11 +208,11 @@ export function AbwesenheitEintragen({
         <fieldset className="zv-field zv-art-wahl">
           <legend>Art</legend>
           <div className="zv-art-wahl-optionen">
-            {ABWESENHEIT_ARTEN.map((a) => (
-              <label key={a} className={`zv-art-wahl-option${art === a ? " aktiv" : ""}`}>
-                <input type="radio" name="abw-art" value={a} checked={art === a} onChange={() => setArt(a)} />
-                <ArtDreieck klasse={`zv-art-${a}`} />
-                {ABWESENHEIT_ART_LABEL[a]}
+            {waehlbar.map((g) => (
+              <label key={g.schluessel} className={`zv-art-wahl-option${art === g.schluessel ? " aktiv" : ""}`}>
+                <input type="radio" name="abw-art" value={g.schluessel} checked={art === g.schluessel} onChange={() => setArt(g.schluessel)} />
+                <ArtDreieck klasse={gruende.klasse(g.schluessel)} />
+                {g.bezeichnung}
               </label>
             ))}
           </div>
