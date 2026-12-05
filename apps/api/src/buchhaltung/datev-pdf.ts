@@ -9,10 +9,10 @@ import { bettePdfSchriftEin } from "../common/pdf-schrift";
  * diese Datei sieht nie mehr, als in die ZIP darf.
  */
 
-const BREITE = 595.28;
+export const BREITE = 595.28;
 const HOEHE = 841.89;
-const RAND = 50;
-const GRAU = rgb(0.42, 0.42, 0.42);
+export const RAND = 50;
+export const GRAU = rgb(0.42, 0.42, 0.42);
 const LINIE = rgb(0.82, 0.82, 0.82);
 
 export function euro(cent: number): string {
@@ -26,7 +26,7 @@ export function datumDe(iso: string): string {
   return `${t}.${m}.${j}`;
 }
 
-class Blatt {
+export class Blatt {
   seite!: PDFPage;
   y = 0;
   constructor(
@@ -109,7 +109,7 @@ class Blatt {
   }
 }
 
-async function neuesBlatt(titel: string): Promise<Blatt> {
+export async function neuesBlatt(titel: string): Promise<Blatt> {
   const doc = await PDFDocument.create();
   // Fester Zeitstempel statt "jetzt": dieselben Daten ergeben dieselben Bytes.
   doc.setCreationDate(new Date(0));

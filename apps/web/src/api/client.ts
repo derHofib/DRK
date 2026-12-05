@@ -107,6 +107,17 @@ import type {
   KassenbuchUeberblickDto,
   KassenbuchungVerlaufDto,
   KassenbuchungTypDto,
+  KassenbuchTeilEingabe,
+  KassenbuchEinstellungDto,
+  KassenbuchImportDto,
+  KassenbuchImportEingabe,
+  KassenbuchImportPruefungDto,
+  KassenbuchNachArtDto,
+  KassenbuchStartwertEingabe,
+  KassenbuchUebernahmeDto,
+  KassenbuchVorgabeDto,
+  AuszahlungsplanTeilDto,
+  SpartopfAntragDto,
   KlientDetailDto,
   KlientKontaktDto,
   KlientListEintragDto,
@@ -159,12 +170,17 @@ export interface KassenbuchungAnlegenPayload {
   datum: string;
   betragCent: number;
   verwendungszweck?: string;
-  typId: string;
+  /** Bei einer Sammelbuchung (teile) leer. */
+  typId?: string;
   isoJahr?: number;
   isoWoche?: number;
   unterschriftBase64?: string;
   teilnehmerKlientIds?: string[];
   teilnehmerBenutzerIds?: string[];
+  zahlungsweg?: "bar" | "ueberweisung";
+  zahlungsvermerk?: string;
+  teile?: KassenbuchTeilEingabe[];
+  spartopfAntragId?: string;
 }
 
 /**
@@ -1006,6 +1022,46 @@ export const api = {
   hzlUebergabeEntsperren: (passwort: string) =>
     request<{ ok: true }>("/kassenbuchungen/hzl-uebergabe/entsperren", { method: "POST", body: JSON.stringify({ passwort }) }),
 
+  // Kassenbuch-Erweiterung (Migration 0094): Quittung, Plan, Spartopf, Startwert, Import.
+  kassenbuchQuittungUrl: (id: string) => blobUrl(`/kassenbuchungen/${id}/quittung`),
+  kassenbuchSammelquittungUrl: (jahr: number, kw: number, standortId: string) =>
+    blobUrl(`/kassenbuchungen/hzl-sammelquittung?jahr=${jahr}&kw=${kw}&standortId=${standortId}`),
+  kassenbuchVorgabe: (klientId: string) => request<KassenbuchVorgabeDto>(`/kassenbuchungen/klient/${klientId}/vorgabe`),
+  kassenbuchAuszahlungsplanSetzen: (klientId: string, teile: { typId: string; zweck?: string | null; betragCent: number }[]) =>
+    request<AuszahlungsplanTeilDto[]>(`/kassenbuchungen/klient/${klientId}/auszahlungsplan`, { method: "PUT", body: JSON.stringify({ teile }) }),
+  kassenbuchNachArt: (klientId: string, von?: string, bis?: string) => {
+    const q = new URLSearchParams();
+    if (von) q.set("von", von);
+    if (bis) q.set("bis", bis);
+    const t = q.toString();
+    return request<KassenbuchNachArtDto>(`/kassenbuchungen/klient/${klientId}/nach-art${t ? `?${t}` : ""}`);
+  },
+  kassenbuchNachArtPdf: (klientId: string, von?: string, bis?: string) => {
+    const q = new URLSearchParams();
+    if (von) q.set("von", von);
+    if (bis) q.set("bis", bis);
+    const t = q.toString();
+    return dateiHerunterladen(`/kassenbuchungen/klient/${klientId}/nach-art.pdf${t ? `?${t}` : ""}`, "ausgezahlt-nach-art.pdf");
+  },
+  kassenbuchSpartopfAntraege: (klientId: string) => request<SpartopfAntragDto[]>(`/kassenbuchungen/klient/${klientId}/spartopf-antraege`),
+  kassenbuchSpartopfBeantragen: (e: { klientId: string; betragCent: number; anschaffung: string; zahlungsweg: "bar" | "ueberweisung" }) =>
+    request<SpartopfAntragDto>("/kassenbuchungen/spartopf-antraege", { method: "POST", body: JSON.stringify(e) }),
+  kassenbuchSpartopfEntscheiden: (id: string, entscheidung: "freigegeben" | "abgelehnt", grund?: string) =>
+    request<SpartopfAntragDto>(`/kassenbuchungen/spartopf-antraege/${id}`, { method: "PATCH", body: JSON.stringify({ entscheidung, grund }) }),
+  kassenbuchEinstellung: () => request<KassenbuchEinstellungDto>("/kassenbuchungen/einstellung"),
+  kassenbuchEinstellungSetzen: (e: Partial<KassenbuchEinstellungDto>) =>
+    request<KassenbuchEinstellungDto>("/kassenbuchungen/einstellung", { method: "PATCH", body: JSON.stringify(e) }),
+  kassenbuchStartwert: (e: KassenbuchStartwertEingabe) =>
+    request<{ id: string }>("/kassenbuchungen/startwert", { method: "POST", body: JSON.stringify(e) }),
+  kassenbuchUebernahme: () => request<KassenbuchUebernahmeDto>("/kassenbuchungen/uebernahme"),
+  kassenbuchImportZuordnung: () =>
+    request<{ spalten: Record<string, string>; artZuordnung: Record<string, string> } | null>("/kassenbuchungen/import/zuordnung"),
+  kassenbuchImportPruefen: (e: KassenbuchImportEingabe) =>
+    request<KassenbuchImportPruefungDto>("/kassenbuchungen/import/pruefen", { method: "POST", body: JSON.stringify(e) }),
+  kassenbuchImportieren: (e: KassenbuchImportEingabe) =>
+    request<KassenbuchImportDto>("/kassenbuchungen/import", { method: "POST", body: JSON.stringify(e) }),
+  kassenbuchImportStornieren: (id: string, grund: string) =>
+    request<KassenbuchImportDto>(`/kassenbuchungen/import/${id}/storno`, { method: "POST", body: JSON.stringify({ grund }) }),
   unterschriftBildUrl: (kassenbuchungId: string) => blobUrl(`/kassenbuchungen/${kassenbuchungId}/unterschrift`),
 
   hilfeplaeneListe: (klientId: string) => request<HilfeplanDto[]>(`/hilfeplaene?klientId=${klientId}`),

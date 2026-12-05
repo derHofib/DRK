@@ -16,6 +16,7 @@ export interface KlientStammdatenInput {
   personaldokumente?: string | null;
   bankkonto?: string | null;
   iban?: string | null;
+  hzlAuszahlungsart?: "bar" | "ueberweisung" | null;
   jugendamtAdresse?: string | null;
   jugendamtSachbearbeiter?: string | null;
   jugendamtStellenzeichen?: string | null;
@@ -93,6 +94,7 @@ export class KlientStammdatenService {
         ["personaldokumente", input.personaldokumente],
         ["bankkonto", input.bankkonto],
         ["iban", input.iban],
+        ["hzl_auszahlungsart", input.hzlAuszahlungsart],
         ["jugendamt_adresse", input.jugendamtAdresse],
         ["jugendamt_sachbearbeiter", input.jugendamtSachbearbeiter],
         ["jugendamt_stellenzeichen", input.jugendamtStellenzeichen],

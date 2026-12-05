@@ -158,6 +158,10 @@ import {
   Square,
   ArrowLeftRight,
   type LucideProps,
+  PiggyBank,
+  Landmark,
+  Printer,
+  ArrowRightLeft,
 } from "lucide-react";
 import type { ComponentType } from "react";
 
@@ -435,3 +439,9 @@ export const IAnsichtKarten = baue(LayoutGrid);
 export const IAnsichtKompakt = baue(Rows3);
 export const IAnsichtStandort = baue(Building2);
 export const IAnsichtBelegung = baue(BedDouble);
+
+// Kassenbuch-Erweiterung (Migration 0094): Spartopf, Überweisung, Quittung drucken, Umbuchung.
+export const ISpartopf = baue(PiggyBank);
+export const IUeberweisung = baue(Landmark);
+export const IDrucken = baue(Printer);
+export const IUmbuchung = baue(ArrowRightLeft);

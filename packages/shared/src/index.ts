@@ -135,6 +135,8 @@ export interface EinstellungenRechteDto {
   buchhaltung: boolean;
   /** Kassenbuch → DATEV-Export -- buchhaltung.datev-export. */
   datevExport: boolean;
+  /** Startwerte und Import aus dem Vorsystem -- kassenbuch.startwert (migrations/0094). */
+  kassenbuchUebernahme: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -843,6 +845,8 @@ export interface KlientStammdatenDto {
   personaldokumente: string | null;
   bankkonto: string | null;
   iban: string | null;
+  /** Wie HZL ausgezahlt wird -- Vorgabe für den Zahlungsweg im Kassenbuch. */
+  hzlAuszahlungsart: "bar" | "ueberweisung";
   jugendamtAdresse: string | null;
   jugendamtSachbearbeiter: string | null;
   jugendamtStellenzeichen: string | null;
@@ -906,7 +910,20 @@ export interface KassenbuchungTypDto {
   kommentarPflicht: boolean;
   istHzl: boolean;
   aktiv: boolean;
+  /** Rolle im Spartopf: Spargeld (ansparen) bzw. Anschaffung aus Erspartem (auszahlen). */
+  spartopf: KassenbuchSpartopfRolle | null;
 }
+
+export type KassenbuchSpartopfRolle = "ansparen" | "auszahlen";
+export type KassenbuchZahlungsweg = "bar" | "ueberweisung" | "umbuchung";
+export type KassenbuchTopf = "verfuegbar" | "angespart";
+export type KassenbuchHerkunft = "erfasst" | "startwert" | "import";
+
+export const ZAHLUNGSWEG_LABEL: Record<KassenbuchZahlungsweg, string> = {
+  bar: "Bar",
+  ueberweisung: "Überweisung",
+  umbuchung: "Umbuchung",
+};
 
 export interface KassenbuchungTeilnehmerDto {
   klientId: string | null;
@@ -952,7 +969,8 @@ export interface KassenbuchungDto {
   datum: string;
   betragCent: number;
   verwendungszweck: string;
-  typId: string;
+  /** null nur beim Startwert (Übernahme eines Bestands, keine Geldbewegung). */
+  typId: string | null;
   typBezeichnung: string;
   istHzl: boolean;
   isoJahr: number | null;
@@ -963,6 +981,19 @@ export interface KassenbuchungDto {
   gebuchtVonName: string | null;
   teilnehmer: KassenbuchungTeilnehmerDto[];
   offenerStornoantrag: OffenerStornoantragDto | null;
+  zahlungsweg: KassenbuchZahlungsweg;
+  zahlungsvermerk: string | null;
+  topf: KassenbuchTopf;
+  herkunft: KassenbuchHerkunft;
+  /** Bei Import: Dateiname und Zeile der Quelle. */
+  importDatei: string | null;
+  importZeile: number | null;
+  /** Sammelbuchung: Klammer, Nummer des Teils (Umbuchungspaar teilt sie), Kopf = Teil 1 im Topf verfügbar. */
+  sammelId: string | null;
+  sammelPos: number | null;
+  istSammelKopf: boolean;
+  /** Spartopf-Rolle des Typs (Spargeld / Anschaffung aus Erspartem). */
+  spartopfRolle: KassenbuchSpartopfRolle | null;
   /**
    * Darf die angemeldete Person ueber den offenen Storno-Antrag entscheiden?
    * Recht kassenbuch.storno-entscheiden UND nicht selbst gebucht (Vier-Augen,
@@ -987,6 +1018,12 @@ export interface KassenbuchKontoDto {
   standVorherCent: number;
   anzahlBuchungen: number;
   letzteBuchung: string | null;
+  /** Topf „angespart“ (Spargeld auf dem Trägerkonto); standCent ist nur „verfügbar“. */
+  angespartCent: number;
+  /** Startwert gesetzt (oder Import vorhanden)? false = „Startwert fehlt“ nur relevant, wenn vor dem Stichtag aufgenommen. */
+  hatStartwert: boolean;
+  /** Erste Belegung (Aufnahme), für die Übernahme-Übersicht. */
+  aufnahme: string | null;
 }
 
 /** Hauskasse (Standort-Buchungen: Spaßgeld, Ausflüge) eines Hauses. */
@@ -997,6 +1034,7 @@ export interface KassenbuchHauskasseDto {
   /** Stand vor dem Stichtag `vor` (exklusiv), 0 ohne Stichtag. */
   standVorherCent: number;
   anzahlBuchungen: number;
+  hatStartwert: boolean;
 }
 
 /** Alles, was der Kopf des Kassenbuchs auf einmal braucht. */
@@ -1005,6 +1043,160 @@ export interface KassenbuchUeberblickDto {
   hauskassen: KassenbuchHauskasseDto[];
   /** Offene Storno-Antraege, unabhaengig vom gewaehlten Monat. */
   offeneStornoantraege: KassenbuchungDto[];
+  /** Spartopf-Anträge, über die die angemeldete Person entscheiden darf. */
+  offeneSpartopfAntraege: SpartopfAntragDto[];
+  /** Summe aller Spartöpfe (Verwahrgeld auf dem Trägerkonto). */
+  spartoepfeCent: number;
+}
+
+export type SpartopfAntragStatus = "beantragt" | "freigegeben" | "abgelehnt" | "ausgezahlt";
+
+export interface SpartopfAntragDto {
+  id: string;
+  klientId: string;
+  klientName: string;
+  betragCent: number;
+  anschaffung: string;
+  zahlungsweg: "bar" | "ueberweisung";
+  status: SpartopfAntragStatus;
+  beantragtVonName: string | null;
+  beantragtAm: string;
+  entschiedenVonName: string | null;
+  entschiedenAm: string | null;
+  ablehnungGrund: string | null;
+  kassenbuchungId: string | null;
+  /** Recht kassenbuch.spartopf-freigeben UND nicht selbst beantragt. */
+  darfEntscheiden: boolean;
+}
+
+export interface KassenbuchEinstellungDto {
+  spartopfFreigabe: boolean;
+  uebernahmeStichtag: string | null;
+}
+
+/** Ein Teil einer Sammelbuchung beim Anlegen. */
+export interface KassenbuchTeilEingabe {
+  typId: string;
+  betragCent: number;
+  verwendungszweck?: string;
+}
+
+/** Was das Buchungsformular zu einer Person wissen muss (Vorgabe aus der Akte). */
+export interface KassenbuchVorgabeDto {
+  hzlAuszahlungsart: "bar" | "ueberweisung";
+  ibanKurz: string | null;
+  kontoinhaber: string | null;
+  plan: AuszahlungsplanTeilDto[];
+  angespartCent: number;
+  /** Stichtag des Startwerts -- davor kann nicht gebucht werden. */
+  startwertStichtag: string | null;
+  spartopfFreigabe: boolean;
+}
+
+export interface AuszahlungsplanTeilDto {
+  typId: string;
+  typBezeichnung: string;
+  zweck: string | null;
+  betragCent: number;
+  spartopfRolle: KassenbuchSpartopfRolle | null;
+  istHzl: boolean;
+}
+
+/** „Ausgezahlt nach Art“ in der Akte -- beim Lesen gerechnet. */
+export interface KassenbuchNachArtDto {
+  von: string | null;
+  bis: string | null;
+  arten: { typId: string; bezeichnung: string; ausgabenCent: number; vortragCent: number }[];
+  ausgabenCent: number;
+  einnahmenCent: number;
+  angespartCent: number;
+  /** Ab wann gezählt wird, wenn „seit Aufnahme“ gewählt ist (Stichtag ohne Vortrag). */
+  hinweis: string | null;
+}
+
+export interface KassenbuchStartwertEingabe {
+  klientId?: string;
+  standortId?: string;
+  stichtag: string;
+  standCent: number;
+  angespartCent?: number;
+  herkunftText: string;
+  vortrag?: { typId: string; seit: string; betragCent: number }[];
+}
+
+export interface KassenbuchUebernahmeZeileDto {
+  art: "klient" | "hauskasse";
+  id: string;
+  name: string;
+  standortName: string | null;
+  aufnahme: string | null;
+  startwert: { id: string; datum: string; standCent: number; angespartCent: number } | null;
+  importierteBuchungen: number;
+  ersteErfassteBuchung: string | null;
+}
+
+export interface KassenbuchUebernahmeDto {
+  stichtag: string | null;
+  zeilen: KassenbuchUebernahmeZeileDto[];
+  importe: KassenbuchImportDto[];
+}
+
+export interface KassenbuchImportDto {
+  id: string;
+  dateiname: string;
+  zeilen: number;
+  importiert: number;
+  vonName: string | null;
+  am: string;
+  storniertAm: string | null;
+  /** Schon an DATEV gegangen? Dann nur noch Buchung für Buchung stornierbar. */
+  anDatev: boolean;
+}
+
+/** Eine Zeile aus der Datei, Spalten schon zugeordnet (Text wie in der Datei). */
+export interface KassenbuchImportZeileEingabe {
+  zeile: number;
+  datum: string;
+  person: string;
+  art: string;
+  zweck?: string;
+  betrag: string;
+  zahlungsweg?: string;
+}
+
+export interface KassenbuchImportEingabe {
+  dateiname: string;
+  zeilen: KassenbuchImportZeileEingabe[];
+  /** Unbekannte Art aus der Datei → vorhandener Typ. */
+  artZuordnung: Record<string, string>;
+  /** Fester Zahlungsweg, falls keine Spalte zugeordnet ist. */
+  zahlungswegFest: "bar" | "ueberweisung";
+  /** Spaltenzuordnung, nur gemerkt für den nächsten Import. */
+  spalten: Record<string, string>;
+  /** Einnahme/Ausgabe: true = positive Beträge in der Datei sind Auszahlungen. */
+  positivIstAusgabe: boolean;
+}
+
+export interface KassenbuchImportPruefZeileDto {
+  zeile: number;
+  status: "gruen" | "gelb" | "rot";
+  meldung: string | null;
+  datum: string | null;
+  klientId: string | null;
+  klientName: string | null;
+  typId: string | null;
+  typBezeichnung: string | null;
+  betragCent: number | null;
+  zahlungsweg: "bar" | "ueberweisung";
+  zweck: string;
+}
+
+export interface KassenbuchImportPruefungDto {
+  zeilen: KassenbuchImportPruefZeileDto[];
+  gruen: number;
+  gelb: number;
+  rot: number;
+  unbekannteArten: string[];
 }
 
 /** Herkunft und Weg einer Buchung fuer die Detailansicht. */
@@ -1046,6 +1238,17 @@ export interface WochenuebersichtEintragDto {
   letzterHzlBetragCent: number | null;
   /** Saldo aller nicht stornierten Buchungen dieser Klient:in (Barbetrag). */
   saldoCent: number;
+  /** Vorgabe aus der Akte (Stammdaten → HZL-Auszahlung). */
+  hzlAuszahlungsart: "bar" | "ueberweisung";
+  /** IBAN gekürzt (letzte 4 Stellen), null ohne IBAN. */
+  ibanKurz: string | null;
+  kontoinhaber: string | null;
+  /** Auszahlungsplan der Akte (leer = nur HZL). */
+  plan: AuszahlungsplanTeilDto[];
+  zahlungsweg: KassenbuchZahlungsweg | null;
+  sammelId: string | null;
+  /** Summe der Sammelbuchung (bezahlt) bzw. null. */
+  summeCent: number | null;
 }
 
 export interface KostenuebernahmeDto {
@@ -4519,6 +4722,10 @@ export interface DatevEinstellungDto {
   namensregel: DatevNamensregel;
   kost2Aktenzeichen: boolean;
   festschreiben: boolean;
+  /** Bankkonto (Trägerkonto) für Überweisungen -- statt Kassenkonto (Migration 0094). */
+  bankkonto: number | null;
+  /** Importierte Buchungen vor diesem Tag gehen nie an DATEV (Altbestand). */
+  datevAb: string | null;
 }
 
 export interface DatevKassenkontoDto {

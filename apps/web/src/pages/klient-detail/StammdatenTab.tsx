@@ -10,6 +10,7 @@ import { api } from "../../api/client";
 import { Modal } from "../../components/Modal";
 import {
   IAufklappen,
+  IAuszahlen,
   IAuszug,
   IBearbeiten,
   IEinziehen,
@@ -17,10 +18,12 @@ import {
   IGeplant,
   ILoeschen,
   ISpeichern,
+  IUeberweisung,
   IWarteliste,
 } from "../../components/icons";
 import { formatDatum, heuteBerlin } from "../../format";
 import { Datumsfeld, Zeitraumfeld } from "../../components/Datumsfeld";
+import { AuszahlungsplanKarte } from "../../components/kassenbuch/AuszahlungsplanKarte";
 
 export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto; onGeaendert: () => void }) {
   const [aktuelleKostenuebernahme, setAktuelleKostenuebernahme] = useState<KostenuebernahmeDto | null | undefined>(
@@ -374,6 +377,7 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
       felder={WEITERE_INFO_FELDER}
       stammdaten={klient.stammdaten}
       onGeaendert={onGeaendert}
+      mitAuszahlung
     />
     <StammdatenAbschnitt
       klientId={klient.id}
@@ -524,9 +528,16 @@ function StammdatenAbschnitt({
   benutzerListe,
   onGeaendert,
   standardOffen = true,
+  mitAuszahlung = false,
 }: {
   klientId: string;
   titel: string;
+  /**
+   * „HZL-Auszahlung“ bar/Überweisung oben in „Weitere Informationen“, direkt
+   * ueber Bankkonto/IBAN (Wunsch 05.12.2026): die Vorgabe fuer jede Auszahlung
+   * im Kassenbuch. Darunter der Auszahlungsplan.
+   */
+  mitAuszahlung?: boolean;
   /** Gesundheit startet zu: Art.-9-Daten nicht nebenbei auf dem Bildschirm (Konzept klienten-ansicht, 3.2). */
   standardOffen?: boolean;
   felder: StammdatenFeld[];
@@ -537,11 +548,14 @@ function StammdatenAbschnitt({
   const [bearbeitenOffen, setBearbeitenOffen] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const [wirdGespeichert, setWirdGespeichert] = useState(false);
+  const auszahlungsart = stammdaten?.hzlAuszahlungsart ?? "bar";
+  const [artWahl, setArtWahl] = useState<"bar" | "ueberweisung">(auszahlungsart);
 
   async function speichern(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const payload: Record<string, string> = {};
+    if (mitAuszahlung) payload.hzlAuszahlungsart = artWahl;
     for (const f of felder) {
       const wert = String(form.get(f.key) ?? "");
       // "Nicht zugeordnet" beim Bezugsbetreuer wird bewusst NICHT
@@ -555,7 +569,7 @@ function StammdatenAbschnitt({
     setFehler(null);
     setWirdGespeichert(true);
     try {
-      await api.klientStammdatenSetzen(klientId, payload);
+      await api.klientStammdatenSetzen(klientId, payload as Parameters<typeof api.klientStammdatenSetzen>[1]);
       setBearbeitenOffen(false);
       onGeaendert();
     } catch (err) {
@@ -572,12 +586,27 @@ function StammdatenAbschnitt({
         <IAufklappen />
       </summary>
       <div className="zv-stammdaten-gruppe-kopf">
-        <button className="zv-link-btn" onClick={() => setBearbeitenOffen(true)}>
+        <button
+          className="zv-link-btn"
+          onClick={() => {
+            setArtWahl(auszahlungsart);
+            setBearbeitenOffen(true);
+          }}
+        >
           <IBearbeiten />
           Bearbeiten
         </button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 220px) minmax(0, 1fr)", rowGap: 10, columnGap: 12, fontSize: 14 }}>
+        {mitAuszahlung && (
+          <div style={{ display: "contents" }}>
+            <div style={{ color: "var(--zv-text-muted)" }}>HZL-Auszahlung</div>
+            <div data-pruef="hzl-auszahlungsart">
+              {auszahlungsart === "ueberweisung" ? "Überweisung" : "Bar"}
+              {auszahlungsart === "ueberweisung" && !stammdaten?.iban && <span className="zv-kb-klein"> · IBAN fehlt noch</span>}
+            </div>
+          </div>
+        )}
         {felder.map((f) => (
           <div key={f.key} style={{ display: "contents" }}>
             <div style={{ color: "var(--zv-text-muted)" }}>{f.label}</div>
@@ -587,6 +616,7 @@ function StammdatenAbschnitt({
           </div>
         ))}
       </div>
+      {mitAuszahlung && <AuszahlungsplanKarte klientId={klientId} auszahlungsart={auszahlungsart} />}
 
       {bearbeitenOffen && (
         <Modal titel={titel} onClose={() => setBearbeitenOffen(false)}>
@@ -595,6 +625,35 @@ function StammdatenAbschnitt({
               <div className="zv-hinweis zv-hinweis-fehler">
                 <IFehler />
                 {fehler}
+              </div>
+            )}
+            {mitAuszahlung && (
+              <div className="zv-field">
+                <label id="sf-hzl-auszahlung">HZL-Auszahlung</label>
+                <div className="zv-kb-weg" role="radiogroup" aria-labelledby="sf-hzl-auszahlung">
+                  {(
+                    [
+                      ["bar", "Bar", "aus der Kasse, mit Unterschrift", <IAuszahlen key="b" />],
+                      ["ueberweisung", "Überweisung", "auf das Konto unten", <IUeberweisung key="u" />],
+                    ] as const
+                  ).map(([wert, text, klein, icon]) => (
+                    <button
+                      key={wert}
+                      type="button"
+                      role="radio"
+                      aria-checked={artWahl === wert}
+                      className={artWahl === wert ? "zv-kb-art-wahl active" : "zv-kb-art-wahl"}
+                      onClick={() => setArtWahl(wert)}
+                    >
+                      {icon}
+                      <span>
+                        <strong>{text}</strong>
+                        <small>{klein}</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <span className="zv-kb-hinweiszeile">Vorgabe für jede Auszahlung im Kassenbuch, dort im Einzelfall änderbar.</span>
               </div>
             )}
             {felder.map((f) => (

@@ -15,6 +15,7 @@ export interface KassenbuchungTypDto {
   kommentarPflicht: boolean;
   istHzl: boolean;
   aktiv: boolean;
+  spartopf: "ansparen" | "auszahlen" | null;
 }
 
 function zuDto(r: {
@@ -23,11 +24,13 @@ function zuDto(r: {
   kommentar_pflicht: boolean;
   ist_hzl: boolean;
   aktiv: boolean;
+  spartopf?: "ansparen" | "auszahlen" | null;
 }): KassenbuchungTypDto {
   return {
     id: r.id,
     bezeichnung: r.bezeichnung,
     kommentarPflicht: r.kommentar_pflicht,
+    spartopf: r.spartopf ?? null,
     istHzl: r.ist_hzl,
     aktiv: r.aktiv,
   };
@@ -49,7 +52,7 @@ export class KassenbuchungTypService {
   async findeAlle(): Promise<KassenbuchungTypDto[]> {
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(
-        `SELECT id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv
+        `SELECT id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv, spartopf
          FROM kassenbuchung_typ
          ORDER BY ist_hzl DESC, bezeichnung`
       );
@@ -70,7 +73,7 @@ export class KassenbuchungTypService {
         const { rows } = await client.query(
           `INSERT INTO kassenbuchung_typ (mandant_id, bezeichnung, kommentar_pflicht)
            VALUES ($1, $2, $3)
-           RETURNING id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv`,
+           RETURNING id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv, spartopf`,
           [ctx.mandantId, input.bezeichnung, input.kommentarPflicht]
         );
         return zuDto(rows[0]);
@@ -119,7 +122,7 @@ export class KassenbuchungTypService {
                kommentar_pflicht = COALESCE($2, kommentar_pflicht),
                aktiv = COALESCE($3, aktiv)
            WHERE id = $4
-           RETURNING id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv`,
+           RETURNING id, bezeichnung, kommentar_pflicht, ist_hzl, aktiv, spartopf`,
           [input.bezeichnung ?? null, input.kommentarPflicht ?? null, input.aktiv ?? null, id]
         );
         return zuDto(rows[0]);

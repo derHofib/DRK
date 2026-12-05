@@ -1,4 +1,4 @@
-import type { KassenbuchungDto } from "@zimmerakte/shared";
+import type { KassenbuchungDto, WochenuebersichtEintragDto } from "@zimmerakte/shared";
 import { formatBetrag } from "../../format";
 
 /**
@@ -25,11 +25,15 @@ export function formatMitVorzeichen(cent: number): string {
  * sich wie sein Kontostand. Stornierte tragen keinen Stand.
  */
 export function laufendeStaende(buchungen: KassenbuchungDto[], anfangCent: number): Map<string, number> {
-  const chronologisch = [...buchungen].sort((a, b) => a.datum.localeCompare(b.datum) || a.belegnummer - b.belegnummer);
+  // Startwert zuerst: er ist der Bestand am Stichtag, vor allem anderen.
+  const chronologisch = [...buchungen].sort(
+    (a, b) => a.datum.localeCompare(b.datum) || Number(b.herkunft === "startwert") - Number(a.herkunft === "startwert") || a.belegnummer - b.belegnummer
+  );
   const staende = new Map<string, number>();
   let stand = anfangCent;
   for (const b of chronologisch) {
-    if (b.storniert) continue;
+    // Der Spartopf (angespart) hat einen eigenen Stand, er zaehlt nicht zum verfuegbaren Geld.
+    if (b.storniert || b.topf === "angespart") continue;
     stand += b.betragCent;
     staende.set(b.id, stand);
   }
@@ -61,7 +65,7 @@ export function nachTagen(buchungen: KassenbuchungDto[]): Buchungstag[] {
     .map(([datum, liste]) => ({
       datum,
       buchungen: liste.sort((a, b) => b.belegnummer - a.belegnummer),
-      summeCent: liste.filter((b) => !b.storniert).reduce((s, b) => s + b.betragCent, 0),
+      summeCent: liste.filter((b) => !b.storniert && b.topf !== "angespart").reduce((s, b) => s + b.betragCent, 0),
     }));
 }
 
@@ -105,4 +109,82 @@ export function montagDerWoche(jahr: number, woche: number): string {
 export function wochenSpanne(montag: string, sonntag: string): string {
   const kurz = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
   return `${kurz(montag)}–${kurz(sonntag)}`;
+}
+
+/**
+ * Eine Zeile der Liste: eine Einzelbuchung oder eine Sammelbuchung mit ihren
+ * Teilen (Konzept Teil 2). Die Sammelbuchung traegt die Felder ihres Kopfs
+ * (Teil 1: Unterschrift, Storno-Antrag, Belegnummer) und als Betrag die
+ * Wirkung auf das verfuegbare Geld der Person -- Spargeld eingeschlossen,
+ * denn es verlaesst den verfuegbaren Topf.
+ */
+export type KassenbuchEintrag = KassenbuchungDto & { teile: KassenbuchungDto[] };
+
+export function zusammenfassen(buchungen: KassenbuchungDto[]): KassenbuchEintrag[] {
+  const gruppen = new Map<string, KassenbuchungDto[]>();
+  const ergebnis: KassenbuchEintrag[] = [];
+  for (const b of buchungen) {
+    if (!b.sammelId) {
+      ergebnis.push({ ...b, teile: [] });
+      continue;
+    }
+    const g = gruppen.get(b.sammelId);
+    if (g) g.push(b);
+    else {
+      const neu = [b];
+      gruppen.set(b.sammelId, neu);
+      // Platzhalter an der Stelle des ersten Teils, wird unten gefuellt.
+      ergebnis.push({ ...b, id: `sammel:${b.sammelId}`, teile: neu });
+    }
+  }
+  return ergebnis.map((e) => {
+    if (e.teile.length === 0) return e;
+    const teile = [...e.teile].sort((a, b) => (a.sammelPos ?? 0) - (b.sammelPos ?? 0) || (a.topf === "verfuegbar" ? -1 : 1));
+    const kopf = teile.find((t) => t.istSammelKopf) ?? teile[0];
+    return {
+      ...kopf,
+      betragCent: teile.filter((t) => t.topf === "verfuegbar").reduce((s, t) => s + t.betragCent, 0),
+      zahlungsweg: teile.find((t) => t.zahlungsweg !== "umbuchung")?.zahlungsweg ?? kopf.zahlungsweg,
+      verwendungszweck: teile.map((t) => t.typBezeichnung).filter((v, i, a) => a.indexOf(v) === i).join(" · "),
+      teile,
+    };
+  });
+}
+
+/** Teile fuer die Anzeige: das Umbuchungspaar (verfuegbar/angespart) ist EIN Teil. */
+export function sichtbareTeile(e: KassenbuchEintrag): KassenbuchungDto[] {
+  return e.teile.filter((t) => !(t.zahlungsweg === "umbuchung" && t.topf === "angespart"));
+}
+
+/** "KB-00090-2" fuer Teil 2 einer Sammelbuchung. */
+export function teilNummer(beleg: string, pos: number | null): string {
+  return pos ? `${beleg}-${pos}` : beleg;
+}
+
+/** Quittung in einem neuen Tab: das Fenster sofort im Klick oeffnen, sonst blockt der Browser es nach dem Laden. */
+export async function quittungOeffnen(buchungId: string, ladeUrl: (id: string) => Promise<string>): Promise<void> {
+  const fenster = window.open("", "_blank");
+  try {
+    const url = await ladeUrl(buchungId);
+    if (fenster) fenster.location.href = url;
+    else window.location.href = url;
+  } catch (err) {
+    fenster?.close();
+    throw err;
+  }
+}
+
+/** Cent aus einer Eingabe wie "20,50" -- NaN, wenn nicht lesbar. */
+export function centAusEingabe(text: string): number {
+  const roh = text.trim();
+  // "1.234,50" (deutsch) oder "20.50": Punkte nur entfernen, wenn ein Komma da ist.
+  const t = roh.includes(",") ? roh.replace(/\./g, "").replace(",", ".") : roh;
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return Number.NaN;
+  return Math.round(Number(t) * 100);
+}
+
+/** Vorschlag fuer die HZL-Woche: Summe des Auszahlungsplans, sonst die letzte HZL. */
+export function hzlVorschlagCent(e: WochenuebersichtEintragDto): number | null {
+  if (e.plan.length > 0) return e.plan.reduce((s, t) => s + t.betragCent, 0);
+  return e.letzterHzlBetragCent;
 }

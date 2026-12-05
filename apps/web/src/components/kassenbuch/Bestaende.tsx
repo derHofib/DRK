@@ -40,6 +40,15 @@ export function Bestaende({ ueberblick, hinweis }: { ueberblick: KassenbuchUeber
             {haeuser.length} {haeuser.length === 1 ? "Haus" : "Häuser"}
           </dd>
         </div>
+        {(ueberblick?.spartoepfeCent ?? 0) !== 0 && (
+          <div>
+            <dt>Spartöpfe</dt>
+            <dd className="zv-mono" data-pruef="bestand-spartoepfe">
+              {zahl(ueberblick!.spartoepfeCent)}
+            </dd>
+            <dd className="zv-kb-rechnung-fuss">auf dem Trägerkonto, nicht in der Kasse</dd>
+          </div>
+        )}
         <div className="zv-kb-rechnung-ende">
           <dt>Stand unter null</dt>
           <dd className={`zv-mono${unterNull > 0 ? " zv-kb-negativ" : ""}`}>{ueberblick ? unterNull : "…"}</dd>

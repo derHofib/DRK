@@ -114,11 +114,13 @@ describe("Kassenbuch-Typen: Verwaltung, Rollen-Gate, Pflicht-Verhalten", () => {
     };
   }
 
-  it("legt einem frisch angelegten Mandanten automatisch die drei Standardtypen an", async () => {
+  // Seit Migration 0094 sechs: dazu Stromgeld, Spargeld (Spartopf ansparen)
+  // und Anschaffung aus Erspartem (Spartopf auszahlen).
+  it("legt einem frisch angelegten Mandanten automatisch die Standardtypen an", async () => {
     const res = await als(tokenBereichsleitung).get("/kassenbuchungstypen");
     expect(res.status).toBe(200);
     const bezeichnungen = res.body.map((t: { bezeichnung: string }) => t.bezeichnung).sort();
-    expect(bezeichnungen).toEqual(["Einzahlung", "HZL", "Sonstiges"]);
+    expect(bezeichnungen).toEqual(["Anschaffung aus Erspartem", "Einzahlung", "HZL", "Sonstiges", "Spargeld", "Stromgeld"]);
 
     const hzl = res.body.find((t: { bezeichnung: string }) => t.bezeichnung === "HZL");
     expect(hzl.istHzl).toBe(true);

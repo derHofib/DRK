@@ -1,15 +1,31 @@
+import { useState } from "react";
 import type { KassenbuchungDto } from "@zimmerakte/shared";
 import { formatBelegnummer } from "@zimmerakte/shared";
 import { AktionsMenue } from "../AktionsMenue";
-import { IAblehnen, IDokument, IGenehmigen, IStornieren, ISOffen, ISStorniert, IUnterschrift } from "../icons";
+import {
+  IAblehnen,
+  IAufklappen,
+  IDokument,
+  IDrucken,
+  IGenehmigen,
+  ISpartopf,
+  IStornieren,
+  ISOffen,
+  ISStorniert,
+  IUeberweisung,
+  IUnterschrift,
+  IZuklappen,
+} from "../icons";
 import { formatBetrag } from "../../format";
-import { formatMitVorzeichen, nachTagen, tagTitel } from "./kassenbuch-logik";
+import { formatMitVorzeichen, nachTagen, sichtbareTeile, tagTitel, teilNummer, zusammenfassen, type KassenbuchEintrag } from "./kassenbuch-logik";
 
 export interface BuchungsAktionen {
   oeffnen: (b: KassenbuchungDto) => void;
   stornoBeantragen: (b: KassenbuchungDto) => void;
   stornoGenehmigen: (b: KassenbuchungDto) => void;
   stornoAblehnen: (b: KassenbuchungDto) => void;
+  /** Quittung bzw. Auszahlungsbeleg als PDF (nur erfasste Buchungen). */
+  quittung?: (b: KassenbuchungDto) => void;
 }
 
 /**
@@ -43,7 +59,8 @@ export function BuchungsListe({
   ausgewaehltId?: string | null;
   label: string;
 }) {
-  const tage = nachTagen(buchungen);
+  // Sammelbuchungen als EINE Zeile mit aufklappbaren Teilen (Konzept Teil 2).
+  const tage = nachTagen(zusammenfassen(buchungen)) as { datum: string; buchungen: KassenbuchEintrag[]; summeCent: number }[];
   const mitStand = staende !== undefined;
   return (
     <div className={`zv-kb-liste${mitStand ? " zv-kb-mit-stand" : ""}${bezug === "keiner" ? " zv-kb-ohne-bezug" : ""}`} role="list" aria-label={label}>
@@ -65,7 +82,7 @@ export function BuchungsListe({
                 key={b.id}
                 b={b}
                 bezug={bezug}
-                stand={staende?.get(b.id)}
+                stand={staende?.get(b.teile.length ? (b.teile.find((t) => t.istSammelKopf)?.id ?? b.id) : b.id) ?? staendeSammel(staende, b)}
                 mitStand={mitStand}
                 aktionen={aktionen}
                 ausgewaehlt={ausgewaehltId === b.id}
@@ -78,6 +95,14 @@ export function BuchungsListe({
   );
 }
 
+/** Stand nach einer Sammelbuchung = Stand nach ihrem letzten Teil im Topf verfuegbar. */
+function staendeSammel(staende: Map<string, number> | undefined, b: KassenbuchEintrag): number | undefined {
+  if (!staende || b.teile.length === 0) return undefined;
+  let stand: number | undefined;
+  for (const t of b.teile) if (staende.has(t.id)) stand = staende.get(t.id);
+  return stand;
+}
+
 function BuchungsZeile({
   b,
   bezug,
@@ -86,7 +111,7 @@ function BuchungsZeile({
   aktionen,
   ausgewaehlt,
 }: {
-  b: KassenbuchungDto;
+  b: KassenbuchEintrag;
   bezug: "person" | "haus" | "keiner";
   stand: number | undefined;
   mitStand: boolean;
@@ -98,8 +123,12 @@ function BuchungsZeile({
   const typ = b.istHzl && b.isoWoche ? `${b.typBezeichnung} KW ${b.isoWoche}` : b.typBezeichnung;
   const teilnehmer =
     b.teilnehmer.length === 0 ? null : b.teilnehmer.length === 1 ? b.teilnehmer[0].name : `${b.teilnehmer.length} Teilnehmende`;
+  const [offen, setOffen] = useState(false);
+  const teile = sichtbareTeile(b);
+  const beleg = formatBelegnummer(b.belegnummer);
   const klasse = ["zv-kb-zeile", b.storniert ? "zv-kb-storniert" : "", ausgewaehlt ? "zv-kb-ausgewaehlt" : ""].filter(Boolean).join(" ");
   return (
+    <>
     <li className={klasse}>
       <span className="zv-kb-beleg zv-mono">{formatBelegnummer(b.belegnummer)}</span>
       {name !== null && <span className="zv-kb-name">{name ?? "–"}</span>}
@@ -110,7 +139,40 @@ function BuchungsZeile({
         <button type="button" className="zv-kb-oeffnen" onClick={() => aktionen.oeffnen(b)}>
           {b.verwendungszweck || b.typBezeichnung}
         </button>
-        <span className="zv-pill zv-kb-typ">{typ}</span>
+        {teile.length > 0 ? (
+          // Eigener Knopf ueber der Zeilenflaeche (z-index wie das Menue):
+          // klappt die Teile auf, statt die Buchung zu oeffnen.
+          <button
+            type="button"
+            className="zv-pill zv-kb-teile-knopf"
+            aria-expanded={offen}
+            aria-label={`${teile.length} Teile von ${beleg} ${offen ? "zuklappen" : "aufklappen"}`}
+            onClick={() => setOffen((o) => !o)}
+          >
+            {teile.length} Teile
+            {offen ? <IZuklappen /> : <IAufklappen />}
+          </button>
+        ) : (
+          <span className="zv-pill zv-kb-typ">{typ}</span>
+        )}
+        {b.zahlungsweg === "ueberweisung" && (
+          <span className="zv-pill zv-pill-info">
+            <IUeberweisung />
+            Überweisung
+          </span>
+        )}
+        {b.topf === "angespart" && b.herkunft !== "startwert" && (
+          <span className="zv-pill zv-pill-info">
+            <ISpartopf />
+            Aus Erspartem
+          </span>
+        )}
+        {b.herkunft === "startwert" && <span className="zv-pill">Startwert{b.topf === "angespart" ? " angespart" : ""}</span>}
+        {b.herkunft === "import" && (
+          <span className="zv-pill" title={b.importDatei ? `${b.importDatei}, Zeile ${b.importZeile}` : undefined}>
+            Import
+          </span>
+        )}
         {b.storniert && (
           <span className="zv-pill zv-pill-vergeben">
             <ISStorniert />
@@ -136,6 +198,12 @@ function BuchungsZeile({
             {b.hatUnterschrift ? <IUnterschrift /> : <IDokument />}
             {b.hatUnterschrift ? "Details und Unterschrift" : "Details"}
           </button>
+          {aktionen.quittung && b.herkunft === "erfasst" && (
+            <button type="button" role="menuitem" onClick={() => aktionen.quittung?.(b)}>
+              <IDrucken />
+              {b.zahlungsweg === "ueberweisung" ? "Auszahlungsbeleg (PDF)" : "Quittung (PDF)"}
+            </button>
+          )}
           {!b.storniert && !b.offenerStornoantrag && (
             <button type="button" role="menuitem" onClick={() => aktionen.stornoBeantragen(b)}>
               <IStornieren />
@@ -157,5 +225,23 @@ function BuchungsZeile({
         </AktionsMenue>
       </span>
     </li>
+    {offen &&
+      teile.map((t) => (
+        <li key={t.id} className={`zv-kb-teilzeile${b.storniert ? " zv-kb-storniert" : ""}`}>
+          <span className="zv-kb-beleg zv-mono">{teilNummer(beleg, t.sammelPos)}</span>
+          <span className="zv-kb-zweck">
+            <span>{t.verwendungszweck || t.typBezeichnung}</span>
+            <span className="zv-pill zv-kb-typ">{t.istHzl && t.isoWoche ? `${t.typBezeichnung} KW ${t.isoWoche}` : t.typBezeichnung}</span>
+            {t.zahlungsweg === "umbuchung" && (
+              <span className="zv-pill zv-pill-info">
+                <ISpartopf />
+                Umbuchung in den Spartopf
+              </span>
+            )}
+          </span>
+          <span className={`zv-kb-betrag zv-mono${t.betragCent > 0 ? " zv-kb-einnahme" : ""}`}>{formatMitVorzeichen(t.betragCent)}</span>
+        </li>
+      ))}
+    </>
   );
 }

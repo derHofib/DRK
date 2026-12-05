@@ -34,16 +34,32 @@ const anlegenSchema = z
     // Zod-Regel nicht mehr wissen, deshalb hier nur noch optional und die
     // eigentliche Pruefung in kassenbuchung.service.ts::anlegen().
     verwendungszweck: z.string().trim().optional(),
-    typId: z.uuid(),
+    // Bei einer Sammelbuchung (teile) traegt jeder Teil seinen Typ.
+    typId: z.uuid().optional(),
     isoJahr: z.number().int().min(2000).max(2100).optional(),
     isoWoche: z.number().int().min(1).max(53).optional(),
     unterschriftBase64: z.string().optional(),
     teilnehmerKlientIds: z.array(z.uuid()).optional(),
     teilnehmerBenutzerIds: z.array(z.uuid()).optional(),
+    zahlungsweg: z.enum(["bar", "ueberweisung"]).optional(),
+    zahlungsvermerk: z.string().trim().max(200).optional(),
+    teile: z
+      .array(
+        z.object({
+          typId: z.uuid(),
+          betragCent: z.number().int().min(-2147483648).max(2147483647),
+          verwendungszweck: z.string().trim().max(500).optional(),
+        })
+      )
+      .min(1)
+      .max(10)
+      .optional(),
+    spartopfAntragId: z.uuid().optional(),
   })
   .refine((v) => Boolean(v.klientId) !== Boolean(v.standortId), {
     message: "Entweder klientId oder standortId angeben, nicht beides und nicht keins.",
-  });
+  })
+  .refine((v) => Boolean(v.typId) || Boolean(v.teile?.length), { message: "Buchungstyp fehlt." });
 
 const stornoBeantragenSchema = z.object({
   grund: z.string().trim().min(1, "Grund darf nicht leer sein."),

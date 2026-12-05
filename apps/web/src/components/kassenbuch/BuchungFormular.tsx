@@ -1,14 +1,30 @@
-import { FormEvent, useState } from "react";
-import type { BenutzerListEintragDto, KassenbuchungTypDto, KlientListEintragDto, StandortDto } from "@zimmerakte/shared";
+import { FormEvent, useEffect, useState } from "react";
+import { formatBelegnummer } from "@zimmerakte/shared";
+import type {
+  BenutzerListEintragDto,
+  KassenbuchungDto,
+  KassenbuchungTypDto,
+  KassenbuchVorgabeDto,
+  KlientListEintragDto,
+  StandortDto,
+} from "@zimmerakte/shared";
+import { api } from "../../api/client";
 import { einreihen, entfernen, senden } from "../../offline/warteschlange";
 import { Datumsfeld } from "../Datumsfeld";
 import { Modal } from "../Modal";
 import { SignaturePad } from "../SignaturePad";
-import { IAusgabe, IBestaetigen, IEinnahme, IFehler, IKlienten, IStandort } from "../icons";
+import { IAbbrechen, IAusgabe, IBestaetigen, IDrucken, IEinnahme, IFehler, IKlienten, INeu, IStandort, IUeberweisung, IAuszahlen } from "../icons";
 import { formatBetrag, heuteBerlin } from "../../format";
-import { isoWocheVonTag, montagDerWoche, wochenSpanne } from "./kassenbuch-logik";
+import { centAusEingabe, isoWocheVonTag, montagDerWoche, quittungOeffnen, wochenSpanne } from "./kassenbuch-logik";
 
 export type Buchungsart = "ausgabe" | "einnahme";
+
+interface TeilZeile {
+  typId: string;
+  /** Text wie eingegeben ("20,50"), erst beim Speichern in Cent. */
+  betrag: string;
+  zweck: string;
+}
 
 export interface BuchungVorbelegung {
   klientId?: string;
@@ -37,6 +53,21 @@ export interface BuchungVorbelegung {
  *
  * An den Server geht dieselbe Anfrage wie vorher (Vorzeichen, Typ, ISO-Woche,
  * Unterschrift), auch offline ueber die Warteschlange.
+ *
+ * Erweiterung 05.12.2026 (Migration 0094):
+ *  - Zahlungsweg Bar/Überweisung. Vorgabe kommt aus der Akte (Stammdaten →
+ *    HZL-Auszahlung), gilt fuer jede Ausgabe an die Person, nicht nur HZL --
+ *    wer sein Geld ueberwiesen bekommt, bekommt auch Taschengeld ueberwiesen.
+ *    Unterschrieben wird nur bei Ausgabe + bar: eine Unterschrift unter einer
+ *    Ueberweisung saehe aus wie eine Barübergabe (der Server lehnt sie ab).
+ *  - „Mehrere Teile“: eine Auszahlung, die aus HZL, Stromgeld, Spargeld …
+ *    besteht. Vorbelegt aus dem Auszahlungsplan der Akte. Spargeld bewegt kein
+ *    Geld (Umbuchung in den Spartopf), braucht also keine Unterschrift.
+ *  - „Anschaffung aus Erspartem“ steht hier nicht zur Wahl: sie laeuft ueber
+ *    „Aus Spartopf auszahlen“ im Konto, weil sie eine Freigabe braucht.
+ *  - Nach dem Buchen bleibt das Fenster mit der Belegnummer offen, damit die
+ *    Quittung direkt gedruckt werden kann (der Moment, in dem die Person noch
+ *    am Tisch sitzt).
  */
 export function BuchungFormular({
   klienten,
@@ -72,14 +103,47 @@ export function BuchungFormular({
   const [unterschrift, setUnterschrift] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [wirdGespeichert, setWirdGespeichert] = useState(false);
+  const [vorgabe, setVorgabe] = useState<KassenbuchVorgabeDto | null>(null);
+  /** null = Vorgabe aus der Akte (bzw. bar) -- erst eine Wahl der Person ueberschreibt sie. */
+  const [wegWahl, setWegWahl] = useState<"bar" | "ueberweisung" | null>(null);
+  const [vermerk, setVermerk] = useState("");
+  const [mehrereTeile, setMehrereTeile] = useState(false);
+  const [teile, setTeile] = useState<TeilZeile[]>([]);
+  const [gebucht, setGebucht] = useState<KassenbuchungDto | null>(null);
+  const [quittungFehler, setQuittungFehler] = useState<string | null>(null);
 
-  const passendeTypen = typen.filter((t) => t.aktiv && (!t.istHzl || (ziel === "klient" && art === "ausgabe")));
+  const kontoKlientId = ziel === "klient" ? klientId : "";
+  useEffect(() => {
+    setVorgabe(null);
+    setWegWahl(null);
+    if (!kontoKlientId) return;
+    let aktiv = true;
+    // Offline oder ohne Recht: ohne Vorgabe weiter (bar), das Formular bleibt nutzbar.
+    api
+      .kassenbuchVorgabe(kontoKlientId)
+      .then((v) => aktiv && setVorgabe(v))
+      .catch(() => undefined);
+    return () => {
+      aktiv = false;
+    };
+  }, [kontoKlientId]);
+
+  const passendeTypen = typen.filter(
+    (t) =>
+      t.aktiv &&
+      t.spartopf !== "auszahlen" &&
+      (!t.istHzl || (ziel === "klient" && art === "ausgabe")) &&
+      (t.spartopf !== "ansparen" || (ziel === "klient" && art === "ausgabe"))
+  );
   const standardTyp = () => (art === "ausgabe" && ziel === "klient" ? passendeTypen.find((t) => t.istHzl) : undefined) ?? passendeTypen[0];
   const [typIdWahl, setTypIdWahl] = useState<string | null>(null);
   // Passt die getroffene Wahl nach einem Wechsel von Art oder Konto nicht
   // mehr, faellt sie auf den Standard zurueck, statt unsichtbar stehen zu bleiben.
   const typ = passendeTypen.find((t) => t.id === typIdWahl) ?? standardTyp();
-  const istHzl = typ?.istHzl ?? false;
+  const teilTypen = teile.map((t) => passendeTypen.find((p) => p.id === t.typId));
+  const istHzl = mehrereTeile ? teilTypen.some((t) => t?.istHzl) : (typ?.istHzl ?? false);
+  const vorgabeWeg = ziel === "klient" && art === "ausgabe" ? (vorgabe?.hzlAuszahlungsart ?? "bar") : "bar";
+  const zahlungsweg = wegWahl ?? vorgabeWeg;
 
   const woche = andereWoche ? { jahr: isoJahr, woche: isoWoche } : isoWocheVonTag(datum || heuteBerlin());
   const montag = montagDerWoche(woche.jahr, woche.woche);
@@ -89,12 +153,57 @@ export function BuchungFormular({
   const zweckVorschlag = istHzl ? `HZL-Auszahlung KW ${woche.woche}` : "";
   const zweckWert = zweck ?? zweckVorschlag;
 
-  const betragCentAbs = Math.round(Number(betrag.trim().replace(",", ".")) * 100);
-  const betragGueltig = Number.isFinite(betragCentAbs) && betragCentAbs > 0;
+  const teilCent = teile.map((t) => centAusEingabe(t.betrag));
+  const betragCentAbs = mehrereTeile ? teilCent.reduce((s, c) => s + (Number.isFinite(c) ? c : 0), 0) : centAusEingabe(betrag);
+  const teileGueltig = teile.length > 0 && teilCent.every((c) => Number.isFinite(c) && c > 0) && teilTypen.every(Boolean);
+  const betragGueltig = Number.isFinite(betragCentAbs) && betragCentAbs > 0 && (!mehrereTeile || teileGueltig);
   const betragCent = art === "ausgabe" ? -betragCentAbs : betragCentAbs;
   const klient = klienten.find((k) => k.id === klientId);
   const standAlt = ziel === "klient" && klientId ? staende.get(klientId) : undefined;
+  // Spargeld bleibt beim Traeger: es senkt „verfuegbar“, aber es fliesst kein Geld.
+  const bewegtCent = mehrereTeile
+    ? teile.reduce((s, _t, i) => s + (teilTypen[i]?.spartopf === "ansparen" || !Number.isFinite(teilCent[i]) ? 0 : teilCent[i]), 0)
+    : typ?.spartopf === "ansparen"
+      ? 0
+      : betragCentAbs;
   const standNeu = standAlt !== undefined && betragGueltig ? standAlt + betragCent : undefined;
+  const brauchtUnterschrift = art === "ausgabe" && zahlungsweg === "bar" && bewegtCent > 0;
+  const vorStichtag = Boolean(vorgabe?.startwertStichtag && datum && datum < vorgabe.startwertStichtag);
+
+  function teileStarten() {
+    const plan = art === "ausgabe" ? (vorgabe?.plan ?? []).filter((p) => passendeTypen.some((t) => t.id === p.typId)) : [];
+    if (plan.length >= 2) {
+      setTeile(plan.map((p) => ({ typId: p.typId, betrag: (p.betragCent / 100).toFixed(2).replace(".", ","), zweck: p.zweck ?? "" })));
+    } else {
+      // Ohne Plan: das bisher Eingetragene als erster Teil, ein leerer zweiter.
+      const zweiter = passendeTypen.find((t) => t.id !== typ?.id);
+      setTeile([
+        { typId: typ?.id ?? "", betrag, zweck: zweck ?? "" },
+        { typId: zweiter?.id ?? "", betrag: "", zweck: "" },
+      ]);
+    }
+    setMehrereTeile(true);
+  }
+
+  // Sobald die Person feststeht, den Auszahlungsplan der Akte vorschlagen
+  // (Konzept: „Aus dem Auszahlungsplan der Akte übernommen · änderbar“) --
+  // einmal je Person und nur, solange noch nichts eingetragen ist.
+  const [planFuer, setPlanFuer] = useState<string | null>(null);
+  useEffect(() => {
+    if (!vorgabe || planFuer === kontoKlientId || art !== "ausgabe" || vorgabe.plan.length === 0) return;
+    setPlanFuer(kontoKlientId);
+    if (betrag !== "" || mehrereTeile) return;
+    if (vorgabe.plan.length >= 2) teileStarten();
+    else if (passendeTypen.some((t) => t.id === vorgabe.plan[0].typId)) {
+      setTypIdWahl(vorgabe.plan[0].typId);
+      setBetrag((vorgabe.plan[0].betragCent / 100).toFixed(2).replace(".", ","));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vorgabe]);
+
+  function teilAendern(i: number, aenderung: Partial<TeilZeile>) {
+    setTeile((alt) => alt.map((t, j) => (j === i ? { ...t, ...aenderung } : t)));
+  }
 
   const gewaehlterStandortName = standorte.find((s) => s.id === standortId)?.name;
   const amStandort = gewaehlterStandortName ? klienten.filter((k) => k.aktuellesZimmer?.standortName === gewaehlterStandortName) : [];
@@ -105,10 +214,17 @@ export function BuchungFormular({
     // Vor dem ersten await merken (CLAUDE.md, Fallstricke).
     const form = new FormData(e.currentTarget);
     setFehler(null);
-    if (!typ) return setFehler("Für diese Buchungsart ist kein Buchungstyp angelegt.");
-    if (!betragGueltig) return setFehler("Bitte einen Betrag größer als 0 eingeben, z. B. 20,00.");
-    if (art === "ausgabe" && !unterschrift) return setFehler("Für eine Ausgabe wird eine Unterschrift benötigt.");
-    if (typ.kommentarPflicht && !zweckWert.trim()) return setFehler("Bitte einen Zweck angeben.");
+    if (!mehrereTeile && !typ) return setFehler("Für diese Buchungsart ist kein Buchungstyp angelegt.");
+    if (mehrereTeile && !teilTypen.every(Boolean)) return setFehler("Bitte für jeden Teil einen Buchungstyp wählen.");
+    if (mehrereTeile && teile.length < 2) return setFehler("Eine Sammelbuchung braucht mindestens zwei Teile.");
+    if (!betragGueltig) return setFehler(mehrereTeile ? "Bitte für jeden Teil einen Betrag größer als 0 eingeben, z. B. 20,00." : "Bitte einen Betrag größer als 0 eingeben, z. B. 20,00.");
+    if (brauchtUnterschrift && !unterschrift) return setFehler("Für eine Barauszahlung wird eine Unterschrift benötigt.");
+    if (!mehrereTeile && typ?.kommentarPflicht && !zweckWert.trim()) return setFehler("Bitte einen Zweck angeben.");
+    if (mehrereTeile && teile.some((t, i) => teilTypen[i]?.kommentarPflicht && !t.zweck.trim() && !zweckWert.trim())) {
+      return setFehler("Bitte bei jedem Teil, dessen Typ einen Zweck verlangt, einen Zweck angeben.");
+    }
+    if (vorStichtag) return setFehler("Vor dem Stichtag des Startwerts kann nicht gebucht werden.");
+    const vorzeichen = art === "ausgabe" ? -1 : 1;
     setWirdGespeichert(true);
     try {
       // Erst einreihen, dann senden -- auch mit Verbindung (offline/warteschlange.ts).
@@ -118,18 +234,27 @@ export function BuchungFormular({
         datum,
         betragCent,
         verwendungszweck: zweckWert.trim(),
-        typId: typ.id,
+        typId: mehrereTeile ? undefined : typ!.id,
+        teile: mehrereTeile
+          ? teile.map((t, i) => ({ typId: t.typId, betragCent: vorzeichen * teilCent[i], verwendungszweck: t.zweck.trim() || undefined }))
+          : undefined,
+        zahlungsweg,
+        zahlungsvermerk: zahlungsweg === "ueberweisung" && vermerk.trim() ? vermerk.trim() : undefined,
         isoJahr: istHzl ? woche.jahr : undefined,
         isoWoche: istHzl ? woche.woche : undefined,
-        unterschriftBase64: unterschrift ?? undefined,
+        unterschriftBase64: brauchtUnterschrift ? (unterschrift ?? undefined) : undefined,
         teilnehmerKlientIds: ziel === "standort" ? form.getAll("teilnehmerKlientIds").map(String) : undefined,
         teilnehmerBenutzerIds: ziel === "standort" ? form.getAll("teilnehmerBenutzerIds").map(String) : undefined,
       });
-      const { ergebnis, fehler: sendeFehler } = await senden(eintrag);
+      const { ergebnis, fehler: sendeFehler, buchung } = await senden(eintrag);
       if (ergebnis === "abgelehnt") {
         // Das Formular ist noch offen: hier korrigieren statt spaeter in der Warteschlange suchen.
         entfernen(eintrag.schluessel);
         setFehler(sendeFehler instanceof Error ? sendeFehler.message : "Die Buchung konnte nicht gespeichert werden.");
+        return;
+      }
+      if (ergebnis === "gebucht" && buchung) {
+        setGebucht(buchung);
         return;
       }
       onGebucht(ergebnis);
@@ -141,6 +266,50 @@ export function BuchungFormular({
   }
 
   const artText = art === "ausgabe" ? "Ausgabe" : "Einnahme";
+
+  if (gebucht) {
+    const schliessen = () => onGebucht("gebucht");
+    return (
+      <Modal titel="Gebucht" onClose={schliessen}>
+        <div className="zv-kb-formular">
+          <div className="zv-hinweis zv-hinweis-erfolg" role="status">
+            <IBestaetigen />
+            <span>
+              Gebucht als <strong className="zv-mono">{formatBelegnummer(gebucht.belegnummer)}</strong> · {formatBetrag(Math.abs(gebucht.betragCent))}
+              {gebucht.zahlungsweg === "ueberweisung" ? " · Überweisung" : ""}
+            </span>
+          </div>
+          {gebucht.zahlungsweg === "ueberweisung" && (
+            <p className="zv-kb-hinweiszeile">Die Überweisung selbst führen Sie im Online-Banking aus. Der Beleg heißt „Auszahlungsbeleg“ und braucht keine Unterschrift.</p>
+          )}
+          {quittungFehler && (
+            <div className="zv-hinweis zv-hinweis-fehler" role="alert">
+              <IFehler />
+              {quittungFehler}
+            </div>
+          )}
+          <div className="zv-aktionen-reihe">
+            <button
+              type="button"
+              className="zv-btn"
+              onClick={() => {
+                setQuittungFehler(null);
+                quittungOeffnen(gebucht.id, api.kassenbuchQuittungUrl).catch((err) =>
+                  setQuittungFehler(err instanceof Error ? err.message : "Die Quittung konnte nicht erzeugt werden.")
+                );
+              }}
+            >
+              <IDrucken />
+              {gebucht.zahlungsweg === "ueberweisung" ? "Auszahlungsbeleg öffnen" : "Quittung öffnen"}
+            </button>
+            <button type="button" className="zv-btn zv-btn-sekundaer" onClick={schliessen}>
+              Fertig
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal titel="Neue Buchung" onClose={onSchliessen}>
@@ -252,24 +421,104 @@ export function BuchungFormular({
 
         <fieldset className="zv-kb-feldgruppe">
           <legend>3 · Buchungstyp</legend>
-          <div className="zv-kb-chips" role="radiogroup" aria-label="Buchungstyp">
-            {passendeTypen.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={typ?.id === t.id}
-                className={typ?.id === t.id ? "zv-kb-chip active" : "zv-kb-chip"}
-                onClick={() => setTypIdWahl(t.id)}
-              >
-                {t.bezeichnung}
-              </button>
-            ))}
+          <div className="zv-segmented" role="radiogroup" aria-label="Aufteilung">
+            <button type="button" role="radio" aria-checked={!mehrereTeile} className={!mehrereTeile ? "active" : ""} onClick={() => setMehrereTeile(false)}>
+              Ein Betrag
+            </button>
+            <button type="button" role="radio" aria-checked={mehrereTeile} className={mehrereTeile ? "active" : ""} onClick={() => !mehrereTeile && teileStarten()}>
+              Mehrere Teile
+            </button>
           </div>
+          {!mehrereTeile ? (
+            <div className="zv-kb-chips" role="radiogroup" aria-label="Buchungstyp">
+              {passendeTypen.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={typ?.id === t.id}
+                  className={typ?.id === t.id ? "zv-kb-chip active" : "zv-kb-chip"}
+                  onClick={() => setTypIdWahl(t.id)}
+                >
+                  {t.bezeichnung}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="zv-kb-teile">
+              {art === "ausgabe" && (vorgabe?.plan.length ?? 0) >= 2 && (
+                <p className="zv-kb-hinweiszeile">Vorbelegt aus dem Auszahlungsplan der Akte, änderbar.</p>
+              )}
+              {teile.map((t, i) => (
+                <div className="zv-kb-teil" key={i}>
+                  <div className="zv-field">
+                    <label htmlFor={`kb-teil-typ-${i}`}>Teil {i + 1}</label>
+                    <select id={`kb-teil-typ-${i}`} value={t.typId} required onChange={(e) => teilAendern(i, { typId: e.target.value })}>
+                      <option value="" disabled>
+                        Typ wählen
+                      </option>
+                      {passendeTypen.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.bezeichnung}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="zv-field zv-kb-teil-zweck">
+                    <label htmlFor={`kb-teil-zweck-${i}`}>Zweck{teilTypen[i]?.kommentarPflicht === false ? " (optional)" : ""}</label>
+                    <input id={`kb-teil-zweck-${i}`} value={t.zweck} onChange={(e) => teilAendern(i, { zweck: e.target.value })} />
+                  </div>
+                  <div className="zv-field">
+                    <label htmlFor={`kb-teil-betrag-${i}`}>Betrag (€)</label>
+                    <input
+                      id={`kb-teil-betrag-${i}`}
+                      className="zv-mono"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      required
+                      value={t.betrag}
+                      onChange={(e) => teilAendern(i, { betrag: e.target.value })}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="zv-icon-btn"
+                    aria-label={`Teil ${i + 1} entfernen`}
+                    disabled={teile.length <= 2}
+                    onClick={() => setTeile((alt) => alt.filter((_, j) => j !== i))}
+                  >
+                    <IAbbrechen />
+                  </button>
+                  {teilTypen[i]?.spartopf === "ansparen" && (
+                    <p className="zv-kb-hinweiszeile" style={{ gridColumn: "1 / -1" }}>
+                      Spargeld bleibt auf dem Trägerkonto: Umbuchung in den Spartopf, keine Auszahlung.
+                    </p>
+                  )}
+                </div>
+              ))}
+              {teile.length < 10 && (
+                <button type="button" className="zv-link-btn" onClick={() => setTeile((alt) => [...alt, { typId: "", betrag: "", zweck: "" }])}>
+                  <INeu />
+                  Teil hinzufügen
+                </button>
+              )}
+              <div className="zv-kb-teile-summe">
+                <span>Summe ({teile.length} Teile)</span>
+                <span className="zv-mono">{formatBetrag(betragCentAbs)}</span>
+              </div>
+              {bewegtCent !== betragCentAbs && betragGueltig && (
+                <p className="zv-kb-hinweiszeile">
+                  {art === "ausgabe" ? "Ausgezahlt" : "Eingenommen"} werden {formatBetrag(bewegtCent)}, {formatBetrag(betragCentAbs - bewegtCent)} gehen in den Spartopf.
+                </p>
+              )}
+            </div>
+          )}
           {passendeTypen.length === 0 && <p className="zv-kb-klein">Kein passender Buchungstyp angelegt (Einstellungen → Typen & Listen).</p>}
         </fieldset>
 
         <div className="zv-field-row">
+          {!mehrereTeile && (
           <div className="zv-field">
             <label htmlFor="kb-betrag">Betrag (€)</label>
             <input
@@ -283,9 +532,13 @@ export function BuchungFormular({
               onChange={(e) => setBetrag(e.target.value)}
             />
           </div>
+          )}
           <div className="zv-field">
             <label htmlFor="kb-datum">Datum</label>
             <Datumsfeld id="kb-datum" required value={datum} onChange={setDatum} schnellwahl="heute-gestern" />
+            {vorStichtag && vorgabe?.startwertStichtag && (
+              <span className="zv-kb-klein">Vor dem Stichtag des Startwerts kann nicht gebucht werden.</span>
+            )}
             {istHzl && !andereWoche && (
               <span className="zv-kb-klein">
                 HZL für <strong>KW {woche.woche}</strong> ({spanne}) ·{" "}
@@ -321,10 +574,10 @@ export function BuchungFormular({
 
         <div className="zv-field">
           <label htmlFor="kb-zweck">
-            {typ?.kommentarPflicht === false ? "Kommentar (optional)" : "Zweck"}
+            {mehrereTeile ? "Zweck der Auszahlung (gilt für Teile ohne eigenen Zweck)" : typ?.kommentarPflicht === false ? "Kommentar (optional)" : "Zweck"}
             {zweckVorschlag && zweck === null && <span className="zv-kb-klein"> · vorgeschlagen, änderbar</span>}
           </label>
-          <input id="kb-zweck" value={zweckWert} onChange={(e) => setZweck(e.target.value)} required={typ?.kommentarPflicht ?? true} />
+          <input id="kb-zweck" value={zweckWert} onChange={(e) => setZweck(e.target.value)} required={!mehrereTeile && (typ?.kommentarPflicht ?? true)} />
         </div>
 
         {standAlt !== undefined && klient && (
@@ -339,7 +592,63 @@ export function BuchungFormular({
           </div>
         )}
 
-        {art === "ausgabe" && (
+        <fieldset className="zv-kb-feldgruppe">
+          <legend>4 · Zahlungsweg</legend>
+          <div className="zv-kb-weg" role="radiogroup" aria-label="Zahlungsweg">
+            {(
+              [
+                ["bar", "Bar", art === "ausgabe" ? "aus der Kasse, mit Unterschrift" : "in die Kasse", <IAuszahlen key="b" />],
+                ["ueberweisung", "Überweisung", art === "ausgabe" ? "vom Trägerkonto" : "auf das Trägerkonto", <IUeberweisung key="u" />],
+              ] as const
+            ).map(([wert, titel, text, icon]) => (
+              <button
+                key={wert}
+                type="button"
+                role="radio"
+                aria-checked={zahlungsweg === wert}
+                className={zahlungsweg === wert ? "zv-kb-art-wahl active" : "zv-kb-art-wahl"}
+                onClick={() => setWegWahl(wert)}
+              >
+                {icon}
+                <span>
+                  <strong>{titel}</strong>
+                  <small>{text}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          {ziel === "klient" && art === "ausgabe" && vorgabe && (
+            <p className="zv-kb-hinweiszeile">
+              Vorgabe aus der Akte: {vorgabe.hzlAuszahlungsart === "ueberweisung" ? "Überweisung" : "bar"}
+              {wegWahl && wegWahl !== vorgabe.hzlAuszahlungsart ? " · für diese Buchung abweichend gewählt" : ""}
+            </p>
+          )}
+          {zahlungsweg === "ueberweisung" && (
+            <>
+              {ziel === "klient" && art === "ausgabe" && (
+                <div className="zv-kb-konto-box">
+                  <IUeberweisung />
+                  <span>
+                    {vorgabe?.ibanKurz ? (
+                      <>
+                        Auf das Konto {vorgabe.kontoinhaber ? `von ${vorgabe.kontoinhaber} ` : ""}
+                        <span className="zv-mono">{vorgabe.ibanKurz}</span> (aus der Akte)
+                      </>
+                    ) : (
+                      "In der Akte ist keine IBAN hinterlegt. Bitte unter Stammdaten → Weitere Informationen ergänzen."
+                    )}
+                  </span>
+                </div>
+              )}
+              <div className="zv-field">
+                <label htmlFor="kb-vermerk">Vermerk (optional)</label>
+                <input id="kb-vermerk" value={vermerk} maxLength={200} placeholder="z. B. Verwendungszweck der Überweisung" onChange={(e) => setVermerk(e.target.value)} />
+              </div>
+            </>
+          )}
+        </fieldset>
+
+        {brauchtUnterschrift && (
           <div className="zv-field">
             <label>
               {ziel === "klient" && klient ? `Empfangsbestätigung (Unterschrift ${klient.vorname} ${klient.nachname})` : "Unterschrift zur Bestätigung der Ausgabe"}
@@ -350,7 +659,9 @@ export function BuchungFormular({
 
         <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
           <IBestaetigen />
-          {wirdGespeichert ? "Speichert …" : `${artText} buchen${betragGueltig ? ` · ${formatBetrag(betragCentAbs)}` : ""}`}
+          {wirdGespeichert
+            ? "Speichert …"
+            : `${artText} buchen${mehrereTeile ? ` (${teile.length} Teile)` : ""}${betragGueltig ? ` · ${formatBetrag(betragCentAbs)}` : ""}`}
         </button>
       </form>
     </Modal>

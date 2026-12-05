@@ -20,6 +20,7 @@ import { KalenderStundenKonto, KalenderStundenTraeger, KalenderStundenVormerkung
 import { Sicherheit } from "./Sicherheit";
 import { DokumentAngaben } from "./DokumentAngaben";
 import { ArbeitszeitEinstellungen } from "../components/ArbeitszeitEinstellungen";
+import { KassenbuchEinstellungen } from "../components/kassenbuch/KassenbuchEinstellungen";
 import { BuchhaltungEinstellungen } from "../components/BuchhaltungEinstellungen";
 import {
   IAnpassen,
@@ -57,7 +58,7 @@ import {
 } from "../navigation";
 
 type KontoBereich = "profil" | "darstellung" | "kalender-stunden" | "anmeldung";
-type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "buchhaltung" | "arbeitszeit" | "rueckmeldungen";
+type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "kassenbuch" | "buchhaltung" | "arbeitszeit" | "rueckmeldungen";
 type Bereich = KontoBereich | TraegerBereich;
 
 interface BereichEintrag<B extends Bereich> {
@@ -89,13 +90,14 @@ const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof Einstel
   { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Fristen, nach denen Daten endgültig gelöscht werden." },
   { wert: "stunden", label: "Stunden", icon: IStunden, recht: "stunden", beschreibung: "Ob Kalendertermine als Betreuungszeit gebucht werden dürfen." },
   { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit, recht: "arbeitszeit", beschreibung: "Regelwerk (Tarif, Betriebsvereinbarung), Dienstarten und Angaben für den Lohnexport." },
+  { wert: "kassenbuch", label: "Kassenbuch", icon: IKassenbuch, recht: "kassenbuchUebernahme", beschreibung: "Spartopf-Freigabe, Startwerte und Import aus dem Vorsystem." },
   { wert: "buchhaltung", label: "Buchhaltung (DATEV)", icon: IKassenbuch, recht: "buchhaltung", beschreibung: "Wie das Kassenbuch an die Buchhaltung bzw. Steuerkanzlei geht." },
   { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "datenschutz", beschreibung: "Ob freigegebene Ideen und Fehler an den Hersteller gehen." },
 ];
 
 export const EINSTELLUNGEN_BEREICH_SPEICHER = "zv-einstellungen-bereich";
 
-const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false, buchhaltung: false, datevExport: false };
+const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false, buchhaltung: false, datevExport: false, kassenbuchUebernahme: false };
 
 /**
  * Zwei Gruppen statt einer Reiterleiste: "Mein Konto" gilt nur fuer die
@@ -302,6 +304,11 @@ export function Einstellungen({
           </div>
         )}
         {aktuell.wert === "arbeitszeit" && azRechte && <ArbeitszeitEinstellungen rechte={azRechte} />}
+        {aktuell.wert === "kassenbuch" && (
+          <div className="zv-einstellungen-raster">
+            <KassenbuchEinstellungen />
+          </div>
+        )}
         {aktuell.wert === "buchhaltung" && (
           <div className="zv-einstellungen-raster">
             <BuchhaltungEinstellungen />

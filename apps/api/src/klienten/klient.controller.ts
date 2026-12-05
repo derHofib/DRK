@@ -36,6 +36,7 @@ const stammdatenSchema = z.object({
   personaldokumente: z.string().optional(),
   bankkonto: z.string().optional(),
   iban: z.string().optional(),
+  hzlAuszahlungsart: z.enum(["bar", "ueberweisung"]).optional(),
   jugendamtAdresse: z.string().optional(),
   jugendamtSachbearbeiter: z.string().optional(),
   jugendamtStellenzeichen: z.string().optional(),

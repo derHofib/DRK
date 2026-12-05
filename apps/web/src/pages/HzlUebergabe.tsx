@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { KassenbuchungTypDto, WochenuebersichtEintragDto } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { IAuszahlen, IFehler, ISErledigt, ISOffen, IUnterschrift } from "../components/icons";
@@ -48,6 +48,12 @@ function euroZuCent(text: string): number | null {
 }
 
 /** "Anna Maria" + "Beispiel" -> "Anna M." -- mehr Name soll die Klient:in-Seite nie zeigen. */
+/** Vorschlag: ein Plan mit nur HZL gibt den Betrag vor, sonst die letzte HZL. */
+function vorschlagText(e: WochenuebersichtEintragDto): string {
+  const cent = e.plan.length === 1 && e.plan[0].istHzl ? e.plan[0].betragCent : e.letzterHzlBetragCent;
+  return cent !== null ? (cent / 100).toFixed(2).replace(".", ",") : "";
+}
+
 function kurzname(e: WochenuebersichtEintragDto): string {
   return `${e.vorname} ${e.nachname.trim().charAt(0).toUpperCase()}.`;
 }
@@ -147,7 +153,7 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
     const naechste = eintraege.find((e) => !ergebnisse[e.klientId]);
     if (naechste) {
       setAktuellerId(naechste.klientId);
-      setBetragText(naechste.letzterHzlBetragCent !== null ? (naechste.letzterHzlBetragCent / 100).toFixed(2).replace(".", ",") : "");
+      setBetragText(vorschlagText(naechste));
       setSchritt("vorbereiten");
     } else {
       setAktuellerId(null);
@@ -159,7 +165,14 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
     ueberschriftRef.current?.focus();
   }, [schritt, aktuellerId]);
 
-  const betragCent = euroZuCent(betragText);
+  // Auszahlungsplan der Akte mit mehreren Teilen (HZL, Stromgeld, Spargeld …):
+  // dann wird EINE Sammelbuchung gebucht, der Betrag steht fest (aenderbar
+  // ist der Plan in der Akte oder die Buchung im normalen Formular).
+  // Unterschrieben wird nur, was bar uebergeben wird -- Spargeld bleibt beim
+  // Traeger (Umbuchung in den Spartopf).
+  const planTeile = aktuell && aktuell.plan.length >= 2 ? aktuell.plan : null;
+  const betragCent = planTeile ? planTeile.reduce((s, t) => s + t.betragCent, 0) : euroZuCent(betragText);
+  const barCent = planTeile ? planTeile.filter((t) => t.spartopfRolle !== "ansparen").reduce((s, t) => s + t.betragCent, 0) : (betragCent ?? 0);
 
   function zurNaechstenOffenen(nachKlientId: string) {
     const reihenfolge = eintraege.filter((e) => !ergebnisse[e.klientId] && e.klientId !== nachKlientId);
@@ -171,7 +184,7 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
       return;
     }
     setAktuellerId(ziel.klientId);
-    setBetragText(ziel.letzterHzlBetragCent !== null ? (ziel.letzterHzlBetragCent / 100).toFixed(2).replace(".", ",") : "");
+    setBetragText(vorschlagText(ziel));
     setSchritt("vorbereiten");
   }
 
@@ -239,7 +252,11 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
         datum: lokalesDatum(new Date()),
         betragCent: -betragCent,
         verwendungszweck: `HZL KW ${start.woche}`,
-        typId: hzlTyp.id,
+        typId: planTeile ? undefined : hzlTyp.id,
+        teile: planTeile
+          ? planTeile.map((t) => ({ typId: t.typId, betragCent: -t.betragCent, verwendungszweck: t.istHzl ? `HZL KW ${start.woche}` : (t.zweck ?? undefined) }))
+          : undefined,
+        zahlungsweg: "bar",
         isoJahr: start.jahr,
         isoWoche: start.woche,
         unterschriftBase64: unterschrift,
@@ -330,6 +347,23 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
         <p>
           Aktueller Barbetrag: <span className="zv-mono">{formatBetrag(aktuell.saldoCent)}</span>
         </p>
+        {planTeile ? (
+          <dl className="zv-uebergabe-kontrolle" aria-label="Auszahlungsplan">
+            {planTeile.map((t, i) => (
+              <Fragment key={i}>
+                <dt>
+                  {t.typBezeichnung}
+                  {t.spartopfRolle === "ansparen" ? " (in den Spartopf)" : ""}
+                </dt>
+                <dd className="zv-mono">{formatBetrag(t.betragCent)}</dd>
+              </Fragment>
+            ))}
+            <dt>Bar auszuzahlen</dt>
+            <dd className="zv-mono">
+              <strong>{formatBetrag(barCent)}</strong>
+            </dd>
+          </dl>
+        ) : (
         <label className="zv-uebergabe-feld">
           Auszuzahlender Betrag (€)
           <input
@@ -340,7 +374,8 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
             aria-invalid={betragText !== "" && betragCent === null}
           />
         </label>
-        {betragCent !== null && betragCent > aktuell.saldoCent && (
+        )}
+        {betragCent !== null && barCent > aktuell.saldoCent && (
           <p className="zv-uebergabe-hinweis" role="status">
             Der Betrag übersteigt den Barbetrag; der Saldo würde negativ.
           </p>
@@ -359,8 +394,8 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
     inhalt = (
       <div className="zv-uebergabe-block zv-uebergabe-klient">
         <h1 ref={ueberschriftRef} tabIndex={-1}>{kurzname(aktuell)}</h1>
-        <p className="zv-uebergabe-betrag zv-mono" aria-label={`Betrag ${formatBetrag(betragCent ?? 0)}`}>
-          {formatBetrag(betragCent ?? 0)}
+        <p className="zv-uebergabe-betrag zv-mono" aria-label={`Betrag ${formatBetrag(barCent)}`}>
+          {formatBetrag(barCent)}
         </p>
         <p className="zv-uebergabe-kw">Kalenderwoche <span className="zv-mono">{start.woche}</span></p>
         <p className="zv-uebergabe-erklaerung">Ich habe den Betrag erhalten.</p>
@@ -399,6 +434,7 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
     );
   } else {
     // kontrolle
+    // Auch Spargeld senkt den verfuegbaren Betrag (es geht in den Spartopf).
     const neuerSaldo = aktuell.saldoCent - (betragCent ?? 0);
     inhalt = (
       <div className="zv-uebergabe-block">
@@ -408,7 +444,10 @@ export function HzlUebergabe({ start, onBeendet }: { start: UebergabeStart; onBe
           <dt>Klient:in</dt>
           <dd>{aktuell.klientName}</dd>
           <dt>Auszahlung KW {start.woche}</dt>
-          <dd className="zv-mono">{formatBetrag(betragCent ?? 0)}</dd>
+          <dd className="zv-mono">
+            {formatBetrag(barCent)}
+            {planTeile && barCent !== betragCent ? ` (+ ${formatBetrag((betragCent ?? 0) - barCent)} in den Spartopf)` : ""}
+          </dd>
           <dt>Neuer Barbetrag</dt>
           <dd className="zv-mono">{formatBetrag(neuerSaldo)}</dd>
           <dt>Unterschrift</dt>

@@ -66,6 +66,8 @@ const EINSTELLUNG: DatevEinstellungDto = {
   namensregel: "aktenzeichen",
   kost2Aktenzeichen: true,
   festschreiben: true,
+  bankkonto: 1800,
+  datevAb: null,
 };
 
 // 1x1 PNG (transparent), als Unterschriftenbild.
