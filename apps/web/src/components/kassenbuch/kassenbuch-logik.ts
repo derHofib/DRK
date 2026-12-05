@@ -183,8 +183,13 @@ export function centAusEingabe(text: string): number {
   return Math.round(Number(t) * 100);
 }
 
-/** Vorschlag fuer die HZL-Woche: Summe des Auszahlungsplans, sonst die letzte HZL. */
+/**
+ * Vorschlag fuer die HZL-Woche: zuerst die Auszahlungsregel (Teil 5) -- ihr
+ * Anteil ist reine HZL, die Abzuege laufen monatlich als Umbuchung --, dann
+ * die Summe des Auszahlungsplans, sonst die letzte HZL.
+ */
 export function hzlVorschlagCent(e: WochenuebersichtEintragDto): number | null {
+  if (e.regel) return e.regel.art === "auszahlung" ? e.regel.betragCent : null;
   if (e.plan.length > 0) return e.plan.reduce((s, t) => s + t.betragCent, 0);
   return e.letzterHzlBetragCent;
 }

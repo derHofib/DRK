@@ -13,7 +13,9 @@ import { einreihen, entfernen, senden } from "../../offline/warteschlange";
 import { Datumsfeld } from "../Datumsfeld";
 import { Modal } from "../Modal";
 import { SignaturePad } from "../SignaturePad";
-import { IAbbrechen, IAusgabe, IBestaetigen, IDrucken, IEinnahme, IFehler, IKlienten, INeu, IStandort, IUeberweisung, IAuszahlen } from "../icons";
+import { IAbbrechen, IAusgabe, IBestaetigen, IDrucken, IEinnahme, IFehler, IHauskonto, IKlienten, INeu, IStandort, IUeberweisung, IAuszahlen } from "../icons";
+import { BelegeBereich } from "./BelegeBereich";
+import type { HauskontoArtDto } from "@zimmerakte/shared";
 import { formatBetrag, heuteBerlin } from "../../format";
 import { centAusEingabe, isoWocheVonTag, montagDerWoche, quittungOeffnen, wochenSpanne } from "./kassenbuch-logik";
 
@@ -111,6 +113,12 @@ export function BuchungFormular({
   const [teile, setTeile] = useState<TeilZeile[]>([]);
   const [gebucht, setGebucht] = useState<KassenbuchungDto | null>(null);
   const [quittungFehler, setQuittungFehler] = useState<string | null>(null);
+  // Teil 5: Bankzahlung eines Hauses auf ein Hauskonto (z. B. Abschlag Strom).
+  const [hauskonten, setHauskonten] = useState<HauskontoArtDto[]>([]);
+  const [hauskontoId, setHauskontoId] = useState("");
+  useEffect(() => {
+    api.hauskonten().then((h) => setHauskonten(h.filter((x) => x.aktiv))).catch(() => setHauskonten([]));
+  }, []);
 
   const kontoKlientId = ziel === "klient" ? klientId : "";
   useEffect(() => {
@@ -133,7 +141,9 @@ export function BuchungFormular({
       t.aktiv &&
       t.spartopf !== "auszahlen" &&
       (!t.istHzl || (ziel === "klient" && art === "ausgabe")) &&
-      (t.spartopf !== "ansparen" || (ziel === "klient" && art === "ausgabe"))
+      (t.spartopf !== "ansparen" || (ziel === "klient" && art === "ausgabe")) &&
+      // Einbehalten geht nur vom Konto einer Person aus, als Ausgabe.
+      (!t.hauskontoArtId || (ziel === "klient" && art === "ausgabe"))
   );
   const standardTyp = () => (art === "ausgabe" && ziel === "klient" ? passendeTypen.find((t) => t.istHzl) : undefined) ?? passendeTypen[0];
   const [typIdWahl, setTypIdWahl] = useState<string | null>(null);
@@ -143,7 +153,9 @@ export function BuchungFormular({
   const teilTypen = teile.map((t) => passendeTypen.find((p) => p.id === t.typId));
   const istHzl = mehrereTeile ? teilTypen.some((t) => t?.istHzl) : (typ?.istHzl ?? false);
   const vorgabeWeg = ziel === "klient" && art === "ausgabe" ? (vorgabe?.hzlAuszahlungsart ?? "bar") : "bar";
-  const zahlungsweg = wegWahl ?? vorgabeWeg;
+  const aufHauskonto = ziel === "standort" && hauskontoId !== "";
+  // Ein Hauskonto ist ein Bankkonto des Hauses: dort nur Überweisung (DB-CHECK).
+  const zahlungsweg = aufHauskonto ? "ueberweisung" : (wegWahl ?? vorgabeWeg);
 
   const woche = andereWoche ? { jahr: isoJahr, woche: isoWoche } : isoWocheVonTag(datum || heuteBerlin());
   const montag = montagDerWoche(woche.jahr, woche.woche);
@@ -162,12 +174,13 @@ export function BuchungFormular({
   const standAlt = ziel === "klient" && klientId ? staende.get(klientId) : undefined;
   // Spargeld bleibt beim Traeger: es senkt „verfuegbar“, aber es fliesst kein Geld.
   const bewegtCent = mehrereTeile
-    ? teile.reduce((s, _t, i) => s + (teilTypen[i]?.spartopf === "ansparen" || !Number.isFinite(teilCent[i]) ? 0 : teilCent[i]), 0)
-    : typ?.spartopf === "ansparen"
+    ? teile.reduce((s, _t, i) => s + (teilTypen[i]?.spartopf === "ansparen" || teilTypen[i]?.hauskontoArtId || !Number.isFinite(teilCent[i]) ? 0 : teilCent[i]), 0)
+    : typ?.spartopf === "ansparen" || typ?.hauskontoArtId
       ? 0
       : betragCentAbs;
   const standNeu = standAlt !== undefined && betragGueltig ? standAlt + betragCent : undefined;
   const brauchtUnterschrift = art === "ausgabe" && zahlungsweg === "bar" && bewegtCent > 0;
+  const nurEinbehalten = !mehrereTeile && Boolean(typ?.hauskontoArtId);
   const vorStichtag = Boolean(vorgabe?.startwertStichtag && datum && datum < vorgabe.startwertStichtag);
 
   function teileStarten() {
@@ -245,6 +258,7 @@ export function BuchungFormular({
         unterschriftBase64: brauchtUnterschrift ? (unterschrift ?? undefined) : undefined,
         teilnehmerKlientIds: ziel === "standort" ? form.getAll("teilnehmerKlientIds").map(String) : undefined,
         teilnehmerBenutzerIds: ziel === "standort" ? form.getAll("teilnehmerBenutzerIds").map(String) : undefined,
+        hauskontoArtId: aufHauskonto ? hauskontoId : undefined,
       });
       const { ergebnis, fehler: sendeFehler, buchung } = await senden(eintrag);
       if (ergebnis === "abgelehnt") {
@@ -288,6 +302,7 @@ export function BuchungFormular({
               {quittungFehler}
             </div>
           )}
+          <BelegeBereich kassenbuchungId={gebucht.id} belegNoetig={gebucht.belegNoetig} />
           <div className="zv-aktionen-reihe">
             <button
               type="button"
@@ -393,6 +408,20 @@ export function BuchungFormular({
                   ))}
                 </select>
               </div>
+              {hauskonten.length > 0 && (
+                <div className="zv-field">
+                  <label htmlFor="kb-konto-hauskonto">Konto des Hauses</label>
+                  <select id="kb-konto-hauskonto" value={hauskontoId} onChange={(e) => setHauskontoId(e.target.value)}>
+                    <option value="">Hauskasse (Bargeld)</option>
+                    {hauskonten.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        Hauskonto {h.bezeichnung} (Überweisung)
+                      </option>
+                    ))}
+                  </select>
+                  {aufHauskonto && <span className="zv-kb-klein">Zahlung vom Bankkonto, z. B. Abschlag an die Stadtwerke. Geht nicht an DATEV.</span>}
+                </div>
+              )}
               <div className="zv-field-row">
                 <div className="zv-field">
                   <label htmlFor="kb-teilnehmer-klienten">Teilnehmende Klient:innen (optional)</label>
@@ -592,8 +621,19 @@ export function BuchungFormular({
           </div>
         )}
 
+        {nurEinbehalten ? (
+          <div className="zv-kb-konto-box" data-pruefung="einbehalten-hinweis">
+            <IHauskonto />
+            <span>
+              Einbehalten für das Haus: Umbuchung aufs Hauskonto {typ?.hauskontoBezeichnung ?? ""}. Kein Bargeld, keine Unterschrift.
+            </span>
+          </div>
+        ) : (
         <fieldset className="zv-kb-feldgruppe">
           <legend>4 · Zahlungsweg</legend>
+          {aufHauskonto ? (
+            <p className="zv-kb-hinweiszeile">Überweisung vom Bankkonto des Trägers (Hauskonto).</p>
+          ) : (
           <div className="zv-kb-weg" role="radiogroup" aria-label="Zahlungsweg">
             {(
               [
@@ -617,6 +657,7 @@ export function BuchungFormular({
               </button>
             ))}
           </div>
+          )}
           {ziel === "klient" && art === "ausgabe" && vorgabe && (
             <p className="zv-kb-hinweiszeile">
               Vorgabe aus der Akte: {vorgabe.hzlAuszahlungsart === "ueberweisung" ? "Überweisung" : "bar"}
@@ -647,6 +688,10 @@ export function BuchungFormular({
             </>
           )}
         </fieldset>
+        )}
+        {!mehrereTeile && typ?.belegNoetig && (
+          <p className="zv-kb-hinweiszeile">Für „{typ.bezeichnung}“ ist ein Beleg nötig. Nach dem Buchen können Sie ihn fotografieren oder hochladen.</p>
+        )}
 
         {brauchtUnterschrift && (
           <div className="zv-field">

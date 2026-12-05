@@ -86,6 +86,36 @@ export function KassenbuchEinstellungen() {
         </label>
       </section>
 
+      <section className="zv-einstellungen-abschnitt" data-pruefung="fuenfte-woche">
+        <h3>Auszahlungsregel: Monate mit 5 Auszahlungstagen</h3>
+        <p className="zv-sub">
+          Jeder Monat hat genau 4 Auszahlungen. Fällt ein 5. Auszahlungstag an (z. B. der 5. Montag), deckt er schon die erste Auszahlung des
+          Folgemonats.
+        </p>
+        <div className="zv-datev-wahl" role="radiogroup" aria-label="Fünfter Auszahlungstag">
+          {(
+            [
+              ["verschieben", "Auf den 1. des Folgemonats verschieben", "Die Auszahlung kommt am 1., aus dem Geld des neuen Monats."],
+              ["vorgriff", "Am Tag selbst als Vorgriff auszahlen", "Ausgezahlt wird am 5. Auszahlungstag, angerechnet auf den Folgemonat."],
+            ] as const
+          ).map(([wert, titel, text]) => (
+            <label key={wert} className={`zv-datev-wahl-option${(einstellung?.fuenfteWoche ?? "verschieben") === wert ? " zv-datev-wahl-aktiv" : ""}`}>
+              <input
+                type="radio"
+                name="fuenfte-woche"
+                checked={(einstellung?.fuenfteWoche ?? "verschieben") === wert}
+                disabled={!einstellung}
+                onChange={() => void setzen({ fuenfteWoche: wert })}
+              />
+              <span>
+                <strong>{titel}</strong>
+                <span className="zv-sub">{text}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </section>
+
       <section className="zv-einstellungen-abschnitt">
         <h3>Stichtag der Übernahme</h3>
         <p className="zv-sub">

@@ -7,6 +7,7 @@ import { Seitenpanel } from "../Seitenpanel";
 import { IAblehnen, IDrucken, IFehler, IGenehmigen, ISOffen, ISStorniert, IStornieren, IUebertragen } from "../icons";
 import { formatBetrag, formatDatum } from "../../format";
 import type { BuchungsAktionen } from "./BuchungsListe";
+import { BelegeBereich } from "./BelegeBereich";
 import { formatMitVorzeichen, quittungOeffnen, sichtbareTeile, tagTitel, teilNummer, type KassenbuchEintrag } from "./kassenbuch-logik";
 
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -239,7 +240,12 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
           <>
             <dt>Zahlungsweg</dt>
             <dd>
-              {teile.length === 0 && b.zahlungsweg === "umbuchung" ? "Umbuchung in den Spartopf (kein Geld geflossen)" : ZAHLUNGSWEG_LABEL[b.zahlungsweg]}
+              {teile.length === 0 && b.zahlungsweg === "umbuchung"
+                ? b.hauskontoArtId
+                  ? `Einbehalten: Umbuchung aufs Hauskonto ${b.hauskontoBezeichnung ?? ""}${b.hauskontoStandortName ? ` (${b.hauskontoStandortName})` : ""}, kein Geld geflossen`
+                  : "Umbuchung in den Spartopf (kein Geld geflossen)"
+                : ZAHLUNGSWEG_LABEL[b.zahlungsweg]}
+              {b.standortId && b.hauskontoArtId && <span className="zv-kb-klein"> · Hauskonto {b.hauskontoBezeichnung}</span>}
               {b.zahlungsvermerk && <span className="zv-kb-klein"> · {b.zahlungsvermerk}</span>}
             </dd>
           </>
@@ -296,7 +302,9 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
                 <span>
                   <span className="zv-mono zv-kb-klein">{teilNummer(beleg, t.sammelPos)}</span> <strong>{t.typBezeichnung}</strong>
                   {t.verwendungszweck && t.verwendungszweck !== t.typBezeichnung ? ` · ${t.verwendungszweck}` : ""}
-                  {t.zahlungsweg === "umbuchung" && <span className="zv-kb-klein"> · Umbuchung in den Spartopf</span>}
+                  {t.zahlungsweg === "umbuchung" && (
+                    <span className="zv-kb-klein"> · {t.hauskontoArtId ? `einbehalten, Hauskonto ${t.hauskontoBezeichnung ?? ""}` : "Umbuchung in den Spartopf"}</span>
+                  )}
                 </span>
                 <span className={`zv-mono${t.storniert ? " zv-kb-durchgestrichen" : ""}`}>{formatBetrag(Math.abs(t.betragCent))}</span>
               </li>
@@ -307,6 +315,10 @@ export function BuchungDetail({ buchung: b, aktionen }: { buchung: Kassenbuchung
             </li>
           </ul>
         </>
+      )}
+
+      {b.herkunft === "erfasst" && (
+        <BelegeBereich key={b.sammelId ?? b.id} kassenbuchungId={b.id} belegNoetig={teile.some((t) => t.belegNoetig) || b.belegNoetig} darfHochladen={!b.storniert} />
       )}
 
       {b.hatUnterschrift && (
