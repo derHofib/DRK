@@ -30,6 +30,15 @@ import type {
 import { isoWoche } from "../common/iso-woche";
 import { type BuchungsFilter, sichtbarkeitsBedingungen } from "./kassenbuch-sichtbarkeit";
 import { auszahlungsplaeneLesen, spartopfAntraegeLesen } from "./kassenbuch-lesen";
+import {
+  faelligeMonatsumbuchungen,
+  hausAmTagLesen,
+  heuteIso,
+  montagDerWoche,
+  ohneBelegZaehlen,
+  regelnLaufenAus,
+  wochenVorschlaege,
+} from "./kassenbuch-regeln-lesen";
 
 // SQLSTATE-Codes, kein geratener String -- siehe
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
@@ -77,6 +86,8 @@ export interface KassenbuchungAnlegenEingabe {
   teile?: KassenbuchTeilEingabe[];
   /** Auszahlung aus dem Spartopf nach Freigabe (spartopf_antrag). */
   spartopfAntragId?: string;
+  /** Nur bei einer Buchung am Haus: auf dieses Hauskonto statt in die Hauskasse (immer Überweisung). */
+  hauskontoArtId?: string;
 }
 
 /**
@@ -109,6 +120,7 @@ export function fingerabdruck(input: KassenbuchungAnlegenEingabe): string {
     input.zahlungsvermerk?.trim() || null,
     input.teile?.map((t) => [t.typId, t.betragCent, t.verwendungszweck?.trim() ?? ""]) ?? null,
     input.spartopfAntragId ?? null,
+    input.hauskontoArtId ?? null,
   ];
   if (zusatz.some((z) => z !== null)) (normalisiert as unknown[]).push(zusatz);
   return createHash("sha256").update(JSON.stringify(normalisiert)).digest("hex");
@@ -128,6 +140,10 @@ export const BUCHUNG_SELECT = `
   SELECT b.id, b.belegnummer, b.klient_id, k.vorname, k.nachname, b.standort_id, s.name AS standort_name,
          b.datum, b.betrag_cent, b.verwendungszweck, b.typ_id, COALESCE(t.bezeichnung, 'Startwert') AS typ_bezeichnung,
          t.spartopf AS spartopf_rolle,
+         b.hauskonto_art_id, ha.bezeichnung AS hauskonto_bezeichnung, hs.name AS hauskonto_standort_name,
+         COALESCE(t.beleg_noetig, false) AS beleg_noetig,
+         (SELECT count(*) FROM kassenbuchung_beleg bb
+           WHERE bb.kassenbuchung_id = COALESCE(kopf.id, b.id) AND bb.ersetzt_am IS NULL)::int AS beleg_anzahl,
          b.ist_hzl, b.iso_jahr, b.iso_woche,
          b.storniert, b.storno_grund, b.gebucht_von,
          b.zahlungsweg, b.zahlungsvermerk, b.topf, b.herkunft, imp.dateiname AS import_datei, b.import_zeile,
@@ -140,6 +156,8 @@ export const BUCHUNG_SELECT = `
   LEFT JOIN standort s ON s.id = b.standort_id
   LEFT JOIN kassenbuchung_typ t ON t.id = b.typ_id
   LEFT JOIN kassenbuch_import imp ON imp.id = b.import_id
+  LEFT JOIN hauskonto_art ha ON ha.id = b.hauskonto_art_id
+  LEFT JOIN standort hs ON hs.id = b.hauskonto_standort_id
   LEFT JOIN LATERAL (
     SELECT kk.id FROM kassenbuchung kk
     WHERE b.sammel_id IS NOT NULL AND kk.sammel_id = b.sammel_id AND kk.sammel_pos = 1 AND kk.topf = 'verfuegbar'
@@ -249,7 +267,8 @@ export class KassenbuchungService {
           ist_hzl: boolean;
           aktiv: boolean;
           spartopf: KassenbuchSpartopfRolle | null;
-        }>("SELECT id, kommentar_pflicht, ist_hzl, aktiv, spartopf FROM kassenbuchung_typ WHERE id = ANY($1)", [
+          hauskonto_art_id: string | null;
+        }>("SELECT id, kommentar_pflicht, ist_hzl, aktiv, spartopf, hauskonto_art_id FROM kassenbuchung_typ WHERE id = ANY($1)", [
           [...new Set(teileRoh.map((t) => t.typId))],
         ]);
         const typen = new Map(typRows.map((t) => [t.id, t]));
@@ -270,6 +289,21 @@ export class KassenbuchungService {
           if (t.typ.spartopf === "ansparen" && !istAuszahlung) {
             throw new BadRequestException("Spargeld wird beim Auszahlen angespart, nicht als Einnahme gebucht.");
           }
+          // Einbehalten (Teil 5): Geld der Person geht auf ein Hauskonto. Nur
+          // von einer Person, nur als Ausgabe -- eine Hausbuchung nimmt das
+          // Hauskonto direkt (hauskontoArtId).
+          if (t.typ.hauskonto_art_id && (!input.klientId || !istAuszahlung)) {
+            throw new BadRequestException("Einbehalten wird nur vom Konto einer Person, als Ausgabe.");
+          }
+        }
+        if (input.hauskontoArtId) {
+          if (!input.standortId) throw new BadRequestException("Ein Hauskonto gibt es nur bei einer Buchung am Haus.");
+          if (zahlungsweg !== "ueberweisung") {
+            throw new BadRequestException("Ein Hauskonto hat keine eigene Kasse: Buchungen darauf laufen per Überweisung über das Trägerkonto. Bargeld bitte in der Hauskasse buchen.");
+          }
+          const { rows: hk } = await client.query("SELECT aktiv FROM hauskonto_art WHERE id = $1", [input.hauskontoArtId]);
+          if (!hk[0]) throw new NotFoundException("Hauskonto nicht gefunden.");
+          if (!hk[0].aktiv) throw new BadRequestException("Dieses Hauskonto ist gesperrt.");
         }
         if (teile.filter((t) => t.typ.ist_hzl).length > 1) {
           throw new BadRequestException("Eine Sammelbuchung kann höchstens einen HZL-Teil haben.");
@@ -283,7 +317,7 @@ export class KassenbuchungService {
         }
         // Echtes Geld bewegt sich nur bei Teilen, die keine Umbuchung sind --
         // nur dann braucht eine Barauszahlung die Unterschrift der Person.
-        const bewegtGeld = teile.some((t) => t.typ.spartopf !== "ansparen");
+        const bewegtGeld = teile.some((t) => t.typ.spartopf !== "ansparen" && !t.typ.hauskonto_art_id);
         if (istAuszahlung && zahlungsweg === "bar" && bewegtGeld && !input.unterschriftBase64) {
           throw new BadRequestException("Auszahlungen müssen mit einer Unterschrift bestätigt werden.");
         }
@@ -355,16 +389,46 @@ export class KassenbuchungService {
           const w = isoWoche(new Date(`${input.datum}T12:00:00`));
           iso = { jahr: w.jahr, woche: w.woche };
         }
-        type Zeile = { pos: number; topf: "verfuegbar" | "angespart"; betrag: number; weg: string; zweck: string; typId: string; hzl: boolean };
+        // Einbehaltenes Geld geht an das Haus, in dem die Person am Buchungstag
+        // wohnt (wie der DATEV-Export den Standort bestimmt). Ohne Belegung
+        // gibt es kein Haus -- dann lieber ablehnen als raten.
+        let hausAmTag: string | null = null;
+        if (teile.some((t) => t.typ.hauskonto_art_id)) {
+          hausAmTag = await hausAmTagLesen(client, input.klientId!, input.datum);
+          if (!hausAmTag) throw new BadRequestException("Für einbehaltenes Geld braucht die Person am Buchungstag eine Belegung (Haus).");
+        }
+        type Zeile = {
+          pos: number;
+          topf: "verfuegbar" | "angespart";
+          betrag: number;
+          weg: string;
+          zweck: string;
+          typId: string;
+          hzl: boolean;
+          hauskonto: string | null;
+          haus: string | null;
+        };
         const zeilen: Zeile[] = [];
         teile.forEach((t, i) => {
           const pos = i + 1;
           if (t.typ.spartopf === "ansparen") {
-            zeilen.push({ pos, topf: "verfuegbar", betrag: t.betragCent, weg: "umbuchung", zweck: t.zweck, typId: t.typId, hzl: false });
-            zeilen.push({ pos, topf: "angespart", betrag: -t.betragCent, weg: "umbuchung", zweck: t.zweck, typId: t.typId, hzl: false });
+            zeilen.push({ pos, topf: "verfuegbar", betrag: t.betragCent, weg: "umbuchung", zweck: t.zweck, typId: t.typId, hzl: false, hauskonto: null, haus: null });
+            zeilen.push({ pos, topf: "angespart", betrag: -t.betragCent, weg: "umbuchung", zweck: t.zweck, typId: t.typId, hzl: false, hauskonto: null, haus: null });
+          } else if (t.typ.hauskonto_art_id) {
+            zeilen.push({ pos, topf: "verfuegbar", betrag: t.betragCent, weg: "umbuchung", zweck: t.zweck, typId: t.typId, hzl: false, hauskonto: t.typ.hauskonto_art_id, haus: hausAmTag });
           } else {
             const topf = t.typ.spartopf === "auszahlen" ? "angespart" : "verfuegbar";
-            zeilen.push({ pos, topf, betrag: t.betragCent, weg: zahlungsweg, zweck: t.zweck, typId: t.typId, hzl: t.typ.ist_hzl });
+            zeilen.push({
+              pos,
+              topf,
+              betrag: t.betragCent,
+              weg: zahlungsweg,
+              zweck: t.zweck,
+              typId: t.typId,
+              hzl: t.typ.ist_hzl,
+              hauskonto: input.hauskontoArtId ?? null,
+              haus: null,
+            });
           }
         });
         const istSammel = zeilen.length > 1;
@@ -383,8 +447,9 @@ export class KassenbuchungService {
           const kopf = i === 0;
           const { rows } = await client.query(
             `INSERT INTO kassenbuchung (mandant_id, klient_id, standort_id, datum, betrag_cent, verwendungszweck, typ_id, ist_hzl, iso_jahr, iso_woche, gebucht_von,
-                                        idempotenz_schluessel, idempotenz_fingerabdruck, zahlungsweg, zahlungsvermerk, topf, sammel_id, sammel_pos)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                                        idempotenz_schluessel, idempotenz_fingerabdruck, zahlungsweg, zahlungsvermerk, topf, sammel_id, sammel_pos,
+                                        hauskonto_art_id, hauskonto_standort_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
              RETURNING id`,
             [
               mandantId,
@@ -405,6 +470,8 @@ export class KassenbuchungService {
               z.topf,
               sammelId,
               sammelId ? z.pos : null,
+              z.hauskonto,
+              z.haus,
             ]
           );
           if (kopf) buchungId = rows[0].id;
@@ -740,8 +807,8 @@ export class KassenbuchungService {
         `SELECT
            COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.klient_id IS NOT NULL), 0) AS kg,
            COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.klient_id IS NOT NULL AND b.datum < ${vor}), 0) AS kv,
-           COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.standort_id IS NOT NULL), 0) AS sg,
-           COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.standort_id IS NOT NULL AND b.datum < ${vor}), 0) AS sv,
+           COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.standort_id IS NOT NULL AND b.hauskonto_art_id IS NULL), 0) AS sg,
+           COALESCE(SUM(b.betrag_cent) FILTER (WHERE b.standort_id IS NOT NULL AND b.hauskonto_art_id IS NULL AND b.datum < ${vor}), 0) AS sv,
            (count(*) FILTER (WHERE b.klient_id IS NOT NULL))::int AS ka,
            (count(*) FILTER (WHERE b.standort_id IS NOT NULL))::int AS sa
          FROM kassenbuchung b
@@ -838,7 +905,8 @@ export class KassenbuchungService {
                 (count(DISTINCT COALESCE(b.sammel_id, b.id)) FILTER (WHERE NOT b.storniert))::int AS anzahl,
                 COALESCE(bool_or(b.herkunft IN ('startwert', 'import') AND NOT b.storniert), false) AS hat_startwert
          FROM standort s
-         LEFT JOIN kassenbuchung b ON b.standort_id = s.id
+         -- Nur die Hauskasse (Bargeld). Hauskonten (Strom ...) zeigt die Sicht „Häuser“.
+         LEFT JOIN kassenbuchung b ON b.standort_id = s.id AND b.hauskonto_art_id IS NULL
          WHERE ${sBedingungen.join(" AND ")}
          GROUP BY s.id, s.name
          ORDER BY s.name`,
@@ -869,6 +937,9 @@ export class KassenbuchungService {
         offeneStornoantraege: offene,
         offeneSpartopfAntraege: await spartopfAntraegeLesen(client, benutzerId, this.rechte, { nurOffene: true }),
         spartoepfeCent: konten.reduce((summe, r) => summe + Number(r.angespart), 0),
+        ohneBeleg: await ohneBelegZaehlen(client, benutzerId, filter.standortId),
+        monatsumbuchungenFaellig: (await faelligeMonatsumbuchungen(client, konten.map((r) => r.id), heuteIso())).filter((m) => m.faellig).length,
+        regelnLaufenAus: await regelnLaufenAus(client, konten.map((r) => r.id), heuteIso()),
       };
     });
   }
@@ -966,12 +1037,16 @@ export class KassenbuchungService {
         LEFT JOIN klient_stammdaten sd ON sd.klient_id = k.id
         LEFT JOIN kassenbuchung b
           ON b.klient_id = k.id AND b.ist_hzl AND b.iso_jahr = $1 AND b.iso_woche = $2 AND NOT b.storniert
-        WHERE k.hzl_rhythmus = 'woechentlich' AND ${standortBedingung}
+        WHERE (k.hzl_rhythmus = 'woechentlich' OR EXISTS (
+                SELECT 1 FROM auszahlungsregel ar WHERE ar.klient_id = k.id AND ar.aufgehoben_am IS NULL
+                  AND ar.gilt_ab <= $${params.length + 1}::date + 13 AND (ar.gilt_bis IS NULL OR ar.gilt_bis >= $${params.length + 1}::date - 7)))
+          AND ${standortBedingung}
         ORDER BY k.nachname, k.vorname
         `,
-        params
+        [...params, montagDerWoche(isoJahr, isoWoche)]
       );
       const plaene = await auszahlungsplaeneLesen(client, rows.map((r) => r.klient_id));
+      const vorschlaege = await wochenVorschlaege(client, rows.map((r) => r.klient_id), isoJahr, isoWoche);
       return rows.map((r) => ({
         klientId: r.klient_id,
         klientName: `${r.vorname} ${r.nachname}`,
@@ -991,6 +1066,7 @@ export class KassenbuchungService {
         zahlungsweg: r.zahlungsweg,
         sammelId: r.sammel_id,
         summeCent: r.summe_cent === null ? (r.betrag_cent === null ? null : -r.betrag_cent) : Number(r.summe_cent),
+        regel: vorschlaege.get(r.klient_id) ?? null,
       }));
     });
   }
@@ -1193,5 +1269,10 @@ export function zuDto(r: any, teilnehmer: KassenbuchungTeilnehmerDto[], darfStor
     sammelPos: r.sammel_pos,
     istSammelKopf: r.ist_kopf,
     spartopfRolle: r.spartopf_rolle ?? null,
+    hauskontoArtId: r.hauskonto_art_id ?? null,
+    hauskontoBezeichnung: r.hauskonto_bezeichnung ?? null,
+    hauskontoStandortName: r.hauskonto_standort_name ?? null,
+    belegAnzahl: r.beleg_anzahl ?? 0,
+    belegNoetig: r.beleg_noetig ?? false,
   };
 }

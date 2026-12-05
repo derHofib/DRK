@@ -59,6 +59,8 @@ export interface QuittungTeil {
   betragCent: number;
   /** Spargeld: geht in den Spartopf, nicht bar an die Person. */
   angespart: boolean;
+  /** Vom Haus einbehalten (z. B. Stromgeld): Name des Hauskontos. Bewegt kein Bargeld. */
+  einbehalten: string | null;
 }
 
 export interface QuittungInput {
@@ -146,10 +148,12 @@ export async function quittungPdf(q: QuittungInput): Promise<Buffer> {
   blatt.rechts(`Nr. ${q.belegnummer}`, BREITE - RAND, 11, blatt.fett);
   blatt.y -= 30;
 
-  // Bar erhalten = Summe ohne die angesparten Teile; angespart bewegt kein Bargeld.
-  const ausgezahlt = q.teile.filter((t) => !t.angespart).reduce((s, t) => s + Math.abs(t.betragCent), 0);
+  // Bar erhalten = Summe ohne angesparte und einbehaltene Teile; beide bewegen kein Bargeld.
+  const ausgezahlt = q.teile.filter((t) => !t.angespart && !t.einbehalten).reduce((s, t) => s + Math.abs(t.betragCent), 0);
   const angespart = q.teile.filter((t) => t.angespart).reduce((s, t) => s + Math.abs(t.betragCent), 0);
-  const gesamt = ausgezahlt + angespart;
+  const einbehaltenTeile = q.teile.filter((t) => t.einbehalten);
+  const einbehalten = einbehaltenTeile.reduce((s, t) => s + Math.abs(t.betragCent), 0);
+  const gesamt = ausgezahlt + angespart + einbehalten;
   const anzeigeBetrag = ausgezahlt > 0 ? ausgezahlt : gesamt;
 
   blatt.text("Betrag", RAND, 9, blatt.normal, GRAU);
@@ -180,7 +184,7 @@ export async function quittungPdf(q: QuittungInput): Promise<Buffer> {
       : []),
   ]);
 
-  if (q.teile.length > 1 || angespart > 0) {
+  if (q.teile.length > 1 || angespart > 0 || einbehalten > 0) {
     blatt.y -= 8;
     blatt.text("Besteht aus", RAND, 10, blatt.fett);
     blatt.y -= 16;
@@ -194,7 +198,7 @@ export async function quittungPdf(q: QuittungInput): Promise<Buffer> {
       [
         ...q.teile.map((t) => [
           q.teile.length > 1 ? `${q.belegnummer}-${t.pos}` : q.belegnummer,
-          t.angespart ? `${t.typ} (angespart)` : t.typ,
+          t.angespart ? `${t.typ} (angespart)` : t.einbehalten ? `${t.typ} (einbehalten)` : t.typ,
           t.zweck || "–",
           euro(Math.abs(t.betragCent)),
         ]),
@@ -220,6 +224,11 @@ export async function quittungPdf(q: QuittungInput): Promise<Buffer> {
     if (angespart > 0 && ausgezahlt > 0) {
       const danach = q.angespartDanachCent !== null ? ` · angespart danach ${euro(q.angespartDanachCent)}` : "";
       blatt.text(`${euro(angespart)} wurden für mich angespart und liegen auf dem Trägerkonto${danach}.`, RAND, 10, blatt.normal, GRAU);
+      blatt.y -= 16;
+    }
+    if (einbehalten > 0 && ausgezahlt > 0) {
+      const konten = [...new Set(einbehaltenTeile.map((t) => t.einbehalten))].join(", ");
+      blatt.text(`${euro(einbehalten)} wurden für das Haus einbehalten (Hauskonto ${konten}).`, RAND, 10, blatt.normal, GRAU);
       blatt.y -= 16;
     }
     await unterschriftZeichnen(blatt, q.unterschriftPng, `Unterschrift ${q.person}`);

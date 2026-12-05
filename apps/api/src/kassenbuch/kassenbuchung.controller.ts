@@ -55,6 +55,7 @@ const anlegenSchema = z
       .max(10)
       .optional(),
     spartopfAntragId: z.uuid().optional(),
+    hauskontoArtId: z.uuid().optional(),
   })
   .refine((v) => Boolean(v.klientId) !== Boolean(v.standortId), {
     message: "Entweder klientId oder standortId angeben, nicht beides und nicht keins.",

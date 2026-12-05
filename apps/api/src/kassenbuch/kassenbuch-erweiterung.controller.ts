@@ -23,7 +23,11 @@ const zeitraumSchema = z.object({ von: tag.optional(), bis: tag.optional() });
 const planSchema = z.object({
   teile: z.array(z.object({ typId: z.uuid(), zweck: z.string().max(200).nullish(), betragCent: cent.refine((v) => v > 0, "Betrag muss größer als 0 sein.") })).max(10),
 });
-const einstellungSchema = z.object({ spartopfFreigabe: z.boolean().optional(), uebernahmeStichtag: tag.nullable().optional() });
+const einstellungSchema = z.object({
+  spartopfFreigabe: z.boolean().optional(),
+  uebernahmeStichtag: tag.nullable().optional(),
+  fuenfteWoche: z.enum(["verschieben", "vorgriff"]).optional(),
+});
 const antragSchema = z.object({
   klientId: z.uuid(),
   betragCent: cent.refine((v) => v > 0, "Betrag muss größer als 0 sein."),
