@@ -53,20 +53,18 @@ await page.locator("#passwort").fill(passwort);
 await page.getByRole("button", { name: /Anmelden/i }).click();
 await page.getByRole("button", { name: /^Klienten$/ }).first().waitFor({ timeout: 15000 });
 
-// Headless Chromium zeigt PDFs im iframe nicht an; gemessen wird deshalb
-// genau das Dokument, auf das das iframe zeigt (seine blob:-Adresse).
+// Seit Stufe 3 (formular-editor-neu) malt pdf.js die Vorschau auf ein
+// Canvas; gemessen wird das PDF, das der Server dafuer geliefert hat.
 let anfragen = 0;
-page.on("request", (r) => {
-  if (r.url().includes("/pdf-exporte/vorschau")) anfragen++;
+let letzteVorschau = null;
+page.on("response", async (r) => {
+  if (r.url().includes("/pdf-exporte/vorschau") && r.ok()) {
+    anfragen++;
+    letzteVorschau = await r.body().catch(() => letzteVorschau);
+  }
 });
 async function vorschauBytes() {
-  const zahlen = await page.evaluate(async () => {
-    const src = document.querySelector(".zv-pe-papier iframe")?.getAttribute("src");
-    if (!src) return [];
-    const b = await (await fetch(src.split("#")[0])).arrayBuffer();
-    return Array.from(new Uint8Array(b));
-  });
-  return Buffer.from(zahlen);
+  return letzteVorschau ?? Buffer.alloc(0);
 }
 
 // ===== 1 Angaben für Dokumente =====
@@ -106,22 +104,26 @@ pruefe((await page.locator(".zv-pe-karte", { hasText: "Akte" }).getByText("Stand
 
 // ===== 3 Neuer Brief-Export, Editor, Vorschau =====
 await page.getByRole("button", { name: "Neuer PDF-Export" }).click();
+await page.getByRole("radiogroup", { name: "Womit beginnen" }).getByRole("radio").filter({ hasText: "Brief" }).click();
 await page.locator("#pe-name").fill(EXPORT);
 await page.getByRole("button", { name: "Anlegen und gestalten" }).click();
 await page.locator(".zv-pe-editor").waitFor();
-await page.waitForFunction(() => document.querySelector(".zv-pe-papier iframe"), null, { timeout: 15000 });
+await page.locator(".zv-pb-seite canvas").first().waitFor({ timeout: 15000 });
+await page.waitForFunction(() => document.querySelector(".zv-pb")?.dataset.gezeichnet > "0", null, { timeout: 15000 });
 pruefe(anfragen >= 1, `Vorschau angefordert (${anfragen})`);
 const erste = await vorschauBytes();
 pruefe(erste && erste.subarray(0, 5).toString() === "%PDF-" && erste.length > 5000, `Vorschau ist ein PDF (${erste?.length ?? 0} Bytes)`);
 // Zielgruppe extern, Logo waehlen, Schrift wechseln: die Vorschau folgt.
-await page.getByRole("group", { name: "Zielgruppe" }).getByRole("button", { name: "extern" }).click();
-await page.locator(".zv-pe-abschnitt summary", { hasText: "Kopf und Logo" }).click();
-await page.locator("#pe-logo").selectOption({ label: "drk-logo.png" });
-await page.locator(".zv-pe-abschnitt summary", { hasText: "Schrift und Farbe" }).click();
+await page.getByRole("group", { name: "Für wen" }).getByRole("button", { name: "extern" }).click();
+await page.locator(".zv-pg-bereich", { hasText: "Kopf und Logo" }).locator(".zv-pg-bereich-name").click();
+await page.locator("#pg-logo").selectOption({ label: "drk-logo.png" });
+await page.locator(".zv-pg-zum-blatt").click();
 const vorher = anfragen;
-const srcVorher = await page.locator(".zv-pe-papier iframe").getAttribute("src");
-await page.locator("#pe-schrift").selectOption("liberation-serif");
-await page.waitForFunction((alt) => document.querySelector(".zv-pe-papier iframe")?.getAttribute("src") !== alt, srcVorher, { timeout: 15000 });
+await Promise.all([
+  page.waitForResponse((r) => r.url().includes("/pdf-exporte/vorschau"), { timeout: 15000 }),
+  page.locator("#pg-schrift").selectOption("liberation-serif"),
+]);
+await page.waitForTimeout(300);
 const neue = await vorschauBytes();
 pruefe(anfragen > vorher, `Vorschau folgt der Änderung (${anfragen - vorher} neue Anfrage)`);
 pruefe(neue.subarray(0, 5).toString() === "%PDF-" && Buffer.compare(neue, erste) !== 0, `neue Vorschau ist ein anderes PDF (${neue.length} statt ${erste.length} Bytes)`);

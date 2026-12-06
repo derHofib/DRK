@@ -4957,6 +4957,13 @@ export interface PdfGestaltung {
    * Ueberschrift "Besuch" auskommen, waehrend sie beim Ausfuellen bleibt.
    */
   beschriftungen: Record<string, boolean>;
+  /**
+   * Reihenfolge der obersten Abschnitte in diesem Export (Konzept
+   * formular-editor-neu, Frage 3): Abschnittsschluessel. Leer = wie im
+   * Formular. Felder innerhalb eines Abschnitts bleiben in Formular-Reihenfolge;
+   * wer mehr will, gestaltet frei.
+   */
+  reihenfolge: string[];
   /** Nur Grundform "frei": die Bausteine aus dem Designer. Bei akte/brief ungenutzt, aber immer vorhanden. */
   frei: PdfFrei;
 }
@@ -5223,8 +5230,24 @@ const PDF_GEMEINSAM = {
   ueberschriften: "farbig" as const,
   jaNein: "wort" as const,
   beschriftungen: {},
+  reihenfolge: [] as string[],
   frei: { raster: 1, hilfslinien: "din5008b" as const, erste: [], folge: [] },
 };
+
+/**
+ * Oberste Bausteine in der Export-Reihenfolge. Genannte Abschnitte tauschen
+ * nur untereinander die Plaetze; alles andere (lose Felder, Abschnitte, die
+ * erst nach dem Speichern dazukamen) bleibt, wo es im Formular steht. So
+ * landet ein neuer Abschnitt nie still am Ende eines alten Exports.
+ */
+export function pdfReihenfolge<T extends { schluessel: string; typ: string }>(liste: T[], reihenfolge: string[]): T[] {
+  if (!reihenfolge.length) return liste;
+  const da = new Map(liste.filter((b) => b.typ === "abschnitt").map((b) => [b.schluessel, b]));
+  const genannt = [...new Set(reihenfolge)].filter((k) => da.has(k));
+  const plaetze = new Set(genannt);
+  let i = 0;
+  return liste.map((b) => (plaetze.has(b.schluessel) ? da.get(genannt[i++])! : b));
+}
 
 /** Zimmerakte-Vorgaben je Grundform. Ein neuer Export und '{}' in der Datenbank bekommen diese Werte. */
 export function pdfGestaltungVorgabe(vorlage: PdfVorlage): PdfGestaltung {
@@ -5314,6 +5337,47 @@ export function pdfGestaltungVorgabe(vorlage: PdfVorlage): PdfGestaltung {
 }
 
 /**
+ * Womit ein neuer Export beginnt (Konzept formular-editor-neu 4.6). "formblatt"
+ * ist keine eigene Grundform, sondern die Akte mit Kaestchen wie auf einem
+ * Papierformular -- so braucht der Renderer nichts Neues, und ein Formblatt
+ * laesst sich wie jede Akte weiter anpassen.
+ */
+export type PdfStart = "akte" | "brief" | "formblatt" | "frei";
+export const PDF_START_LABEL: Record<PdfStart, { titel: string; text: string }> = {
+  akte: { titel: "Akte", text: "Kompakter Kopf, alle Felder. Für die Ablage." },
+  brief: { titel: "Brief", text: "Anschriftfeld, Infospalte und Unterschrift nach DIN 5008. Für Ämter und Kostenträger." },
+  formblatt: { titel: "Formblatt", text: "Kästchen wie auf einem Papierformular, Ja/Nein zum Ankreuzen." },
+  frei: { titel: "Leeres Blatt", text: "Frei gestalten: Felder und Angaben auf dem Millimeterraster platzieren." },
+};
+
+export function pdfStartGestaltung(start: PdfStart): PdfGestaltung {
+  if (start !== "formblatt") return pdfGestaltungVorgabe(start);
+  return { ...pdfGestaltungVorgabe("akte"), feldstil: "kaesten", ueberschriften: "balken", jaNein: "kreuz", leereFelder: "platz", textRechts: "" };
+}
+
+/** Wird eine (gefuehrte) Gestaltung als Formblatt gezeigt? Akte mit Kaestchen. */
+export function pdfIstFormblatt(g: Pick<PdfGestaltung, "vorlage" | "feldstil">): boolean {
+  return g.vorlage === "akte" && g.feldstil === "kaesten";
+}
+
+/**
+ * Lage eines Bereichs auf Seite 1 (Konzept 4.2 C: das Blatt ist anklickbar).
+ * In Punkt, Ursprung oben links, wie das Blatt am Bildschirm. Bereiche:
+ * "kopf", "rechtsoben", "ruecksende", "anschrift", "datum", "infospalte",
+ * "titel", "untertitel", "anrede", "einleitung", "gruss", "unterschrift",
+ * "fuss", "abschnitt:<schluessel>", "feld:<schluessel>".
+ */
+export interface PdfLage {
+  bereich: string;
+  x: number;
+  y: number;
+  b: number;
+  h: number;
+}
+/** A4 in Punkt -- dieselben Masse wie im Renderer. */
+export const PDF_SEITE_PT = { b: 595.28, h: 841.89 };
+
+/**
  * Gespeicherte Gestaltung (evtl. aelter oder '{}') auf die volle Form
  * bringen: was fehlt oder nicht passt, kommt aus der Vorgabe der Grundform.
  * Geprueft wird die Form ausfuehrlich beim Speichern (zod im Controller);
@@ -5335,6 +5399,8 @@ export function pdfGestaltungMitVorgaben(roh: unknown): PdfGestaltung {
       if (w && typeof w === "object" && !Array.isArray(w)) {
         out[k] = Object.fromEntries(Object.entries(w).filter(([s, an]) => SCHLUESSEL_RE.test(s) && typeof an === "boolean"));
       }
+    } else if (k === "reihenfolge") {
+      if (Array.isArray(w)) out[k] = w.filter((x): x is string => typeof x === "string" && SCHLUESSEL_RE.test(x)).slice(0, 500);
     } else if (k === "farbe") {
       if (w === null || (typeof w === "string" && /^#[0-9a-f]{6}$/i.test(w))) out[k] = w;
     } else if (typeof w === typeof vorgabe) {
@@ -5400,6 +5466,48 @@ export const PDF_PLATZHALTER: { gruppe: string; schluessel: string; beispiel: st
   { gruppe: "Dokument", schluessel: "seiten", beispiel: "2" },
   { gruppe: "Dokument", schluessel: "pruefnummer", beispiel: "7F3A-91C2" },
 ];
+
+/**
+ * Klartext je Platzhalter fuer die Schildchen im Editor (Konzept
+ * formular-editor-neu 4.5): "Klient:in · Name" statt {klient.name}.
+ * Gespeichert wird weiter der Text mit geschweiften Klammern.
+ */
+export const PDF_PLATZHALTER_NAME: Record<string, string> = {
+  "traeger.name": "Name",
+  "traeger.hauptsitz": "Hauptsitz",
+  "traeger.telefon": "Telefon",
+  "traeger.email": "E-Mail",
+  "traeger.website": "Webseite",
+  "traeger.geschaeftsfuehrung": "Geschäftsführung",
+  "traeger.registergericht": "Registergericht",
+  "traeger.registernummer": "Registernummer",
+  "traeger.steuernummer": "Steuernummer",
+  "traeger.bank": "Bank",
+  "traeger.iban": "IBAN",
+  "traeger.bic": "BIC",
+  "standort.name": "Name",
+  "standort.angebotsform": "Angebotsform",
+  "standort.strasse": "Straße",
+  "standort.plz_ort": "PLZ und Ort",
+  "standort.anschrift": "Anschrift",
+  "standort.telefon": "Telefon",
+  "standort.email": "E-Mail",
+  "standort.ik": "IK",
+  "standort.kostenstelle": "Kostenstelle",
+  "klient.name": "Name",
+  "klient.geburtsdatum": "Geburtsdatum",
+  "klient.aktenzeichen": "Aktenzeichen",
+  "formular.name": "Formularname",
+  "formular.version": "Formularversion",
+  "protokoll.datum": "Datum des Protokolls",
+  "protokoll.abgeschlossen_von": "Abgeschlossen von",
+  datum: "Heute",
+  ort: "Ort",
+  "benutzer.name": "Erstellt von",
+  seite: "Seitenzahl",
+  seiten: "Seiten gesamt",
+  pruefnummer: "Prüfnummer",
+};
 
 const PLATZHALTER_RE = /\{([a-z][a-z0-9_.]*)\}/g;
 

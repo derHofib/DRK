@@ -22,7 +22,8 @@ import type {
   PdfExportAngebotDto,
   PdfExportDto,
   PdfGestaltung,
-  PdfVorlage,
+  PdfLage,
+  PdfStart,
   PdfZielgruppe,
   TraegerAngabenDto,
   TraegerDateiDto,
@@ -731,7 +732,7 @@ export const api = {
   },
   pdfExporte: (formularId: string) => request<PdfExportDto[]>(`/formulare/${formularId}/pdf-exporte`),
   pdfExport: (id: string) => request<PdfExportDto>(`/pdf-exporte/${id}`),
-  pdfExportAnlegen: (formularId: string, e: { name: string; vorlage?: PdfVorlage; kopieVon?: string }) =>
+  pdfExportAnlegen: (formularId: string, e: { name: string; vorlage?: PdfStart; zielgruppe?: PdfZielgruppe; kopieVon?: string }) =>
     request<PdfExportDto>(`/formulare/${formularId}/pdf-exporte`, { method: "POST", body: JSON.stringify(e) }),
   pdfExportSpeichern: (id: string, e: PdfExportSpeichernEingabe) =>
     request<PdfExportDto>(`/pdf-exporte/${id}`, { method: "PUT", body: JSON.stringify(e) }),
@@ -746,7 +747,7 @@ export const api = {
   pdfExportPruefen: (
     formularId: string,
     e: PdfExportSpeichernEingabe & { empfaenger?: string | null; laengste: boolean }
-  ) => request<{ ueberlauf: string[]; seiten: number }>(`/formulare/${formularId}/pdf-exporte/pruefen`, { method: "POST", body: JSON.stringify(e) }),
+  ) => request<{ ueberlauf: string[]; seiten: number; lagen: PdfLage[] }>(`/formulare/${formularId}/pdf-exporte/pruefen`, { method: "POST", body: JSON.stringify(e) }),
   protokollPdfExporte: (protokollId: string) => request<PdfExportAngebotDto[]>(`/protokolle/${protokollId}/pdf-exporte`),
   protokollPdf: (protokollId: string, exportId: string, empfaenger: string | null) =>
     pdfAnfordern(`/protokolle/${protokollId}/pdf`, { exportId, empfaenger }),

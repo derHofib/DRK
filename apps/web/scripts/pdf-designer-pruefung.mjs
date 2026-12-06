@@ -66,15 +66,16 @@ await page.getByRole("heading", { name: "Formulare", level: 2 }).waitFor();
 await page.getByText(formularName, { exact: true }).first().click();
 await page.getByRole("tablist", { name: "Bereiche des Formulars" }).getByRole("tab", { name: "PDF-Exporte" }).click();
 await page.getByRole("button", { name: "Neuer PDF-Export" }).click();
+// Seit Stufe 3 (formular-editor-neu): Startkarte "Brief" + "extern", Logo im
+// Bereich "Kopf und Logo", dann "Frei gestalten" im selben Bildschirm.
+await page.getByRole("radiogroup", { name: "Womit beginnen" }).getByRole("radio").filter({ hasText: "Brief" }).click();
+await page.getByRole("button", { name: "Extern (Amt, Kostenträger)" }).click();
 await page.locator("#pe-name").fill(EXPORT);
 await page.getByRole("button", { name: "Anlegen und gestalten" }).click();
 await page.locator(".zv-pe-editor").waitFor();
-await page.getByRole("group", { name: "Zielgruppe" }).getByRole("button", { name: "extern" }).click();
-await page.locator(".zv-pe-abschnitt summary", { hasText: "Kopf und Logo" }).click();
-await page.locator("#pe-logo").selectOption({ index: 1 });
-await page.locator(".zv-pe-abschnitt summary", { hasText: "Grundform" }).click();
-await page.locator("#pe-vorlage").selectOption("frei");
-await page.getByRole("button", { name: "Aus der bisherigen Gestaltung übernehmen" }).click();
+await page.locator(".zv-pg-bereich", { hasText: "Kopf und Logo" }).locator(".zv-pg-bereich-name").click();
+await page.locator("#pg-logo").selectOption({ index: 1 });
+await page.getByRole("group", { name: "Art der Gestaltung" }).getByRole("button", { name: "Frei gestalten" }).click();
 const blatt = page.getByTestId("pd-blatt");
 await blatt.waitFor();
 const arten = await page.locator(".zv-pd-el").evaluateAll((l) => l.map((e) => [...e.classList].find((c) => c.startsWith("zv-pd-el-") && c !== "zv-pd-el-sel")));
@@ -171,20 +172,17 @@ pruefe((await page.locator(".zv-pd-el-fluss").count()) === 1, "Folgeseiten haben
 await bild(page, "umgesetzt-2-folgeseiten-dunkel");
 await page.getByRole("group", { name: "Seite" }).getByRole("button", { name: "Erste Seite" }).click();
 
-// ===== 6 Uebernehmen, speichern =====
-await page.getByRole("button", { name: "Übernehmen" }).click();
-await blatt.waitFor({ state: "detached" });
+// ===== 6 Speichern (eingebettet: kein Uebernehmen mehr) =====
+pruefe((await page.getByRole("button", { name: "Übernehmen" }).count()) === 0, "eingebettet: kein „Übernehmen“");
 await page.getByRole("button", { name: /Als Version 2 speichern/ }).click();
 await page.getByText("Als Version 2 gespeichert").waitFor();
 pruefe(true, "frei gestalteter Export als Version 2 gespeichert");
-await page.waitForFunction(() => document.querySelector(".zv-pe-papier iframe"), null, { timeout: 15000 });
-await page.waitForTimeout(1500);
-const pdf = await page.evaluate(async () => {
-  const src = document.querySelector(".zv-pe-papier iframe")?.getAttribute("src");
-  const buf = await (await fetch(src.split("#")[0])).arrayBuffer();
-  return Array.from(new Uint8Array(buf).slice(0, 5));
-});
-pruefe(String.fromCharCode(...pdf) === "%PDF-", "Vorschau im Editor ist ein PDF");
+const [pdfAntwort] = await Promise.all([
+  page.waitForResponse((r) => r.url().includes("/pdf-exporte/vorschau"), { timeout: 20000 }),
+  page.getByRole("button", { name: "PDF-Vorschau" }).click(),
+]);
+pruefe((await pdfAntwort.body()).subarray(0, 5).toString() === "%PDF-", "PDF-Vorschau im Designer ist ein PDF");
+await page.locator(".zv-pd-vorschau").getByRole("button", { name: "Schließen" }).click();
 
 // ===== 7 Schmaler, hell =====
 await page.setViewportSize({ width: 1280, height: 860 });
@@ -192,7 +190,6 @@ await page.evaluate(() => {
   localStorage.setItem("zimmerakte_theme", "hell");
   document.documentElement.dataset.theme = "hell";
 });
-await page.getByRole("button", { name: "Designer öffnen" }).click();
 await blatt.waitFor();
 pruefe((await ueberlauf(page)) <= 0, "Designer 1280 px: kein horizontaler Überlauf");
 // Zoom und feines Raster
@@ -200,12 +197,11 @@ for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Vergrößern
 await page.locator(".zv-pd-el-anschrift").click({ position: { x: 5, y: 5 } });
 await page.locator(".zv-pd-el-anschrift").scrollIntoViewIfNeeded();
 await bild(page, "umgesetzt-3-zoom-hell");
-await page.getByRole("button", { name: "Schließen" }).click();
 
-// Unter 1200 px: Hinweis statt Knopf
+// Unter 1200 px: Hinweis statt Designer
 await page.setViewportSize({ width: 1000, height: 800 });
-pruefe(!(await page.getByRole("button", { name: "Designer öffnen" }).isVisible()), "unter 1200 px: kein Designer-Knopf");
-pruefe(await page.getByText("Der Designer braucht mindestens 1200 px Breite").isVisible(), "unter 1200 px: Hinweis sichtbar");
+pruefe(!(await blatt.isVisible()), "unter 1200 px: kein Designer");
+pruefe(await page.getByText("Frei gestalten braucht mindestens 1200 px Breite").isVisible(), "unter 1200 px: Hinweis sichtbar");
 
 await browser.close();
 console.log(`\n${messungen} Messungen, ${fehler.length} Fehler`);
