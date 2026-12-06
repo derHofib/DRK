@@ -8,6 +8,7 @@ import {
   beispielDaten,
   pdfGestaltungMitVorgaben,
   pdfStartGestaltung,
+  pdfStartvorlageAus,
   pdfMitAnschriftfeld,
   STANDORT_ANGEBOTSFORM_LABEL,
   type FeldWerte,
@@ -17,6 +18,7 @@ import {
   type PdfGestaltung,
   type PdfLage,
   type PdfStart,
+  type PdfStartvorlageDto,
   type PdfZielgruppe,
   type ProtokollDto,
   type StandortAngebotsform,
@@ -299,7 +301,10 @@ export class PdfExportService {
   }
 
   /** Neuer Export: leer mit Zimmerakte-Vorgabe, oder Kopie eines vorhandenen (auch aus einem anderen Formular). */
-  async anlegen(formularId: string, eingabe: { name: string; vorlage?: PdfStart; zielgruppe?: PdfZielgruppe; kopieVon?: string }): Promise<PdfExportDto> {
+  async anlegen(
+    formularId: string,
+    eingabe: { name: string; vorlage?: PdfStart; zielgruppe?: PdfZielgruppe; kopieVon?: string; startvorlage?: string }
+  ): Promise<PdfExportDto> {
     await this.braucheGestalten();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (c) => {
@@ -309,10 +314,25 @@ export class PdfExportService {
       // Hat das Formular eigene Unterschriftsplaetze (0087), waere die
       // Absender-Linie am Ende eine zweite, verwirrende Unterschrift.
       const def = (await neuesteDefinition(c, formularId)).definition;
-      if (alleBausteine(def).some((b) => b.typ === "unterschriften")) gestaltung = { ...gestaltung, unterschrift: "keine" };
+      const eigeneUnterschriften = alleBausteine(def).some((b) => b.typ === "unterschriften");
+      if (eigeneUnterschriften) gestaltung = { ...gestaltung, unterschrift: "keine" };
       let logoId: string | null = null;
       let kopiertAus: string | null = null;
-      if (eingabe.kopieVon) {
+      if (eingabe.startvorlage) {
+        // Eine Abschrift der Startvorlage: spaeteres Aendern oder Loeschen der
+        // Vorlage wirkt nicht in diesen Export (Konzept 4.6, PR #51 bleibt:
+        // kein traegerweites Briefpapier).
+        const { rows } = await c.query<{ name: string; gestaltung: unknown; logo_id: string | null }>(
+          "SELECT name, gestaltung, logo_id FROM pdf_startvorlage WHERE id = $1",
+          [eingabe.startvorlage]
+        );
+        if (!rows[0]) throw new NotFoundException("Startvorlage nicht gefunden.");
+        const g = pdfStartvorlageAus(pdfGestaltungMitVorgaben(rows[0].gestaltung));
+        gestaltung = eigeneUnterschriften ? { ...g, unterschrift: "keine" } : g;
+        zielgruppe = eingabe.zielgruppe ?? (g.vorlage === "brief" ? "extern" : "intern");
+        logoId = rows[0].logo_id;
+        kopiertAus = `Startvorlage › ${rows[0].name}`;
+      } else if (eingabe.kopieVon) {
         const quelle = await ladeExport(c, eingabe.kopieVon);
         const { rows } = await c.query<{ name: string }>("SELECT name FROM formular WHERE id = $1", [quelle.formularId]);
         zielgruppe = eingabe.zielgruppe ?? quelle.zielgruppe;
@@ -335,6 +355,52 @@ export class PdfExportService {
         [mandantId, rows[0].id, eingabe.name, zielgruppe, logoId, JSON.stringify(gestaltung), benutzerId]
       );
       return ladeExport(c, rows[0].id);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Startvorlagen (Konzept formular-editor-neu 4.6, Migration 0100)
+  // -------------------------------------------------------------------------
+
+  async startvorlagen(): Promise<PdfStartvorlageDto[]> {
+    await this.braucheGestalten();
+    return this.db.withTenant(async (c) => {
+      const { rows } = await c.query<StartvorlageZeile>(`${STARTVORLAGE_AUSWAHL} ORDER BY lower(s.name), s.angelegt_am`);
+      return rows.map(startvorlageDto);
+    });
+  }
+
+  /** "Als Startvorlage merken": Kopf, Logo, Infospalte, Fuss, Schrift, Farbe -- ohne die Felder. */
+  async alsStartvorlage(exportId: string, name: string): Promise<PdfStartvorlageDto> {
+    await this.braucheGestalten();
+    const { mandantId, benutzerId } = requireTenantContext();
+    return this.db.withTenant(async (c) => {
+      const quelle = await ladeExport(c, exportId);
+      const { rows: f } = await c.query<{ name: string }>("SELECT name FROM formular WHERE id = $1", [quelle.formularId]);
+      const { rows } = await c.query<{ id: string }>(
+        `INSERT INTO pdf_startvorlage (mandant_id, name, gestaltung, logo_id, kopiert_aus, angelegt_von)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [mandantId, name, JSON.stringify(pdfStartvorlageAus(quelle.gestaltung)), quelle.logoId, `${f[0]?.name ?? "Formular"} › ${quelle.name}`, benutzerId]
+      );
+      return ladeStartvorlage(c, rows[0].id);
+    });
+  }
+
+  async startvorlageUmbenennen(id: string, name: string): Promise<PdfStartvorlageDto> {
+    await this.braucheGestalten();
+    return this.db.withTenant(async (c) => {
+      const r = await c.query("UPDATE pdf_startvorlage SET name = $2 WHERE id = $1", [id, name]);
+      if (r.rowCount === 0) throw new NotFoundException("Startvorlage nicht gefunden.");
+      return ladeStartvorlage(c, id);
+    });
+  }
+
+  /** Loeschen aendert keinen Export: jeder wurde als Abschrift angelegt. */
+  async startvorlageLoeschen(id: string): Promise<void> {
+    await this.braucheGestalten();
+    await this.db.withTenant(async (c) => {
+      const r = await c.query("DELETE FROM pdf_startvorlage WHERE id = $1", [id]);
+      if (r.rowCount === 0) throw new NotFoundException("Startvorlage nicht gefunden.");
     });
   }
 
@@ -668,6 +734,40 @@ async function formularDa(c: PoolClient, id: string) {
 async function logoDa(c: PoolClient, id: string) {
   const { rows } = await c.query("SELECT 1 FROM traeger_datei WHERE id = $1 AND art = 'logo'", [id]);
   if (!rows[0]) throw new BadRequestException("Dieses Logo gibt es nicht.");
+}
+
+interface StartvorlageZeile {
+  id: string;
+  name: string;
+  gestaltung: unknown;
+  logo_id: string | null;
+  kopiert_aus: string | null;
+  angelegt_am: Date;
+  angelegt_von_name: string | null;
+}
+
+const STARTVORLAGE_AUSWAHL = `
+  SELECT s.id, s.name, s.gestaltung, s.logo_id, s.kopiert_aus, s.angelegt_am, b.name AS angelegt_von_name
+  FROM pdf_startvorlage s LEFT JOIN benutzer b ON b.id = s.angelegt_von
+`;
+
+function startvorlageDto(r: StartvorlageZeile): PdfStartvorlageDto {
+  return {
+    id: r.id,
+    name: r.name,
+    vorlage: pdfGestaltungMitVorgaben(r.gestaltung).vorlage,
+    gestaltung: pdfGestaltungMitVorgaben(r.gestaltung),
+    logoId: r.logo_id,
+    kopiertAus: r.kopiert_aus,
+    angelegtAm: new Date(r.angelegt_am).toISOString(),
+    angelegtVonName: r.angelegt_von_name,
+  };
+}
+
+async function ladeStartvorlage(c: PoolClient, id: string): Promise<PdfStartvorlageDto> {
+  const { rows } = await c.query<StartvorlageZeile>(`${STARTVORLAGE_AUSWAHL} WHERE s.id = $1`, [id]);
+  if (!rows[0]) throw new NotFoundException("Startvorlage nicht gefunden.");
+  return startvorlageDto(rows[0]);
 }
 
 async function ladeExport(c: PoolClient, id: string): Promise<PdfExportDto> {

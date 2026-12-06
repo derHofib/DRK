@@ -170,6 +170,8 @@ import {
   CalendarRange,
   Scissors,
   ClipboardPaste,
+  BookmarkPlus,
+  Bookmark,
 } from "lucide-react";
 import type { ComponentType } from "react";
 
@@ -470,3 +472,6 @@ export const IAuszahlungsregel = baue(CalendarRange);
 /* Kontextmenue im Formular-Editor und PDF-Designer (Konzept formular-editor-neu, Abschnitt 3.5) */
 export const IAusschneiden = baue(Scissors);
 export const IEinfuegen = baue(ClipboardPaste);
+// Stufe 4 Formular-Editor: "Als eigenen Baustein merken" / "Als Startvorlage merken" und die gemerkten Eintraege.
+export const IMerken = baue(BookmarkPlus);
+export const IGemerkt = baue(Bookmark);

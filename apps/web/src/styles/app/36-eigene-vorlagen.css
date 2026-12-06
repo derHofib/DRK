@@ -1,0 +1,43 @@
+/* Eigene Bausteine im Baukasten und Startvorlagen (Konzept formular-editor-neu,
+   Stufe 4). Eigene Datei statt Ergaenzung in 34-: die Zeile mit "⋯" ist die
+   einzige Stelle im Baukasten, an der neben einem Knopf ein zweiter steht. */
+
+.zv-fe-eigen {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+}
+
+.zv-fe-eigen .zv-fe-kasten-knopf {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Lange Namen ("Anschrift der gesetzlichen Betreuung") brechen nicht das
+   schmale Raster des Baukastens, sie umbrechen. */
+.zv-fe-eigen .zv-fe-kasten-knopf {
+  overflow-wrap: anywhere;
+  padding-block: var(--zv-space-1);
+}
+
+.zv-fe-eigen-mehr {
+  flex: none;
+}
+
+.zv-fe-eigene .zv-hinweis {
+  margin-top: var(--zv-space-2);
+  font-size: var(--zv-text-xs);
+}
+
+.zv-fe-merken {
+  display: grid;
+  gap: var(--zv-space-3);
+}
+
+.zv-fe-merken .zv-sub {
+  margin: 0;
+}
+
+.zv-pe-sv-info {
+  margin: 0;
+}
