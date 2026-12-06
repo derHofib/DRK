@@ -77,6 +77,13 @@ export class AufgabeRegelController {
     return this.regeln.probelauf(regel, regelId ?? null);
   }
 
+  /** Fuer die Akte; prueft den Aktenzugriff, nicht das Regel-Recht. */
+  @Get("fuer-klient/:klientId")
+  async fuerKlient(@Param("klientId") klientId: string) {
+    if (!z.uuid().safeParse(klientId).success) throw new BadRequestException("Ungültige Klient:in.");
+    return this.regeln.fuerKlient(klientId);
+  }
+
   @Get(":id")
   async eine(@Param("id") id: string) {
     pruefeId(id);

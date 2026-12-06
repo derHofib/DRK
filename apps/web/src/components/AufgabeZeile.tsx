@@ -1,8 +1,10 @@
-import type { AufgabeBezug, AufgabeDto, AufgabeWiederholung, BenutzerListEintragDto } from "@zimmerakte/shared";
+import { useEffect, useState } from "react";
+import type { AufgabeBezug, AufgabeDto, AufgabeSchrittDto, AufgabeWiederholung, BenutzerListEintragDto } from "@zimmerakte/shared";
 import { AUFGABE_PRIORITAET_LABEL, AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakte/shared";
-import { formatDatum, heuteBerlin } from "../format";
+import { api } from "../api/client";
+import { formatDatum, formatUhrzeit, heuteBerlin, lokalesDatum } from "../format";
 import { AktionsMenue } from "./AktionsMenue";
-import { IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal } from "./icons";
+import { IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal, IRegel } from "./icons";
 import { UebernehmenKnopf, ZustaendigeAuswahl, zustaendigeText } from "./ZustaendigeAuswahl";
 
 // Exportiert, damit andere Stellen (z.B. Dashboard.tsx) dieselbe Zuordnung
@@ -87,6 +89,94 @@ function WiederholungHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
   );
 }
 
+/** "Angelegt von der Regel …": wer die Aufgabe nicht selbst kennt, sieht, woher sie kommt. */
+function RegelHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
+  if (!aufgabe.regelName) return null;
+  return (
+    <span className="zv-aufgabe-regel" title={`Von selbst angelegt durch die Regel „${aufgabe.regelName}“`}>
+      <IRegel aria-hidden="true" />
+      Regel
+    </span>
+  );
+}
+
+/** Wer und wann; "von selbst entfallen" hat keine Person (0097). */
+function ErledigtText({ aufgabe }: { aufgabe: AufgabeDto }) {
+  const am = formatDatum(lokalesDatum(new Date(aufgabe.erledigtAm!)));
+  if (aufgabe.entfallenAm) return <>von selbst entfallen am {am}</>;
+  return (
+    <>
+      erledigt von {aufgabe.erledigtVonName} am {am}
+    </>
+  );
+}
+
+/**
+ * Schritte zum Abhaken (0097). Der Haken geht direkt an den Server und die
+ * Liste uebernimmt dessen Antwort -- so steht dort die Person und Zeit, die
+ * auch alle anderen sehen. Eigener Zustand, damit keine der vielen Listen,
+ * die eine Aufgabe zeigen, dafuer neu laden muss.
+ */
+export function AufgabeSchritte({ aufgabe }: { aufgabe: AufgabeDto }) {
+  const [schritte, setSchritte] = useState<AufgabeSchrittDto[]>(aufgabe.schritte);
+  const [arbeitet, setArbeitet] = useState<string | null>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
+  useEffect(() => setSchritte(aufgabe.schritte), [aufgabe.schritte]);
+  if (schritte.length === 0) return null;
+  const fertig = schritte.filter((s) => s.erledigtAm).length;
+  const darf = aufgabe.darfBearbeiten && !aufgabe.erledigtAm;
+
+  async function setzen(s: AufgabeSchrittDto, erledigt: boolean) {
+    setArbeitet(s.id);
+    setFehler(null);
+    const vorher = schritte;
+    // Haken sofort zeigen; Person und Zeit kommen gleich darauf vom Server.
+    setSchritte((alt) => alt.map((x) => (x.id === s.id ? { ...x, erledigtAm: erledigt ? new Date().toISOString() : null, erledigtVonName: null } : x)));
+    try {
+      const neu = await api.aufgabeSchrittSetzen(aufgabe.id, s.id, erledigt);
+      setSchritte(neu.schritte);
+    } catch (err) {
+      setSchritte(vorher);
+      setFehler(err instanceof Error ? err.message : "Der Schritt ließ sich nicht speichern.");
+    } finally {
+      setArbeitet(null);
+    }
+  }
+
+  return (
+    <details className="zv-aufgabe-schritte" open={!aufgabe.erledigtAm}>
+      <summary>
+        {fertig} von {schritte.length} Schritten erledigt
+      </summary>
+      <ul>
+        {schritte.map((s) => (
+          <li key={s.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={Boolean(s.erledigtAm)}
+                disabled={!darf || arbeitet !== null}
+                onChange={(e) => void setzen(s, e.target.checked)}
+              />
+              <span className={s.erledigtAm ? "zv-aufgabe-schritt-fertig" : undefined}>{s.text}</span>
+            </label>
+            {s.erledigtAm && s.erledigtVonName && (
+              <span className="zv-sub-inline">
+                {s.erledigtVonName}, {formatDatum(lokalesDatum(new Date(s.erledigtAm)))} {formatUhrzeit(s.erledigtAm)}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {fehler && (
+        <p className="zv-feld-fehler" role="alert">
+          {fehler}
+        </p>
+      )}
+    </details>
+  );
+}
+
 /**
  * Spalten der Aufgabenliste am Desktop (--zv-liste-spalten). Ohne sie
  * standen die Zellen untereinander, weil .zv-info-karte ein Grid ohne
@@ -129,7 +219,9 @@ export function AufgabeZeile({
     <div className="zv-info-karte" style={{ opacity: aufgabe.erledigtAm ? 0.6 : 1 }}>
       <span className="zv-liste-zelle-titel">
         {aufgabe.erledigtAm ? <s>{aufgabe.titel}</s> : aufgabe.titel}
+        <RegelHinweis aufgabe={aufgabe} />
         {aufgabe.beschreibung && <div className="zv-sub-inline">{aufgabe.beschreibung}</div>}
+        <AufgabeSchritte aufgabe={aufgabe} />
       </span>
       {zeigeZimmer && (
         <span className="zv-liste-zelle" data-label="Ort">
@@ -163,7 +255,7 @@ export function AufgabeZeile({
       <span className="zv-liste-zelle" data-label="Zuständig">
         {aufgabe.erledigtAm ? (
           <span className="zv-sub-inline">
-            erledigt von {aufgabe.erledigtVonName} am {formatDatum(aufgabe.erledigtAm.slice(0, 10))}
+            <ErledigtText aufgabe={aufgabe} />
           </span>
         ) : (
           <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} />
@@ -221,12 +313,16 @@ export function AufgabeKompakt({
         {AUFGABE_PRIORITAET_LABEL[aufgabe.prioritaet]}
       </span>
       <div className="zv-aufgabe-kompakt-text">
-        <div className="zv-aufgabe-kompakt-titel">{erledigt ? <s>{aufgabe.titel}</s> : aufgabe.titel}</div>
+        <div className="zv-aufgabe-kompakt-titel">
+          {erledigt ? <s>{aufgabe.titel}</s> : aufgabe.titel}
+          <RegelHinweis aufgabe={aufgabe} />
+        </div>
         {aufgabe.beschreibung && <div className="zv-aufgabe-kompakt-beschreibung">{aufgabe.beschreibung}</div>}
+        <AufgabeSchritte aufgabe={aufgabe} />
         <div className="zv-aufgabe-kompakt-meta">
           {erledigt ? (
             <span>
-              erledigt von {aufgabe.erledigtVonName} am {formatDatum(aufgabe.erledigtAm!.slice(0, 10))}
+              <ErledigtText aufgabe={aufgabe} />
             </span>
           ) : (
             <>

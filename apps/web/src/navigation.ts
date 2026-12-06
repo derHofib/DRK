@@ -18,6 +18,7 @@ import {
   IMitarbeitende,
   INachrichten,
   IOrganigramm,
+  IRegel,
   IRueckmeldungen,
   IStandort,
   IStunden,
@@ -61,7 +62,8 @@ export type UnterReiter =
   // immer ganz unten und eingeklappt.
   | "formulare"
   | "standorte-verwalten"
-  | "buchungstypen";
+  | "buchungstypen"
+  | "aufgabenregeln";
 
 export type Tab = HauptReiter | UnterReiter;
 
@@ -130,7 +132,7 @@ export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptRei
  * er nicht erscheint (nur Ausblenden -- verbindlich prueft der Service).
  */
 /** "typen": Buchungs- ODER Termintypen verwalten (Shell.tsx) -- jede Liste der Seite prueft ihr eigenes Recht. */
-export type OrganisatorischRecht = "standorte" | "typen" | "formulare" | "rueckmeldungen";
+export type OrganisatorischRecht = "standorte" | "typen" | "formulare" | "aufgabenRegeln" | "rueckmeldungen";
 
 export const ORGANISATORISCH: (UnterpunktEintrag & { recht: OrganisatorischRecht; beschreibung: string })[] = [
   // Label "Einrichtungen" statt "Standorte" (Rueckmeldungen aa35163c und
@@ -143,6 +145,7 @@ export const ORGANISATORISCH: (UnterpunktEintrag & { recht: OrganisatorischRecht
   // Auswahllisten des Traegers -- Wunsch Dennis: "nur auf einer Seite".
   { wert: "buchungstypen", label: "Typen & Listen", icon: ITag, recht: "typen", beschreibung: "Alle Auswahllisten des Trägers an einem Ort: was man bei Terminen, Buchungen und Abwesenheiten auswählen kann." },
   { wert: "formulare", label: "Formulare", icon: IDokument, recht: "formulare", beschreibung: "Formulare für Protokolle und Tagesberichte bauen." },
+  { wert: "aufgabenregeln", label: "Aufgabenregeln", icon: IRegel, recht: "aufgabenRegeln", beschreibung: "Aufgaben, die hecaso von selbst anlegt: zum Beispiel einen Monat vor dem Auszug für Bezugsbetreuung und Leitung." },
   { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "rueckmeldungen", beschreibung: "Ideen und Fehler aus dem Team prüfen und freigeben." },
 ];
 

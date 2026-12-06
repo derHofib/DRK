@@ -14,6 +14,7 @@ import { formatBetrag, formatDatum, heuteBerlin, lokalesDatum } from "../../form
 import { verlaufArtLabel, verlaufKlasse } from "../klient/VerlaufTab";
 import { berichtFormularTexte } from "../Tagesberichte";
 import { KlientAufgaben } from "./KlientAufgaben";
+import { AuszugGeplant } from "./AuszugGeplant";
 import { type FinanzTeil } from "../KlientDetail";
 
 export function alterIn(geburtsdatum: string): number {
@@ -64,6 +65,8 @@ export function UeberblickTab({
   const [barbetragCent, setBarbetragCent] = useState<number | null>(null);
   const [hilfeplan, setHilfeplan] = useState<HilfeplanDto | null>(null);
   const [verlauf, setVerlauf] = useState<VerlaufDto | null>(null);
+  // Ein neuer geplanter Auszug legt sofort Aufgaben an: die Liste darunter neu laden.
+  const [aufgabenStand, setAufgabenStand] = useState(0);
 
   useEffect(() => {
     const heute = heuteBerlin();
@@ -276,7 +279,8 @@ export function UeberblickTab({
           </section>
         )}
 
-        <KlientAufgaben klient={klient} />
+        <AuszugGeplant klient={klient} onAufgabenGeaendert={() => setAufgabenStand((n) => n + 1)} />
+        <KlientAufgaben key={aufgabenStand} klient={klient} />
       </div>
     </div>
   );

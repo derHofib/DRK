@@ -328,6 +328,20 @@ describe("Aufgaben nach Regeln", () => {
     expect(await regelAufgaben(regelId)).toHaveLength(1);
   });
 
+  it("Akte zeigt, was von selbst kommt -- nur wer die Akte sehen darf", async () => {
+    const jonasId = (await admin.query("SELECT klient_id FROM belegung WHERE id = $1", [jonasBelegungId])).rows[0].klient_id;
+    const res = await als(tokenB1).get(`/aufgaben-regeln/fuer-klient/${jonasId}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      expect.objectContaining({ regelId, status: "spaeter", abstandText: "1 Monat vor dem geplanten Auszug", stichtag: await tag(90), empfaengerNamen: ["el-s1 Test"] }),
+    ]);
+    const mara = await als(tokenB1).get(`/aufgaben-regeln/fuer-klient/${maraId}`);
+    expect(mara.body[0]).toMatchObject({ status: "offen", gemeinsam: true });
+    // b2 arbeitet in Haus Eiche und betreut Jonas nicht: keine Auskunft.
+    expect((await als(tokenB2).get(`/aufgaben-regeln/fuer-klient/${jonasId}`)).status).toBe(404);
+    expect((await als(tokenFremd).get(`/aufgaben-regeln/fuer-klient/${jonasId}`)).status).toBe(404);
+  });
+
   it("Auszug zurückgenommen: offene Aufgabe entfällt von selbst", async () => {
     await als(tokenB1).patch(`/belegungen/${maraBelegungId}/auszug-geplant`, { auszugGeplant: null });
     const [aufgabe] = await regelAufgaben(regelId);

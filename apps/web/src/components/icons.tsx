@@ -150,6 +150,7 @@ import {
   Wallet,
   Workflow,
   X,
+  Zap,
   Redo2,
   Repeat,
   Grid3x3,
@@ -399,6 +400,9 @@ export const ITag = baue(Tag);
 export const IBereichTeam = baue(Boxes);
 export const IPosition = baue(Briefcase);
 export const IStabsstelle = baue(Workflow);
+// Aufgabenregeln (0097): Blitz = "von selbst entstanden", am Menuepunkt
+// und als Kennzeichen an jeder Aufgabe aus einer Regel.
+export const IRegel = baue(Zap);
 /** "Verschieben nach…" -- die Tastatur-/Klick-Alternative zu Drag & Drop. */
 export const IVerschieben = baue(Move);
 /** Markiert eine weitere Organisationseinheit derselben Linienposition (Migration 0047) -- bewusst Link statt Link2 (IResetLink), andere Bedeutung. */

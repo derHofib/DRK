@@ -1,0 +1,483 @@
+/* ==================================================================
+   Aufgaben nach Regeln (migrations/0097): Kennzeichen "Regel", Schritte
+   zum Abhaken, Seite Organisatorisch -> Aufgabenregeln.
+   ================================================================== */
+
+/* Blitz + "Regel" hinter dem Titel: woher die Aufgabe kommt, ohne Farbe
+   allein (WCAG 1.4.1) -- Wort und Symbol tragen es. */
+.zv-aufgabe-regel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  margin-left: var(--zv-space-2);
+  padding: 0 var(--zv-space-2);
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  font-size: var(--zv-text-meta);
+  font-weight: var(--zv-weight-medium);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.zv-aufgabe-regel svg {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+}
+
+.zv-aufgabe-schritte {
+  margin-top: var(--zv-space-2);
+  font-size: var(--zv-text-s);
+}
+.zv-aufgabe-schritte summary {
+  cursor: pointer;
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-meta);
+}
+.zv-aufgabe-schritte ul {
+  list-style: none;
+  margin: var(--zv-space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-1);
+}
+.zv-aufgabe-schritte li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--zv-space-2);
+}
+.zv-aufgabe-schritte label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zv-aufgabe-schritt-fertig {
+  text-decoration: line-through;
+  color: var(--zv-text-muted);
+}
+
+.zv-schritte-editor ol {
+  margin: 0 0 var(--zv-space-2);
+  padding-left: var(--zv-space-5);
+  display: grid;
+  gap: var(--zv-space-2);
+}
+.zv-schritte-editor li > input {
+  width: calc(100% - var(--zv-steuer-hoehe) - var(--zv-space-2));
+}
+.zv-schritte-editor li {
+  display: list-item;
+}
+.zv-schritte-editor li > button {
+  margin-left: var(--zv-space-2);
+  vertical-align: middle;
+}
+
+/* Schalter: echte Checkbox (Tastatur, Screenreader "Schalter"), nur
+   anders gezeichnet. Bewegung nur ueber transform. */
+.zv-schalter {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  height: 26px;
+}
+.zv-schalter input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.zv-schalter span {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-surface-3);
+  border: 1px solid var(--zv-border-strong);
+  transition: background var(--zv-transition-fast);
+  pointer-events: none;
+}
+.zv-schalter span::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--zv-surface);
+  box-shadow: var(--zv-shadow-1);
+  transition: transform var(--zv-transition-fast);
+}
+.zv-schalter input:checked + span {
+  background: var(--zv-accent);
+  border-color: var(--zv-accent);
+}
+.zv-schalter input:checked + span::after {
+  transform: translateX(18px);
+}
+.zv-schalter input:focus-visible + span {
+  box-shadow: var(--zv-ring);
+}
+.zv-schalter-mit-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  font-weight: var(--zv-weight-medium);
+}
+
+/* --- Liste ------------------------------------------------------------ */
+.zv-regel-liste,
+.zv-regel-vorlagen {
+  list-style: none;
+  margin: 0 0 var(--zv-space-5);
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-3);
+}
+.zv-regel-karte {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--zv-space-4);
+  padding: var(--zv-space-4);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+}
+.zv-regel-karte-text {
+  display: grid;
+  gap: var(--zv-space-1);
+  min-width: 0;
+}
+.zv-regel-karte-meta {
+  font-size: var(--zv-text-meta);
+  color: var(--zv-text-muted);
+}
+.zv-regel-karte-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-3);
+}
+.zv-regel-vorlagen {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+.zv-regel-vorlage {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--zv-space-1);
+  padding: var(--zv-space-4);
+  text-align: left;
+  font: inherit;
+  color: var(--zv-text);
+  background: var(--zv-surface);
+  border: 1px dashed var(--zv-border-strong);
+  border-radius: var(--zv-radius-m);
+  cursor: pointer;
+}
+.zv-regel-vorlage span {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+.zv-regel-vorlage:hover {
+  border-color: var(--zv-accent);
+}
+.zv-regel-vorlage:focus-visible {
+  outline: none;
+  box-shadow: var(--zv-ring);
+}
+
+@media (max-width: 640px) {
+  .zv-regel-karte {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .zv-regel-karte-aktionen {
+    grid-column: 2;
+  }
+}
+
+/* --- Editor ----------------------------------------------------------- */
+.zv-regel-editor-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zv-space-3);
+  margin: var(--zv-space-3) 0;
+}
+.zv-regel-editor-kopf h3 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zv-regel-editor-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-3);
+}
+.zv-regel-editor-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--zv-space-4);
+}
+@media (max-width: 960px) {
+  .zv-regel-editor-raster {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.zv-regel-frage {
+  padding-top: var(--zv-space-4);
+  margin-top: var(--zv-space-4);
+  border-top: 1px solid var(--zv-border);
+}
+.zv-regel-frage h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-3);
+  margin: 0 0 var(--zv-space-3);
+}
+.zv-regel-nr {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  font-size: var(--zv-text-s);
+}
+.zv-regel-satzzeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin-bottom: var(--zv-space-3);
+}
+.zv-regel-satzzeile input[type="number"] {
+  width: 5.5em;
+}
+.zv-regel-satzzeile select {
+  width: auto;
+  max-width: 100%;
+}
+/* Karten im Editor fuellen ihre Rasterspalte (.zv-card ist sonst 380 px schmal). */
+.zv-regel-editor-raster .zv-card {
+  padding: var(--zv-space-5);
+}
+.zv-regel-chips,
+.zv-regel-platzhalter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin-bottom: var(--zv-space-3);
+}
+.zv-regel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  min-height: var(--zv-steuer-hoehe-kompakt);
+  padding: 0 var(--zv-space-3);
+  border: 1px solid var(--zv-border-knopf);
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-surface);
+  color: var(--zv-text);
+  font: inherit;
+  font-size: var(--zv-text-s);
+  cursor: pointer;
+}
+.zv-regel-chip[aria-pressed="true"] {
+  background: var(--zv-accent-soft);
+  border-color: var(--zv-accent);
+  color: var(--zv-accent-strong);
+  font-weight: var(--zv-weight-medium);
+}
+.zv-regel-chip svg {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+}
+.zv-regel-chip:focus-visible,
+.zv-regel-wahlkarte:focus-visible {
+  outline: none;
+  box-shadow: var(--zv-ring);
+}
+.zv-regel-chip-klein {
+  min-height: 0;
+  padding: 2px var(--zv-space-2);
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  border-color: transparent;
+}
+.zv-regel-wahl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--zv-space-3);
+  margin-bottom: var(--zv-space-3);
+}
+.zv-regel-wahlkarte {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--zv-space-2);
+  row-gap: var(--zv-space-1);
+  padding: var(--zv-space-3);
+  text-align: left;
+  font: inherit;
+  color: var(--zv-text);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border-knopf);
+  border-radius: var(--zv-radius-m);
+  cursor: pointer;
+}
+.zv-regel-wahlkarte span {
+  grid-column: 2;
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+.zv-regel-wahlkarte[aria-checked="true"] {
+  background: var(--zv-accent-soft);
+  border-color: var(--zv-accent);
+}
+.zv-regel-wahlkarte[aria-checked="true"] strong {
+  color: var(--zv-accent-strong);
+}
+
+/* --- Seitenspalte: Satz, Beispiel, Treffer ------------------------------ */
+.zv-regel-seite {
+  display: grid;
+  gap: var(--zv-space-4);
+}
+.zv-regel-seitentitel {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: 0 0 var(--zv-space-3);
+}
+.zv-regel-satz {
+  margin: 0 0 var(--zv-space-4);
+  padding: var(--zv-space-3) var(--zv-space-4);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  line-height: var(--zv-leading-normal);
+}
+.zv-regel-beispiel {
+  display: grid;
+  justify-items: start;
+  gap: var(--zv-space-1);
+  margin-top: var(--zv-space-2);
+  padding: var(--zv-space-3);
+  border: 1px dashed var(--zv-border-strong);
+  border-radius: var(--zv-radius-m);
+  overflow-wrap: anywhere;
+}
+.zv-regel-beispiel > span:not(.zv-aufgabe-regel) {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+.zv-regel-beispiel ul {
+  margin: 0;
+  padding-left: var(--zv-space-5);
+  font-size: var(--zv-text-s);
+}
+.zv-regel-beispiel .zv-aufgabe-regel {
+  margin-left: 0;
+}
+.zv-regel-treffer {
+  list-style: none;
+  margin: 0 0 var(--zv-space-3);
+  padding: 0;
+}
+.zv-regel-treffer li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-2) 0;
+  border-bottom: 1px solid var(--zv-border);
+}
+.zv-regel-treffer li > div {
+  display: grid;
+  min-width: 0;
+}
+
+/* --- Akte: Auszug geplant ----------------------------------------------- */
+.zv-ueberblick-auszug h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+}
+.zv-auszug-datum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2) var(--zv-space-3);
+  margin: 0 0 var(--zv-space-3);
+}
+.zv-auszug-datum strong {
+  font-size: var(--zv-text-l);
+}
+.zv-auszug-bearbeiten {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin-bottom: var(--zv-space-3);
+}
+.zv-auszug-plan {
+  list-style: none;
+  margin: var(--zv-space-2) 0;
+  padding: 0;
+}
+.zv-auszug-plan li {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--zv-space-3);
+  padding: var(--zv-space-2) 0;
+  border-bottom: 1px solid var(--zv-border);
+}
+.zv-auszug-plan-wann,
+.zv-auszug-plan-was {
+  display: grid;
+  min-width: 0;
+}
+.zv-auszug-plan-was strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+  overflow-wrap: anywhere;
+}
+.zv-auszug-plan-was svg {
+  flex: none;
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  color: var(--zv-accent-strong);
+}
+.zv-auszug-hinweis {
+  display: flex;
+  gap: var(--zv-space-2);
+  align-items: flex-start;
+}
+.zv-auszug-hinweis svg {
+  flex: none;
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  margin-top: 2px;
+}
+/* Schmale Akte (Seitenpanel): Datum ueber den Text, Status darunter. */
+@container akte (max-width: 420px) {
+  .zv-auszug-plan li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--zv-space-1);
+  }
+}

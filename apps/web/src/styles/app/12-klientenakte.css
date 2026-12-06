@@ -100,6 +100,8 @@
 /* Aufgaben zur Person direkt nach "Braucht Aufmerksamkeit": beides ist
    "was steht an", der Verlauf danach ist "was war". */
 .zv-ueberblick-aufgaben { order: 2; }
+/* Geplanter Auszug ebenso "was steht an" (0097), vor den Aufgaben, die er anlegt. */
+.zv-ueberblick-auszug { order: 2; }
 .zv-ueberblick-verlauf { order: 3; }
 .zv-ueberblick-kontakte { order: 4; }
 

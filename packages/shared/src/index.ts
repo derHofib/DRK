@@ -137,6 +137,8 @@ export interface EinstellungenRechteDto {
   datevExport: boolean;
   /** Startwerte und Import aus dem Vorsystem -- kassenbuch.startwert (migrations/0094). */
   kassenbuchUebernahme: boolean;
+  /** Aufgabenregeln -- aufgaben.regeln-verwalten (migrations/0097). */
+  aufgabenRegeln: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -1973,6 +1975,24 @@ export interface AufgabeRegelProbeDto {
   weitere: number;
   /** Faelle, deren Zeitpunkt beim Einschalten schon vorbei war: dafuer entsteht nichts. */
   uebersprungen: number;
+}
+
+/**
+ * "Das macht hecaso von selbst" in der Akte: welche eingeschaltete Regel für
+ * diese Person wann eine Aufgabe anlegt oder schon angelegt hat.
+ */
+export interface AufgabeRegelPlanDto {
+  regelId: string;
+  regelName: string;
+  ausloeser: AufgabeAusloeser;
+  /** "1 Monat vor dem geplanten Auszug" */
+  abstandText: string;
+  stichtag: string;
+  ausloese: string;
+  /** angelegt: Aufgabe existiert (offen oder erledigt); spaeter/heute: entsteht noch. */
+  status: "offen" | "erledigt" | "entfallen" | "spaeter" | "heute";
+  empfaengerNamen: string[];
+  gemeinsam: boolean;
 }
 
 export interface AufgabeRegelVorlageDto {

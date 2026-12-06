@@ -5,12 +5,16 @@ import {
   type AufgabeRegelDto,
   type AufgabeRegelEingabe,
   type AufgabeRegelProbeDto,
+  type AufgabeRegelPlanDto,
   type AufgabeRegelProbeFallDto,
+  aufgabeRegelAbstandText,
 } from "@zimmerakte/shared";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { KlientNamen } from "../common/klient-namen";
 import { isPgError } from "../common/pg-error";
+import { klientIstErlaubt } from "../common/standort-restriction";
+import { heuteBerlin } from "../common/heute";
 import { RechteService } from "../rechte/rechte.service";
 
 // Fremdschluessel verletzt: eine Regel mit Faellen laesst sich nicht loeschen
@@ -204,6 +208,63 @@ export class AufgabeRegelService {
         });
       }
       return { faelle, weitere: Math.max(0, sortiert.length - PROBE_MAX), uebersprungen };
+    });
+  }
+
+  /**
+   * Fuer die Akte: was die eingeschalteten Regeln fuer diese Person tun.
+   * Lesbar fuer alle, die die Akte sehen (nicht nur fuer die Traegerebene):
+   * Bezugsbetreuung und Leitung sollen sehen, was von selbst kommt. Gezeigt
+   * werden nur Regelname, Datum und Empfaenger, nie die Regel-Einstellungen.
+   */
+  async fuerKlient(klientId: string): Promise<AufgabeRegelPlanDto[]> {
+    const ctx = requireTenantContext();
+    return this.db.withTenant(async (client) => {
+      const { rows: k } = await client.query("SELECT 1 FROM klient WHERE id = $1", [klientId]);
+      if (k.length === 0 || !(await klientIstErlaubt(client, ctx.benutzerId, klientId))) {
+        throw new NotFoundException("Klient:in nicht gefunden.");
+      }
+      const { rows } = await client.query(
+        `SELECT r.id, r.name, r.ausloeser, r.abstand_wert, r.abstand_einheit, r.richtung, r.je_person,
+                r.empfaenger, r.empfaenger_benutzer_id, f.klient_id, f.standort_id, f.stichtag, f.ausloese,
+                aufgabe_regel_entsteht_jetzt(f.ausloese, f.stichtag, r.aktiv_seit::date, r.nachholen, r.richtung) AS jetzt,
+                (SELECT CASE WHEN count(*) = 0 THEN NULL
+                             WHEN bool_or(a.erledigt_am IS NULL) THEN 'offen'
+                             WHEN bool_and(a.entfallen_am IS NOT NULL) THEN 'entfallen' ELSE 'erledigt' END
+                 FROM aufgabe_regel_fall rf JOIN aufgabe a ON a.regel_fall_id = rf.id
+                 WHERE rf.regel_id = r.id AND rf.fall_schluessel = f.fall_schluessel) AS aufgabe_status
+         FROM aufgabe_regel r
+         CROSS JOIN LATERAL aufgabe_regel_kandidaten(
+           current_setting('app.mandant_id', true)::uuid, r.ausloeser, r.abstand_wert, r.abstand_einheit, r.richtung,
+           CASE WHEN r.alle_standorte THEN NULL
+                ELSE ARRAY(SELECT rs.standort_id FROM aufgabe_regel_standort rs WHERE rs.regel_id = r.id) END) f
+         WHERE r.aktiv AND f.klient_id = $1
+         ORDER BY f.ausloese, r.name`,
+        [klientId]
+      );
+      const plan: AufgabeRegelPlanDto[] = [];
+      for (const r of rows) {
+        const status = r.aufgabe_status ?? (r.ausloese > heuteBerlin() ? "spaeter" : r.jetzt ? "heute" : null);
+        // Vorbei und nie angelegt (vor dem Einschalten): nichts zu zeigen.
+        if (!status) continue;
+        const { rows: empf } = await client.query<{ name: string }>(
+          `SELECT b.name FROM aufgabe_regel_empfaenger(current_setting('app.mandant_id', true)::uuid, $1::text[], $2::uuid, $3::uuid, $4::uuid) x
+           JOIN benutzer b ON b.id = x.benutzer_id`,
+          [r.empfaenger, r.empfaenger_benutzer_id, r.klient_id, r.standort_id]
+        );
+        plan.push({
+          regelId: r.id,
+          regelName: r.name,
+          ausloeser: r.ausloeser,
+          abstandText: aufgabeRegelAbstandText({ abstandWert: r.abstand_wert, abstandEinheit: r.abstand_einheit, richtung: r.richtung, ausloeser: r.ausloeser }),
+          stichtag: r.stichtag,
+          ausloese: r.ausloese,
+          status,
+          empfaengerNamen: empf.map((e) => e.name),
+          gemeinsam: !r.je_person && empf.length > 1,
+        });
+      }
+      return plan;
     });
   }
 

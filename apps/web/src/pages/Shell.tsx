@@ -44,6 +44,7 @@ import {
   type UnterpunktEintrag,
 } from "../navigation";
 import { Dashboard } from "./Dashboard";
+import { AufgabenRegeln } from "./AufgabenRegeln";
 import { useAufgabenZaehler } from "../aufgabenZaehler";
 import { Leerzustand } from "../components/Leerzustand";
 import { Profilbild } from "../components/Profilbild";
@@ -173,6 +174,7 @@ const BREITE_REITER = new Set<Tab>([
   "formulare",
   "standorte-verwalten",
   "buchungstypen",
+  "aufgabenregeln",
 ]);
 
 const SIDEBAR_SPEICHER = "zimmerakte_sidebar_eingeklappt";
@@ -1125,6 +1127,11 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           {tab === "vertretung" && <Vertretung />}
           {tab === "organigramm" && <Organigramm />}
           {tab === "formulare" && <Formulare />}
+          {tab === "aufgabenregeln" && (
+            <OrganisatorischSeite eintrag="aufgabenregeln">
+              <AufgabenRegeln key={navZiel.nonce} />
+            </OrganisatorischSeite>
+          )}
           {tab === "standorte-verwalten" && (
             <OrganisatorischSeite eintrag="standorte-verwalten">
               <Standorte

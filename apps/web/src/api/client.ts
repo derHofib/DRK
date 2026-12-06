@@ -1,4 +1,9 @@
 import type {
+  AufgabeRegelDto,
+  AufgabeRegelEingabe,
+  AufgabeRegelPlanDto,
+  AufgabeRegelProbeDto,
+  AufgabeRegelVorlageDto,
   ArbeitszeitDienstDto,
   KlientExportAnfrageDto,
   KlientExportInhaltDto,
@@ -993,6 +998,9 @@ export const api = {
 
   belegungEinziehen: (payload: { zimmerId: string; klientId: string; einzug: string }) =>
     request("/belegungen", { method: "POST", body: JSON.stringify(payload) }),
+  /** "Auszug geplant am" (0097): nur Planung; null nimmt sie zurück. */
+  belegungAuszugPlanen: (id: string, auszugGeplant: string | null) =>
+    request(`/belegungen/${id}/auszug-geplant`, { method: "PATCH", body: JSON.stringify({ auszugGeplant }) }),
   belegungAusziehen: (id: string, auszug: string) =>
     request(`/belegungen/${id}`, { method: "PATCH", body: JSON.stringify({ auszug }) }),
   belegungBearbeiten: (id: string, payload: { einzug: string; auszug: string | null }) =>
@@ -1299,6 +1307,7 @@ export const api = {
     raumId?: string;
     klientId?: string;
     zustaendigIds?: string[];
+    schritte?: string[];
   }) => request<AufgabeDto>("/aufgaben", { method: "POST", body: JSON.stringify(payload) }),
   /** null: die Aufgabe ist fuer mich nicht mehr sichtbar (mich aus einer fremden persoenlichen Aufgabe herausgenommen). */
   aufgabeAktualisieren: (
@@ -1316,6 +1325,22 @@ export const api = {
   ) => request<AufgabeDto | null>(`/aufgaben/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   aufgabeErledigen: (id: string) => request<AufgabeDto>(`/aufgaben/${id}/erledigen`, { method: "PATCH" }),
   aufgabeLoeschen: (id: string) => request<{ ok: true }>(`/aufgaben/${id}`, { method: "DELETE" }),
+  aufgabeSchrittSetzen: (aufgabeId: string, schrittId: string, erledigt: boolean) =>
+    request<AufgabeDto>(`/aufgaben/${aufgabeId}/schritte/${schrittId}`, { method: "PATCH", body: JSON.stringify({ erledigt }) }),
+
+  // Aufgabenregeln (migrations/0097).
+  aufgabenRegeln: () => request<AufgabeRegelDto[]>("/aufgaben-regeln"),
+  aufgabenRegelnFuerKlient: (klientId: string) => request<AufgabeRegelPlanDto[]>(`/aufgaben-regeln/fuer-klient/${klientId}`),
+  aufgabenRegelVorlagen: () => request<AufgabeRegelVorlageDto[]>("/aufgaben-regeln/vorlagen"),
+  aufgabenRegelAnlegen: (eingabe: AufgabeRegelEingabe & { vorlage?: string | null }) =>
+    request<AufgabeRegelDto>("/aufgaben-regeln", { method: "POST", body: JSON.stringify(eingabe) }),
+  aufgabenRegelAendern: (id: string, eingabe: AufgabeRegelEingabe) =>
+    request<AufgabeRegelDto>(`/aufgaben-regeln/${id}`, { method: "PUT", body: JSON.stringify(eingabe) }),
+  aufgabenRegelAktiv: (id: string, aktiv: boolean) =>
+    request<AufgabeRegelDto>(`/aufgaben-regeln/${id}/aktiv`, { method: "PATCH", body: JSON.stringify({ aktiv }) }),
+  aufgabenRegelLoeschen: (id: string) => request<void>(`/aufgaben-regeln/${id}`, { method: "DELETE" }),
+  aufgabenRegelProbelauf: (regel: AufgabeRegelEingabe, regelId: string | null) =>
+    request<AufgabeRegelProbeDto>("/aufgaben-regeln/probelauf", { method: "POST", body: JSON.stringify({ regel, regelId }) }),
 
   // Organigramm-Modul (Organigramm-Plan, Lieferreihenfolge Schritt 7/UI).
   organigrammOrgUnits: () => request<OrgUnitDto[]>("/organigramm/org-units"),
