@@ -1,0 +1,235 @@
+/* ==================================================================
+   Startseite "Heute" am Konto (Konzept Dashboard, 06.12.2026, Stufe 1)
+   pages/Dashboard.tsx, dashboard/widgets.tsx, dashboard/WidgetAnpassen.tsx,
+   components/KachelRaster.tsx
+   ================================================================== */
+
+/* Der Anfasser liegt nicht mehr dauerhaft rechts oben in jeder Kachel,
+   also braucht der Kopf dafuer keinen Platz mehr. */
+.zv-kachel-kopf { padding-right: 0; }
+
+/* Titel und darunter leise, was eingestellt ist ("Alle meine Häuser ·
+   älter als 3 Tage") -- damit zwei gleiche Widgets unterscheidbar sind. */
+.zv-kachel-titel { min-width: 0; }
+.zv-kachel-zeile {
+  margin: 2px 0 0;
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+  overflow-wrap: anywhere;
+}
+.zv-kachel-rest { margin-top: var(--zv-space-2); }
+
+/* --- Bearbeiten-Modus --------------------------------------------- */
+
+.zv-startseite-leiste {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--zv-space-3);
+  margin-bottom: var(--zv-space-4);
+  padding: var(--zv-space-3) var(--zv-space-4);
+  background: var(--zv-accent-soft);
+  border-radius: var(--zv-radius-l);
+}
+.zv-startseite-hinweis { margin: 0; min-width: 0; }
+
+/* Gestrichelter Rand: sichtbar "in Arbeit", ohne die Kachel zu verdecken. */
+.zv-raster-bearbeiten .zv-raster-kachel {
+  outline: 1px dashed var(--zv-border-strong);
+  outline-offset: 3px;
+}
+.zv-raster-bearbeiten .zv-raster-kachel-aktiv { outline-color: var(--zv-accent); }
+
+/* Leiste je Widget: eine eigene Zeile oben in der Kachel statt schwebend
+   ueber dem Inhalt -- schwebend verdeckte sie Titel und Filterknoepfe. */
+.zv-raster-werkzeuge {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1);
+  flex: 0 0 auto;
+  padding: var(--zv-space-1) var(--zv-space-2);
+  background: var(--zv-surface-2);
+  border-bottom: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l) var(--zv-radius-l) 0 0;
+}
+.zv-raster-werkzeuge .zv-raster-griff {
+  position: static;
+  margin-right: auto;
+  display: inline-flex;
+}
+.zv-raster-werkzeuge .zv-icon-btn { padding: var(--zv-space-1); }
+.zv-widget-groessen button { min-width: 28px; padding-inline: var(--zv-space-2); }
+/* Kleine Kennzahl (2 Spalten): Leiste darf umbrechen und wird enger,
+   sonst ragt sie links aus der Kachel. */
+@container (max-width: 240px) {
+  .zv-raster-werkzeuge { padding-inline: var(--zv-space-1); gap: 0; }
+  .zv-widget-groessen button { min-width: 24px; padding-inline: var(--zv-space-1); }
+}
+
+/* Ueberschrift: nur 1,5 Zeilen hoch, die Leiste schwebt rechts daneben. */
+.zv-raster-abschnitt .zv-raster-werkzeuge {
+  position: absolute;
+  right: var(--zv-space-5);
+  bottom: var(--zv-space-1);
+  z-index: 1;
+  padding: 0 var(--zv-space-1);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+}
+.zv-raster-abschnitt .zv-raster-werkzeuge .zv-raster-griff { margin-right: 0; }
+
+/* Waehrend des Bearbeitens ist der Inhalt nur Vorschau (inert). */
+.zv-raster-bearbeiten .zv-raster-inhalt { overflow: hidden; }
+
+/* --- Galerie und Einstellungen (Seitenpanel) ---------------------- */
+
+.zv-galerie h3,
+.zv-widget-einstellungen h3 { margin-top: 0; }
+.zv-galerie-gruppe { margin-top: var(--zv-space-4); }
+.zv-galerie-gruppe ul {
+  list-style: none;
+  margin: var(--zv-space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-galerie-eintrag {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-3);
+  width: 100%;
+  padding: var(--zv-space-3);
+  text-align: left;
+  color: var(--zv-text);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  font: inherit;
+  cursor: pointer;
+}
+.zv-galerie-eintrag:hover:not(:disabled) { background: var(--zv-surface-2); border-color: var(--zv-border-strong); }
+.zv-galerie-eintrag:disabled { cursor: not-allowed; opacity: 0.6; }
+.zv-galerie-eintrag > svg { flex: 0 0 auto; color: var(--zv-text-muted); }
+.zv-galerie-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.zv-galerie-titel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  font-weight: var(--zv-weight-semibold);
+}
+
+.zv-widget-feld {
+  margin: 0 0 var(--zv-space-4);
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+}
+.zv-widget-feld legend {
+  padding: 0;
+  margin-bottom: var(--zv-space-2);
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text);
+}
+.zv-widget-unterwahl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+  margin: var(--zv-space-1) 0 0 var(--zv-space-5);
+}
+.zv-widget-einstellungen .zv-field { margin-bottom: var(--zv-space-4); }
+
+/* --- Inhalte --------------------------------------------------------- */
+
+.zv-hauskasse-zahlen {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--zv-space-3);
+  margin: 0;
+}
+.zv-hauskasse-zahlen dt { font-size: var(--zv-text-xs); color: var(--zv-text-muted); }
+.zv-hauskasse-zahlen dd { margin: 0; font-size: var(--zv-text-xl); font-weight: var(--zv-weight-semibold); }
+.zv-hauskasse-haeuser {
+  list-style: none;
+  margin: var(--zv-space-3) 0 0;
+  padding: var(--zv-space-2) 0 0;
+  border-top: 1px solid var(--zv-border);
+}
+.zv-hauskasse-haeuser li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--zv-space-3);
+  padding: 2px 0;
+  font-size: var(--zv-text-s);
+}
+
+/* Termine ueber mehrere Tage: der Tag steht ueber seinem ersten Termin. */
+.zv-zeitleiste li[data-tag]::before {
+  content: attr(data-tag);
+  display: block;
+  margin-bottom: var(--zv-space-1);
+  font-size: var(--zv-text-xs);
+  font-weight: var(--zv-weight-semibold);
+  color: var(--zv-text-muted);
+}
+.zv-zeitleiste li[data-tag] .zv-zeit-punkt { top: calc(4px + 1.5em); }
+
+/* --- Handy ---------------------------------------------------------- */
+
+/* Die Liste zum Anpassen gibt es nur auf dem Handy; dort ersetzt sie im
+   Bearbeiten-Modus das Raster, weil Ziehen mit dem Daumen auf einer
+   einspaltigen Seite mehr verschiebt als ordnet. */
+.zv-handy-liste,
+.zv-startseite-hinweis .zv-nur-handy { display: none; }
+
+@media (max-width: 640px) {
+  .zv-handy-liste { display: block; }
+  .zv-startseite-hinweis .zv-nur-handy { display: inline; }
+  .zv-startseite-hinweis .zv-nur-rechner { display: none; }
+  .zv-heute-bearbeiten { display: none; }
+  .zv-handy-liste ol {
+    list-style: none;
+    margin: 0 0 var(--zv-space-3);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--zv-space-2);
+  }
+  .zv-handy-eintrag {
+    display: flex;
+    align-items: center;
+    gap: var(--zv-space-2);
+    padding: var(--zv-space-2);
+    background: var(--zv-surface);
+    border: 1px solid var(--zv-border);
+    border-radius: var(--zv-radius-m);
+  }
+  .zv-handy-pfeile { display: flex; flex-direction: column; }
+  .zv-handy-pfeile .zv-icon-btn { min-height: 36px; }
+  .zv-handy-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .zv-handy-text .zv-todo-titel { overflow-wrap: anywhere; }
+  .zv-handy-groesse {
+    align-self: flex-start;
+    font: inherit;
+    font-size: var(--zv-text-s);
+    color: var(--zv-text);
+    background: var(--zv-surface-2);
+    border: 1px solid var(--zv-border-strong);
+    border-radius: var(--zv-radius-s);
+    padding: 2px var(--zv-space-2);
+  }
+
+  /* Kleine Kennzahlen zu zweit nebeneinander, alles andere ueber die
+     ganze Breite. Reihenfolge aus dem eigenen Handy-Feld (--o). */
+  .zv-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zv-raster-kachel { grid-column: 1 / -1; }
+  .zv-raster-kachel[data-halb] { grid-column: auto; }
+  .zv-startseite-leiste .zv-kopf-aktionen { width: 100%; }
+}

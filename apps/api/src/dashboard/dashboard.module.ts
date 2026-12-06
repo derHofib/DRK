@@ -8,5 +8,7 @@ import { DashboardService } from "./dashboard.service";
   imports: [AuthModule, RechteModule],
   controllers: [DashboardController],
   providers: [DashboardService],
+  // Die Startseite (startseite/) rechnet ihre Widgets mit denselben Abfragen.
+  exports: [DashboardService],
 })
 export class DashboardModule {}

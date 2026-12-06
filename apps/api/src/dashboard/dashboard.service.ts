@@ -168,7 +168,7 @@ export class DashboardService {
    * gezaehlte Kapazitaet) -- die LATERAL-Subquery zaehlt deshalb je Zimmer
    * separat, bevor summiert wird.
    */
-  private async zimmerFrei(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async zimmerFrei(client: PoolClient, erlaubteStandorte: string[] | null) {
     const bedingungen = ["z.aktiv"];
     const params: unknown[] = [];
     if (erlaubteStandorte) {
@@ -201,7 +201,7 @@ export class DashboardService {
    * (nur bereits eingezogene Belegungen), Sortierung nach Standort und
    * Nummer, damit die Liste von Aufruf zu Aufruf stabil bleibt.
    */
-  private async freieZimmer(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async freieZimmer(client: PoolClient, erlaubteStandorte: string[] | null) {
     const bedingungen = ["z.aktiv"];
     const params: unknown[] = [];
     if (erlaubteStandorte) {
@@ -232,7 +232,7 @@ export class DashboardService {
     }));
   }
 
-  private async hzlWoche(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async hzlWoche(client: PoolClient, erlaubteStandorte: string[] | null) {
     const { jahr, woche } = isoWoche(new Date());
     const params: unknown[] = [jahr, woche];
     const standortBedingung = klientStandortBedingung(erlaubteStandorte, "k", params);
@@ -252,7 +252,7 @@ export class DashboardService {
     return { bezahlt: Number(r.bezahlt), gesamt: Number(r.gesamt), isoJahr: jahr, isoWoche: woche };
   }
 
-  private async offeneRechnungen(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async offeneRechnungen(client: PoolClient, erlaubteStandorte: string[] | null) {
     const params: unknown[] = [];
     const standortBedingung = klientStandortBedingung(erlaubteStandorte, "k", params);
     const { rows } = await client.query(
@@ -276,7 +276,7 @@ export class DashboardService {
    * kassenbuchung hat immer genau eins von beiden (siehe Migration 0030),
    * dieselbe Bedingung wie in kassenbuchung.service.ts::findeAlle().
    */
-  private async offeneStornoantraege(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async offeneStornoantraege(client: PoolClient, erlaubteStandorte: string[] | null) {
     const params: unknown[] = [];
     const klientBed = klientStandortBedingung(erlaubteStandorte, "k", params);
     const standortBed = standortIdBedingung(erlaubteStandorte, "b.standort_id", params);
@@ -300,7 +300,7 @@ export class DashboardService {
    * Einschraenkung laeuft deshalb direkt ueber benutzer_standort, analog zu
    * standortDesZimmersErlaubt() in zimmer.service.ts.
    */
-  private async mitarbeitende(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async mitarbeitende(client: PoolClient, erlaubteStandorte: string[] | null) {
     const bedingungen = ["true"];
     const params: unknown[] = [];
     if (erlaubteStandorte) {
@@ -323,8 +323,12 @@ export class DashboardService {
     };
   }
 
-  private async kostenuebernahmenBaldEndend(client: PoolClient, erlaubteStandorte: string[] | null) {
-    const params: unknown[] = [KOSTENUEBERNAHME_BALD_ENDEND_TAGE];
+  async kostenuebernahmenBaldEndend(
+    client: PoolClient,
+    erlaubteStandorte: string[] | null,
+    tage: number = KOSTENUEBERNAHME_BALD_ENDEND_TAGE,
+  ) {
+    const params: unknown[] = [tage];
     const standortBedingung = klientStandortBedingung(erlaubteStandorte, "k", params);
     const { rows } = await client.query(
       `
@@ -363,7 +367,7 @@ export class DashboardService {
    * zu verlaengern. Die Standort-Sicht kommt wie ueberall aus
    * klientStandortBedingung (fail closed fuer Klient:innen ohne Belegung).
    */
-  private async kostenuebersicht(
+  async kostenuebersicht(
     client: PoolClient,
     erlaubteStandorte: string[] | null,
   ): Promise<KostenuebersichtEintrag[]> {
@@ -410,8 +414,12 @@ export class DashboardService {
    * Nur aktuell wohnhafte Klient:innen (offene Belegung) -- wer schon
    * ausgezogen ist, braucht keinen weiteren Tagesbericht mehr.
    */
-  private async klientenOhneTagesbericht(client: PoolClient, erlaubteStandorte: string[] | null) {
-    const params: unknown[] = [TAGESBERICHT_SCHWELLE_TAGE];
+  async klientenOhneTagesbericht(
+    client: PoolClient,
+    erlaubteStandorte: string[] | null,
+    schwelleTage: number = TAGESBERICHT_SCHWELLE_TAGE,
+  ) {
+    const params: unknown[] = [schwelleTage];
     const bedingungen = ["k.anonymisiert_am IS NULL"];
     if (erlaubteStandorte) {
       params.push(erlaubteStandorte);
@@ -451,7 +459,7 @@ export class DashboardService {
    * Zimmer-Aufgaben immer durch, die eigentliche Standort-Schranke sitzt
    * im Anwendungscode, weil sie einen Join ueber zimmer/standort braucht.
    */
-  private async unzugewieseneZimmeraufgaben(client: PoolClient, erlaubteStandorte: string[] | null) {
+  async unzugewieseneZimmeraufgaben(client: PoolClient, erlaubteStandorte: string[] | null) {
     // Seit 0089 auch Aufgaben an Einrichtung und Gemeinschaftsraum: "offen
     // und niemand kuemmert sich" gilt fuer den kaputten Herd genauso.
     const bedingungen = [
@@ -483,7 +491,7 @@ export class DashboardService {
    * Standort-Filter, richtet sich rein nach der Zustaendigkeit, gleiches
    * Prinzip wie die Zahl am Menuepunkt (aufgabe.service.ts::zaehleOffene()).
    */
-  private async meineOffenenAufgaben(client: PoolClient, benutzerId: string) {
+  async meineOffenenAufgaben(client: PoolClient, benutzerId: string) {
     const { rows } = await client.query(
       `
       SELECT ${AUFGABE_ORT_SPALTEN}
