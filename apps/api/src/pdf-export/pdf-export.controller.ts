@@ -110,6 +110,7 @@ const gestaltungSchema: z.ZodType<PdfGestaltung, unknown> = z.object({
     .record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.boolean())
     .refine((r) => Object.keys(r).length <= 500, "Zu viele Abweichungen bei den Beschriftungen.")
     .default({}),
+  reihenfolge: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).max(500).default([]),
   frei: freiSchema,
 });
 
@@ -131,7 +132,8 @@ const pruefenSchema = vorschauSchema.extend({ laengste: z.boolean() });
 
 const anlegenSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
-  vorlage: z.enum(["akte", "brief", "frei"]).optional(),
+  vorlage: z.enum(["akte", "brief", "formblatt", "frei"]).optional(),
+  zielgruppe: z.enum(["intern", "extern"]).optional(),
   kopieVon: z.uuid().optional(),
 });
 

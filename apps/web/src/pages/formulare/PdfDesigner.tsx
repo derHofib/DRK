@@ -137,6 +137,8 @@ export function PdfDesigner({
   logoId,
   onUebernehmen,
   onSchliessen,
+  eingebettet = false,
+  onAendern,
 }: {
   formularId: string;
   formularName: string;
@@ -147,6 +149,13 @@ export function PdfDesigner({
   logoId: string | null;
   onUebernehmen: (frei: PdfFrei) => void;
   onSchliessen: () => void;
+  /**
+   * Im Export-Editor statt als Fenster (Konzept formular-editor-neu 4.1, Frage 6):
+   * kein Schliessen/Uebernehmen, jede Aenderung geht sofort nach oben und wird
+   * dort mit „Als Version speichern“ gespeichert wie im gefuehrten Teil.
+   */
+  eingebettet?: boolean;
+  onAendern?: (frei: PdfFrei) => void;
 }) {
   const [frei, setFreiRoh] = useState<PdfFrei>(gestaltung.frei);
   // Verlauf in einer Ref statt im State: Rueckgaengig muss den aktuellen
@@ -184,6 +193,12 @@ export function PdfDesigner({
   const geaendert = JSON.stringify(frei) !== JSON.stringify(gestaltung.frei);
 
   useEffect(() => schriftenLaden(), []);
+  const aendernNachOben = useRef(onAendern);
+  aendernNachOben.current = onAendern;
+  useEffect(() => {
+    if (eingebettet && frei !== gestaltung.frei) aendernNachOben.current?.(frei);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frei, eingebettet]);
   useEffect(() => {
     if (!logoId) return setLogoUrl(null);
     let url: string | null = null;
@@ -958,9 +973,10 @@ export function PdfDesigner({
   const anzeigeRechteck = eins ? { x: eins.x, y: eins.y, b: eins.b, h: eins.h } : null;
 
   return (
-    <div className="zv-pd-scrim" role="dialog" aria-modal="true" aria-label="PDF-Designer">
+    <div className={eingebettet ? "zv-pd-eingebettet" : "zv-pd-scrim"} role={eingebettet ? "region" : "dialog"} aria-modal={eingebettet ? undefined : true} aria-label="PDF-Designer">
       <div className="zv-pd">
         <header className="zv-pd-kopf">
+          {!eingebettet && (
           <div className="zv-pd-titel">
             <strong>PDF-Designer</strong>
             <span className="zv-sub-inline">
@@ -969,6 +985,7 @@ export function PdfDesigner({
             <span className={zielgruppe === "extern" ? "zv-pill zv-pill-frist" : "zv-pill"}>{zielgruppe}</span>
             {geaendert && <span className="zv-pill zv-pill-frist">nicht übernommen</span>}
           </div>
+          )}
           <div className="zv-segmented" role="group" aria-label="Seite">
             <button type="button" className={seite === "erste" ? "active" : ""} aria-pressed={seite === "erste"} onClick={() => setSeite("erste")}>
               Erste Seite
@@ -1021,12 +1038,16 @@ export function PdfDesigner({
             <IDokument />
             {vorschauLaeuft ? "Erzeugt…" : "PDF-Vorschau"}
           </button>
+          {!eingebettet && (
+            <>
           <button type="button" className="zv-btn zv-btn-still" onClick={() => (geaendert ? setSchliessenFragen(true) : onSchliessen())}>
             Schließen
           </button>
           <button type="button" className="zv-btn" onClick={() => onUebernehmen(frei)}>
             Übernehmen
           </button>
+            </>
+          )}
           </div>
         </header>
         {schliessenFragen && (

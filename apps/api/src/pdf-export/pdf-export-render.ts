@@ -6,6 +6,7 @@ import {
   BAUSTEIN_BREITE_SECHSTEL,
   breiteVon,
   pdfBeschriftungZeigen,
+  pdfReihenfolge,
   druckUeberschriftFarbe,
   PDF_FREI_MIN_PT,
   PDF_FREI_SEITE,
@@ -22,6 +23,7 @@ import {
   type PdfFreiSeitenart,
   type PdfFreiTextfarbe,
   type PdfGestaltung,
+  type PdfLage,
   type PdfSchrift,
   type PdfZielgruppe,
   type UnterschriftPlatz,
@@ -111,7 +113,7 @@ export interface PdfUnterschriftStand {
 
 type Block =
   // zeigen=false: Abschnitt bleibt als Gruppe (Abstand davor), Text und Balken entfallen.
-  | { art: "ueberschrift"; text: string; ausrichtung: BausteinAusrichtung; zeigen: boolean }
+  | { art: "ueberschrift"; schluessel: string; text: string; ausrichtung: BausteinAusrichtung; zeigen: boolean }
   | {
       art: "feld";
       schluessel: string;
@@ -180,7 +182,7 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
       if (!sichtbar.has(b.schluessel)) continue;
       if (b.typ === "abschnitt") {
         const kinder = lauf(b.kinder);
-        if (kinder.length > 0) out.push({ art: "ueberschrift", text: b.beschriftung, ausrichtung: ausrichtungVon(b), zeigen: pdfBeschriftungZeigen(g, b) }, ...kinder);
+        if (kinder.length > 0) out.push({ art: "ueberschrift", schluessel: b.schluessel, text: b.beschriftung, ausrichtung: ausrichtungVon(b), zeigen: pdfBeschriftungZeigen(g, b) }, ...kinder);
         continue;
       }
       if (b.typ === "hinweis") continue;
@@ -221,7 +223,7 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
     }
     return out;
   };
-  return lauf(formular.definition.bausteine);
+  return lauf(pdfReihenfolge(formular.definition.bausteine, g.reihenfolge ?? []));
 }
 
 /** Feldwerte als Platzhalter {feld.<schluessel>} -- mit derselben Intern-Sperre wie die Bloecke. */
@@ -297,6 +299,15 @@ class Setzer {
   spiegel!: Satzspiegel;
   readonly linie: RGB;
   readonly ueberschrift: RGB;
+
+  /** Lagen der Bereiche auf Seite 1 (fuer das anklickbare Blatt im Editor). */
+  lagen: PdfLage[] = [];
+
+  /** Merkt einen Bereich, wenn er ganz auf Seite 1 liegt (yOben/yUnten in PDF-Koordinaten). */
+  merke(bereich: string, x0: number, x1: number, yOben: number, yUnten: number) {
+    if (this.seiten.length !== 1 || yOben - yUnten < 0.5) return;
+    this.lagen.push({ bereich, x: x0, y: SEITE_H - yOben, b: x1 - x0, h: yOben - yUnten });
+  }
 
   /** Unterschriftsplaetze "<baustein>:<platz>" mit Stand und Bild -- vorab eingebettet, denn embedPng ist async, der Setzer nicht. */
   unterschriftDaten: Map<string, PlatzDaten> = new Map();
@@ -552,6 +563,7 @@ class Setzer {
     for (const f of felder) {
       const w = breiteVonZelle(f);
       lagen.push({ f, x0: x, x1: x + w });
+      this.zellen.push({ schluessel: f.schluessel, x0: x, x1: x + w });
       x += w + gap;
     }
     if (g.feldstil === "kaesten") {
@@ -584,97 +596,114 @@ class Setzer {
     if (this.seiten.length === seiteVorher) this.y = tiefste;
   }
 
+  /** x-Bereich je Feld, wenn es nicht die volle Breite hat (Paare, Reihen) -- fuer die Lagen. */
+  zellen: { schluessel: string; x0: number; x1: number }[] = [];
+
   felder(bloecke: Block[]) {
-    const g = this.g;
     let i = 0;
     while (i < bloecke.length) {
-      const b = bloecke[i];
-      if (b.art === "ueberschrift") {
-        this.abschnitt(b.text, b.ausrichtung, b.zeigen);
-        i++;
-        continue;
+      const start = this.y;
+      const seiteVorher = this.seiten.length;
+      const i0 = i;
+      this.zellen = [];
+      i = this.feldSchritt(bloecke, i);
+      if (seiteVorher !== 1) continue;
+      for (let k = i0; k < i; k++) {
+        const x = bloecke[k];
+        const zelle = this.zellen.find((z) => z.schluessel === x.schluessel);
+        const bereich = x.art === "ueberschrift" ? `abschnitt:${x.schluessel}` : `feld:${x.schluessel}`;
+        this.merke(bereich, zelle?.x0 ?? this.spiegel.x0, zelle?.x1 ?? this.spiegel.x1, start, this.y);
       }
-      if (b.art === "unterschriften") {
-        this.unterschriften(b);
-        i++;
-        continue;
+    }
+  }
+
+  /** Setzt den Block bei i (bzw. ein Paar oder eine Reihe) und liefert den naechsten Index. */
+  feldSchritt(bloecke: Block[], i: number): number {
+    const g = this.g;
+    const b = bloecke[i];
+    if (b.art === "ueberschrift") {
+      this.abschnitt(b.text, b.ausrichtung, b.zeigen);
+      return i + 1;
+    }
+    if (b.art === "unterschriften") {
+      this.unterschriften(b);
+      return i + 1;
+    }
+    if (b.ausrichtung !== "links" && g.feldstil !== "kaesten") {
+      this.ausgerichteteZeile(b);
+      return i + 1;
+    }
+    // Breite Halb/Drittel aus dem Formular (Konzept formular-editor-neu 3.4).
+    // Nur wo sie gesetzt ist -- ganze Felder behalten die alte automatische
+    // Paarung, damit bestehende Exporte unveraendert aussehen.
+    if (g.feldstil !== "liste" && b.breite !== "ganz") {
+      const reihe: Extract<Block, { art: "feld" }>[] = [];
+      let belegt = 0;
+      for (let j = i; j < bloecke.length; j++) {
+        const x = bloecke[j];
+        if (x.art !== "feld" || x.breite === "ganz") break;
+        const w = BAUSTEIN_BREITE_SECHSTEL[x.breite];
+        if (belegt + w > 6) break;
+        reihe.push(x);
+        belegt += w;
       }
-      if (b.ausrichtung !== "links" && g.feldstil !== "kaesten") {
-        this.ausgerichteteZeile(b);
-        i++;
-        continue;
-      }
-      // Breite Halb/Drittel aus dem Formular (Konzept formular-editor-neu 3.4).
-      // Nur wo sie gesetzt ist -- ganze Felder behalten die alte automatische
-      // Paarung, damit bestehende Exporte unveraendert aussehen.
-      if (g.feldstil !== "liste" && b.breite !== "ganz") {
-        const reihe: Extract<Block, { art: "feld" }>[] = [];
-        let belegt = 0;
-        for (let j = i; j < bloecke.length; j++) {
-          const x = bloecke[j];
-          if (x.art !== "feld" || x.breite === "ganz") break;
-          const w = BAUSTEIN_BREITE_SECHSTEL[x.breite];
-          if (belegt + w > 6) break;
-          reihe.push(x);
-          belegt += w;
-        }
-        this.reihe(reihe);
-        i += reihe.length;
-        continue;
-      }
-      const naechster = bloecke[i + 1];
-      // Ausgerichtete Felder stehen allein in ihrer Zeile -- auch im Kastenstil.
-      const paar =
-        g.feldstil !== "liste" && !b.lang && b.ausrichtung === "links" && naechster?.art === "feld" && !naechster.lang && naechster.ausrichtung === "links"
-          ? naechster
-          : null;
-      if (g.feldstil === "liste") {
-        this.listenZeile(b);
-        i++;
-      } else if (g.feldstil === "kaesten") {
-        const gap = 4 * MM;
-        const halb = (this.breite - gap) / 2;
-        if (paar) {
-          const h = Math.max(this.kastenHoehe(b, halb), this.kastenHoehe(paar, halb));
-          this.platz(h);
-          this.kasten(b, this.spiegel.x0, this.spiegel.x0 + halb, this.y);
-          this.kasten(paar, this.spiegel.x0 + halb + gap, this.spiegel.x1, this.y);
-          this.y -= h;
-          i += 2;
-        } else {
-          const h = this.kastenHoehe(b, this.breite);
-          if (h > this.spiegel.oben - this.unten) {
-            // Laenger als eine Seite: als Liste weiter, statt aus der Seite zu laufen.
-            if (b.ausrichtung === "links") this.listenZeile(b);
-            else this.ausgerichteteZeile(b);
-          } else {
-            this.platz(h);
-            this.kasten(b, this.spiegel.x0, this.spiegel.x1, this.y);
-            this.y -= h;
-          }
-          i++;
-        }
+      this.reihe(reihe);
+      return i + reihe.length;
+    }
+    const naechster = bloecke[i + 1];
+    // Ausgerichtete Felder stehen allein in ihrer Zeile -- auch im Kastenstil.
+    const paar =
+      g.feldstil !== "liste" && !b.lang && b.ausrichtung === "links" && naechster?.art === "feld" && !naechster.lang && naechster.ausrichtung === "links"
+        ? naechster
+        : null;
+    if (g.feldstil === "liste") {
+      this.listenZeile(b);
+      return i + 1;
+    } else if (g.feldstil === "kaesten") {
+      const gap = 4 * MM;
+      const halb = (this.breite - gap) / 2;
+      if (paar) {
+        const h = Math.max(this.kastenHoehe(b, halb), this.kastenHoehe(paar, halb));
+        this.platz(h);
+        this.kasten(b, this.spiegel.x0, this.spiegel.x0 + halb, this.y);
+        this.kasten(paar, this.spiegel.x0 + halb + gap, this.spiegel.x1, this.y);
+        this.zellen.push({ schluessel: b.schluessel, x0: this.spiegel.x0, x1: this.spiegel.x0 + halb }, { schluessel: paar.schluessel, x0: this.spiegel.x0 + halb + gap, x1: this.spiegel.x1 });
+        this.y -= h;
+        return i + 2;
       } else {
-        // kompakt: kurze Felder zu zweit nebeneinander, lange ueber die ganze Breite.
-        if (paar) {
-          const gap = 6 * MM;
-          const halb = (this.breite - gap) / 2;
-          const start = this.y;
-          const seiteVorher = this.seiten.length;
-          this.listenZeile(b, this.spiegel.x0, this.spiegel.x0 + halb);
-          const nachLinks = this.y;
-          if (this.seiten.length !== seiteVorher) {
-            this.listenZeile(paar);
-          } else {
-            this.y = start;
-            this.listenZeile(paar, this.spiegel.x0 + halb + gap, this.spiegel.x1);
-            this.y = Math.min(this.y, nachLinks);
-          }
-          i += 2;
+        const h = this.kastenHoehe(b, this.breite);
+        if (h > this.spiegel.oben - this.unten) {
+          // Laenger als eine Seite: als Liste weiter, statt aus der Seite zu laufen.
+          if (b.ausrichtung === "links") this.listenZeile(b);
+          else this.ausgerichteteZeile(b);
         } else {
-          this.listenZeile(b);
-          i++;
+          this.platz(h);
+          this.kasten(b, this.spiegel.x0, this.spiegel.x1, this.y);
+          this.y -= h;
         }
+        return i + 1;
+      }
+    } else {
+      // kompakt: kurze Felder zu zweit nebeneinander, lange ueber die ganze Breite.
+      if (paar) {
+        const gap = 6 * MM;
+        const halb = (this.breite - gap) / 2;
+        const start = this.y;
+        const seiteVorher = this.seiten.length;
+        this.listenZeile(b, this.spiegel.x0, this.spiegel.x0 + halb);
+        const nachLinks = this.y;
+        if (this.seiten.length !== seiteVorher) {
+          this.listenZeile(paar);
+        } else {
+          this.y = start;
+          this.listenZeile(paar, this.spiegel.x0 + halb + gap, this.spiegel.x1);
+          this.zellen.push({ schluessel: b.schluessel, x0: this.spiegel.x0, x1: this.spiegel.x0 + halb }, { schluessel: paar.schluessel, x0: this.spiegel.x0 + halb + gap, x1: this.spiegel.x1 });
+          this.y = Math.min(this.y, nachLinks);
+        }
+        return i + 2;
+      } else {
+        this.listenZeile(b);
+        return i + 1;
       }
     }
   }
@@ -857,6 +886,8 @@ export interface PdfRenderBericht {
   seiten: number;
   /** "erste:<id>" bzw. "folge:<id>" der Bausteine, deren Text in den Anhang "Fortsetzung" musste. */
   ueberlauf: string[];
+  /** Lagen der Bereiche auf Seite 1 (nur gefuehrte Grundformen; frei hat den Designer). */
+  lagen: PdfLage[];
 }
 
 export async function pdfExportRendern(e: PdfRenderEingabe): Promise<Uint8Array> {
@@ -882,9 +913,12 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
     const neben = zeilen(g.textNebenLogo);
     const rechtsKante = brief ? SEITE_B - 10 * MM : SEITE_B - RAND_R;
     const unterKopf = kopfGruppe(s, logo, hoehe, neben, yOben, RAND_L, rechtsKante);
+    if (nr === 1) s.merke("kopf", RAND_L, rechtsKante, yOben, unterKopf);
     let unten = unterKopf;
     if (!brief && g.textRechts.trim() && g.logoPosition !== "rechts") {
-      unten = Math.min(unten, blockRechts(s, zeilen(g.textRechts), yOben + 1, SEITE_B - RAND_R, 7.5));
+      const unterBlock = blockRechts(s, zeilen(g.textRechts), yOben + 1, SEITE_B - RAND_R, 7.5);
+      if (nr === 1) s.merke("rechtsoben", SEITE_B - RAND_R - 70 * MM, SEITE_B - RAND_R, yOben + 1, unterBlock);
+      unten = Math.min(unten, unterBlock);
     }
     if (brief && nr === 1) {
       const x1 = mitInfospalte ? 148 * MM : SEITE_B - RAND_R;
@@ -892,6 +926,7 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
         const gr = Math.max(7.5, g.groesseFuss);
         let y = SEITE_H - 50 * MM;
         const breite = 46 * MM;
+        const infoOben = y;
         for (const z of zeilen(g.infospalte)) {
           if (!z.text) {
             y -= gr * 0.7;
@@ -902,13 +937,17 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
             s.seite.drawText(t, { x: 154 * MM, y: y + gr * 0.25, size: gr, font: z.fett ? fett : normal, color: SCHWARZ });
           }
         }
+        s.merke("infospalte", 154 * MM, 154 * MM + breite, infoOben, y - 1);
       }
       if (g.ruecksendezeile.trim()) {
         const t = kuerzen(einzeilig(g.ruecksendezeile), normal, 7, 85 * MM);
         const y = SEITE_H - 49 * MM;
         s.seite.drawText(t, { x: RAND_L, y, size: 7, font: normal, color: SCHWARZ });
         s.seite.drawLine({ start: { x: RAND_L, y: y - 1.2 }, end: { x: RAND_L + normal.widthOfTextAtSize(t, 7), y: y - 1.2 }, thickness: 0.4, color: SCHWARZ });
+        s.merke("ruecksende", RAND_L, RAND_L + 85 * MM, y + 8, y - 2);
       }
+      // Das Anschriftfeld ist auch ohne Empfaenger anklickbar: dort steht beim Exportieren die Anschrift.
+      if (g.anschriftfeld) s.merke("anschrift", RAND_L, RAND_L + 85 * MM, SEITE_H - 51 * MM, SEITE_H - 90 * MM);
       if (g.anschriftfeld && e.empfaenger) {
         let y = SEITE_H - 52 * MM;
         for (const t of saeubern(e.empfaenger).split("\n").slice(0, 6)) {
@@ -919,7 +958,10 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
       let y = SEITE_H - 97 * MM;
       if (g.datumszeile.trim()) {
         const t = einzeilig(g.datumszeile);
-        if (t) s.seite.drawText(t, { x: x1 - normal.widthOfTextAtSize(t, g.groesseText), y, size: g.groesseText, font: normal, color: SCHWARZ });
+        if (t) {
+          s.seite.drawText(t, { x: x1 - normal.widthOfTextAtSize(t, g.groesseText), y, size: g.groesseText, font: normal, color: SCHWARZ });
+          s.merke("datum", x1 - Math.max(normal.widthOfTextAtSize(t, g.groesseText), 30 * MM), x1, y + g.groesseText * 1.1, y - 3);
+        }
       }
       y -= 5 * MM;
       return { x0: RAND_L, x1, oben: Math.min(y, unten - 6 * MM) };
@@ -934,36 +976,49 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
   // Titel bzw. Betreff
   const titel = einzeilig(g.titel);
   const unterTitel = einzeilig(g.unterTitel);
+  // Jeder Bereich merkt sich seine Lage (merke), damit man im Editor aufs Blatt klicken kann.
+  const bereich = (name: string, fn: () => void) => {
+    const oben = s.y;
+    fn();
+    s.merke(name, s.spiegel.x0, s.spiegel.x1, oben, s.y);
+  };
   if (brief) {
-    if (titel) s.absatz(titel, { font: fett, groesse: g.groesseText + 0.5, abstandDanach: 0 });
-    if (unterTitel) s.absatz(unterTitel, { abstandDanach: 0 });
+    if (titel) bereich("titel", () => s.absatz(titel, { font: fett, groesse: g.groesseText + 0.5, abstandDanach: 0 }));
+    if (unterTitel) bereich("untertitel", () => s.absatz(unterTitel, { abstandDanach: 0 }));
     s.y -= g.groesseText * 1.4;
   } else {
-    if (titel) s.absatz(titel, { font: fett, groesse: g.groesseUeberschrift + 4, abstandDanach: 1 });
-    if (unterTitel) s.text(umbrechen(unterTitel, normal, g.groesseText - 1, s.breite), { groesse: g.groesseText - 1, farbe: GRAU });
+    if (titel) bereich("titel", () => s.absatz(titel, { font: fett, groesse: g.groesseUeberschrift + 4, abstandDanach: 1 }));
+    if (unterTitel) bereich("untertitel", () => s.text(umbrechen(unterTitel, normal, g.groesseText - 1, s.breite), { groesse: g.groesseText - 1, farbe: GRAU }));
     s.y -= 2.5 * MM;
     s.seite.drawRectangle({ x: s.spiegel.x0, y: s.y - 0.6 * MM, width: s.breite, height: 0.6 * MM, color: s.linie });
     s.y -= 3 * MM;
   }
-  if (g.anrede.trim()) s.absatz(einzeilig(g.anrede));
-  if (g.einleitung.trim()) for (const z of zeilen(g.einleitung)) z.text ? s.absatz(z.text, { font: z.fett ? fett : normal }) : (s.y -= g.groesseText * 0.6);
+  if (g.anrede.trim()) bereich("anrede", () => s.absatz(einzeilig(g.anrede)));
+  if (g.einleitung.trim())
+    bereich("einleitung", () => {
+      for (const z of zeilen(g.einleitung)) z.text ? s.absatz(z.text, { font: z.fett ? fett : normal }) : (s.y -= g.groesseText * 0.6);
+    });
 
   s.felder(pdfBloecke(e));
 
   if (g.gruss.trim()) {
     s.y -= g.groesseText * 1.6;
-    s.absatz(einzeilig(g.gruss), { abstandDanach: 0 });
+    bereich("gruss", () => s.absatz(einzeilig(g.gruss), { abstandDanach: 0 }));
   }
   const name = e.platzhalter["benutzer.name"] ?? "";
   if (g.unterschrift === "linie") {
     s.platz(20 * MM);
-    s.y -= 14 * MM;
-    s.seite.drawLine({ start: { x: s.spiegel.x0, y: s.y }, end: { x: s.spiegel.x0 + 65 * MM, y: s.y }, thickness: 0.5, color: SCHWARZ });
-    s.text([name ? `${name}, ${e.platzhalter.datum ?? ""}` : "Datum, Unterschrift"], { groesse: Math.max(g.groesseText - 1.5, 7), farbe: GRAU });
+    bereich("unterschrift", () => {
+      s.y -= 14 * MM;
+      s.seite.drawLine({ start: { x: s.spiegel.x0, y: s.y }, end: { x: s.spiegel.x0 + 65 * MM, y: s.y }, thickness: 0.5, color: SCHWARZ });
+      s.text([name ? `${name}, ${e.platzhalter.datum ?? ""}` : "Datum, Unterschrift"], { groesse: Math.max(g.groesseText - 1.5, 7), farbe: GRAU });
+    });
   } else if (g.unterschrift === "name" && name) {
     s.platz(14 * MM);
-    s.y -= 9 * MM;
-    s.text([name], { font: fett });
+    bereich("unterschrift", () => {
+      s.y -= 9 * MM;
+      s.text([name], { font: fett });
+    });
   }
 
   // Zweiter Durchgang: Fusszeile mit Seitenzahlen.
@@ -976,6 +1031,7 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
     const x1 = SEITE_B - RAND_R;
     if (links || rechts) {
       seite.drawLine({ start: { x: RAND_L, y: FUSS_Y + gr * 1.6 }, end: { x: x1, y: FUSS_Y + gr * 1.6 }, thickness: 0.4, color: LINIE });
+      if (i === 0) s.lagen.push({ bereich: "fuss", x: RAND_L, y: SEITE_H - (FUSS_Y + gr * 2), b: x1 - RAND_L, h: gr * 2.6 });
     }
     const rB = rechts ? normal.widthOfTextAtSize(rechts, gr) : 0;
     if (links) seite.drawText(kuerzen(links, normal, gr, x1 - RAND_L - rB - 6 * MM), { x: RAND_L, y: FUSS_Y, size: gr, font: normal, color: GRAU });
@@ -989,7 +1045,7 @@ export async function pdfExportRendernMitBericht(e: PdfRenderEingabe): Promise<P
   doc.setTitle(titel || e.formular.name);
   doc.setCreator("Zimmerakte");
   doc.setProducer("Zimmerakte");
-  return { pdf: await doc.save(), seiten: gesamt, ueberlauf: [] };
+  return { pdf: await doc.save(), seiten: gesamt, ueberlauf: [], lagen: s.lagen };
 }
 
 // --- Grundform "frei" -------------------------------------------------------
@@ -1362,5 +1418,5 @@ async function freiRendern(e: PdfRenderEingabe): Promise<PdfRenderBericht> {
   doc.setTitle(pdfTextEinzeilig(g.titel, werte) || e.formular.name);
   doc.setCreator("Zimmerakte");
   doc.setProducer("Zimmerakte");
-  return { pdf: await doc.save(), seiten: gesamt, ueberlauf };
+  return { pdf: await doc.save(), seiten: gesamt, ueberlauf, lagen: [] };
 }

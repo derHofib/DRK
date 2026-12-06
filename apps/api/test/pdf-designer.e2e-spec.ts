@@ -325,7 +325,9 @@ describe("PDF-Designer: Speichern und Pruefen ueber die API", () => {
     const laengste = await als(leitung).post(`/formulare/${formularId}/pdf-exporte/pruefen`, { ...body, laengste: true });
     expect(laengste.status).toBe(201);
     expect(laengste.body.ueberlauf).toEqual(["erste:anlass"]);
-    expect(Object.keys(laengste.body).sort()).toEqual(["seiten", "ueberlauf"]);
+    // Lagen gibt es nur fuer gefuehrte Grundformen (anklickbares Blatt); frei hat den Designer.
+    expect(Object.keys(laengste.body).sort()).toEqual(["lagen", "seiten", "ueberlauf"]);
+    expect(laengste.body.lagen).toEqual([]);
     expect(JSON.stringify(laengste.body)).not.toContain("Vermieterin");
     // Pruefen darf nur, wer gestalten darf.
     expect((await als(betreuer).post(`/formulare/${formularId}/pdf-exporte/pruefen`, { ...body, laengste: true })).status).toBe(403);

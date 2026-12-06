@@ -7,7 +7,7 @@ import {
   alleBausteine,
   beispielDaten,
   pdfGestaltungMitVorgaben,
-  pdfGestaltungVorgabe,
+  pdfStartGestaltung,
   pdfMitAnschriftfeld,
   STANDORT_ANGEBOTSFORM_LABEL,
   type FeldWerte,
@@ -15,7 +15,8 @@ import {
   type PdfExportAngebotDto,
   type PdfExportDto,
   type PdfGestaltung,
-  type PdfVorlage,
+  type PdfLage,
+  type PdfStart,
   type PdfZielgruppe,
   type ProtokollDto,
   type StandortAngebotsform,
@@ -298,13 +299,13 @@ export class PdfExportService {
   }
 
   /** Neuer Export: leer mit Zimmerakte-Vorgabe, oder Kopie eines vorhandenen (auch aus einem anderen Formular). */
-  async anlegen(formularId: string, eingabe: { name: string; vorlage?: PdfVorlage; kopieVon?: string }): Promise<PdfExportDto> {
+  async anlegen(formularId: string, eingabe: { name: string; vorlage?: PdfStart; zielgruppe?: PdfZielgruppe; kopieVon?: string }): Promise<PdfExportDto> {
     await this.braucheGestalten();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (c) => {
       await formularDa(c, formularId);
-      let zielgruppe: PdfZielgruppe = eingabe.vorlage === "brief" ? "extern" : "intern";
-      let gestaltung: PdfGestaltung = pdfGestaltungVorgabe(eingabe.vorlage ?? "akte");
+      let zielgruppe: PdfZielgruppe = eingabe.zielgruppe ?? (eingabe.vorlage === "brief" ? "extern" : "intern");
+      let gestaltung: PdfGestaltung = pdfStartGestaltung(eingabe.vorlage ?? "akte");
       // Hat das Formular eigene Unterschriftsplaetze (0087), waere die
       // Absender-Linie am Ende eine zweite, verwirrende Unterschrift.
       const def = (await neuesteDefinition(c, formularId)).definition;
@@ -314,10 +315,13 @@ export class PdfExportService {
       if (eingabe.kopieVon) {
         const quelle = await ladeExport(c, eingabe.kopieVon);
         const { rows } = await c.query<{ name: string }>("SELECT name FROM formular WHERE id = $1", [quelle.formularId]);
-        zielgruppe = quelle.zielgruppe;
+        zielgruppe = eingabe.zielgruppe ?? quelle.zielgruppe;
         // Die Feldauswahl gehoert zum anderen Formular -- deren Schluessel
         // gibt es hier evtl. nicht. Also mit allen Feldern beginnen.
-        gestaltung = { ...quelle.gestaltung, felder: quelle.formularId === formularId ? quelle.gestaltung.felder : "alle" };
+        const gleich = quelle.formularId === formularId;
+        // Feldauswahl, Beschriftungen und Reihenfolge haengen an Schluesseln des
+        // anderen Formulars -- dort beginnt die Kopie mit dem Formular-Stand.
+        gestaltung = gleich ? quelle.gestaltung : { ...quelle.gestaltung, felder: "alle", beschriftungen: {}, reihenfolge: [] };
         logoId = quelle.logoId;
         kopiertAus = `${rows[0]?.name ?? "Formular"} › ${quelle.name}`;
       }
@@ -394,9 +398,11 @@ export class PdfExportService {
   async pruefen(
     formularId: string,
     e: ExportSpeichern & { protokollId: string | null; standortId: string | null; empfaenger: string | null; laengste: boolean }
-  ): Promise<{ ueberlauf: string[]; seiten: number }> {
+  ): Promise<{ ueberlauf: string[]; seiten: number; lagen: PdfLage[] }> {
     const r = await this.vorschauBericht(formularId, e, e.laengste);
-    return { ueberlauf: r.ueberlauf, seiten: r.seiten };
+    // Lagen tragen nur Bereichsnamen und Koordinaten der ersten Seite, keinen
+    // Inhalt: damit wird das Blatt im Editor anklickbar (Stufe 3).
+    return { ueberlauf: r.ueberlauf, seiten: r.seiten, lagen: r.lagen };
   }
 
   private async vorschauBericht(

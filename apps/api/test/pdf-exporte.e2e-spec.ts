@@ -299,6 +299,28 @@ describe("PDF-Exporte je Formular", () => {
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThanOrEqual(1);
   });
 
+  it("neuer Export als Formblatt; „Für wen“ ist beim Anlegen frei wählbar (Stufe 3)", async () => {
+    const f = await als(leitungA).post(`/formulare/${formularId}/pdf-exporte`, { name: "Formblatt", vorlage: "formblatt", zielgruppe: "extern" });
+    expect(f.status).toBe(201);
+    expect(f.body).toMatchObject({ zielgruppe: "extern", gestaltung: { vorlage: "akte", feldstil: "kaesten", jaNein: "kreuz" } });
+    // Brief ist sonst extern -- wer "intern" waehlt, bekommt intern.
+    const b = await als(leitungA).post(`/formulare/${formularId}/pdf-exporte`, { name: "Brief intern", vorlage: "brief", zielgruppe: "intern" });
+    expect(b.body).toMatchObject({ zielgruppe: "intern", gestaltung: { vorlage: "brief" } });
+    expect((await als(leitungA).post(`/formulare/${formularId}/pdf-exporte`, { name: "x", vorlage: "kaesten" })).status).toBe(400);
+    expect((await als(leitungA).post(`/formulare/${formularId}/pdf-exporte`, { name: "x", zielgruppe: "alle" })).status).toBe(400);
+    // Wieder aus dem Angebot nehmen: die folgenden Tests zaehlen die angebotenen Exporte.
+    for (const id of [f.body.id, b.body.id]) await als(leitungA).post(`/pdf-exporte/${id}/stilllegen`, { stillgelegt: true });
+  });
+
+  it("Reihenfolge der Abschnitte wird gespeichert; ungueltige Schluessel sind ein 400", async () => {
+    const e = (await als(leitungA).get(`/pdf-exporte/${briefId}`)).body;
+    const ok = await als(leitungA).put(`/pdf-exporte/${briefId}`, { name: e.name, zielgruppe: e.zielgruppe, logoId, gestaltung: { ...e.gestaltung, reihenfolge: ["ziele", "besuch"] } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.gestaltung.reihenfolge).toEqual(["ziele", "besuch"]);
+    const kaputt = await als(leitungA).put(`/pdf-exporte/${briefId}`, { name: e.name, zielgruppe: e.zielgruppe, logoId, gestaltung: { ...e.gestaltung, reihenfolge: ["Mit Leerzeichen"] } });
+    expect(kaputt.status).toBe(400);
+  });
+
   it("jede waehlbare Schrift wird mit allen Umrissen eingebettet", async () => {
     // GEGENPROBE (durchgefuehrt): dieselbe Messung an einem PDF mit Carlito
     // als Teilmenge zaehlte 16 von 30 Glyphen ohne Umriss -- deshalb fehlt
@@ -366,6 +388,19 @@ describe("PDF-Exporte je Formular", () => {
     } finally {
       await admin.query("UPDATE account_typ_recht SET erlaubt = true WHERE mandant_id = $1 AND modul = 'protokolle' AND aktion = 'pdf-extern'", [mandantA]);
     }
+  });
+
+  it("„Passt es?“ (nach dem Veroeffentlichen) liefert die Lagen der Bereiche: nur Namen und Koordinaten, kein Inhalt", async () => {
+    const e = (await als(leitungA).get(`/pdf-exporte/${briefId}`)).body;
+    const res = await als(leitungA).post(`/formulare/${formularId}/pdf-exporte/pruefen`, { name: e.name, zielgruppe: "intern", logoId, gestaltung: e.gestaltung, laengste: false });
+    expect(res.status).toBe(201);
+    const lagen = res.body.lagen as { bereich: string }[];
+    expect(lagen.map((l) => l.bereich)).toEqual(expect.arrayContaining(["feld:anlass", "feld:teilgenommen", "titel"]));
+    for (const l of lagen) expect(Object.keys(l).sort()).toEqual(["b", "bereich", "h", "x", "y"]);
+    // Extern: das interne Feld hat keine Lage -- es steht ja nicht auf dem Blatt.
+    const ext = await als(leitungA).post(`/formulare/${formularId}/pdf-exporte/pruefen`, { name: e.name, zielgruppe: "extern", logoId, gestaltung: e.gestaltung, laengste: false });
+    expect(ext.body.lagen.map((l: { bereich: string }) => l.bereich)).not.toContain("feld:einschaetzung");
+    expect(lagen.map((l) => l.bereich)).toContain("feld:einschaetzung");
   });
 
   it("ein externer Export laesst Felder „nur intern“ weg", () => {
