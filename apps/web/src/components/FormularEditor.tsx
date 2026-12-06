@@ -28,8 +28,11 @@ import {
   pruefeVeroeffentlichung,
   type Baustein,
   type BausteinTyp,
+  type EigenerBausteinDto,
   type FormularDefinition,
 } from "@zimmerakte/shared";
+import { api } from "../api/client";
+import { Modal } from "./Modal";
 import {
   IAusrichtungLinks,
   IAusrichtungMitte,
@@ -37,8 +40,12 @@ import {
   IAusschneiden,
   IBearbeiten,
   IEinfuegen,
+  IFehler,
+  IGemerkt,
   IKopieren,
   ILoeschen,
+  IMehrAktionen,
+  IMerken,
   INeu,
   IOrdner,
   IRegel,
@@ -329,7 +336,12 @@ export function FormularEditor({
   const kastenGezogen = useRef(false);
   const mitteRef = useRef<HTMLElement>(null);
 
-  function kastenRunter(e: ReactPointerEvent<HTMLButtonElement>, typ: BausteinTyp) {
+  /** Was aus dem Baukasten gezogen wird: ein neuer Baustein eines Typs oder ein eigener (Konzept 3.6). */
+  type KastenQuelle = { probe: Baustein; name: string; setzen: (ziel: Ziel | null) => void };
+  const ausTyp = (typ: BausteinTyp): KastenQuelle => ({ probe: neuerBaustein(typ, new Set()), name: BAUSTEIN_LABEL[typ], setzen: (z) => neuEinsetzen(typ, z) });
+  const ausEigenem = (eb: EigenerBausteinDto): KastenQuelle => ({ probe: eb.baustein, name: eb.name, setzen: (z) => eigenenEinsetzen(eb, z) });
+
+  function kastenRunter(e: ReactPointerEvent<HTMLButtonElement>, quelle: KastenQuelle) {
     if (e.button !== 0 || e.pointerType === "touch") return;
     const knopf = e.currentTarget;
     const start = { x: e.clientX, y: e.clientY };
@@ -338,15 +350,14 @@ export function FormularEditor({
     let ziel: Ziel | null = null;
     let bild = 0;
     kastenGezogen.current = false;
-    const probe = neuerBaustein(typ, new Set());
-    const name = BAUSTEIN_LABEL[typ];
+    const { probe, name } = quelle;
 
     const imFormular = () => {
       const r = mitteRef.current?.getBoundingClientRect();
       return !!r && punkt.x >= r.left && punkt.x <= r.right && punkt.y >= r.top && punkt.y <= r.bottom;
     };
     const messen = () => {
-      ziel = imFormular() && baumRef.current ? zielBei(baumRef.current, punkt.x, punkt.y, { abschnitt: typ === "abschnitt", breiteMoeglich: breiteMoeglich(probe) }) : null;
+      ziel = imFormular() && baumRef.current ? zielBei(baumRef.current, punkt.x, punkt.y, { abschnitt: probe.typ === "abschnitt", breiteMoeglich: breiteMoeglich(probe) }) : null;
       if (ziel && !platzieren(definitionRef.current.bausteine, probe, ziel)) ziel = null;
       setZug({ schluessel: "", ziel, schild: schildText(name, ziel, "einfuegen") });
       setGeist({ ...punkt, text: name });
@@ -383,7 +394,7 @@ export function FormularEditor({
       const def = definitionRef.current;
       // Leeres Formular: irgendwo in die Mitte fallen lassen genuegt.
       if (!ziel && !(def.bausteine.length === 0 && imFormular())) return;
-      neuEinsetzen(typ, ziel);
+      quelle.setzen(ziel);
     };
     const los = () => aufhoeren(true);
     const abbruch = () => aufhoeren(false);
@@ -408,6 +419,44 @@ export function FormularEditor({
     setAnsicht("aufbau");
   }
 
+  // --- Eigene Bausteine (Konzept 3.6) ---------------------------------------
+  // Fuer den ganzen Traeger gemerkt; eingefuegt wird IMMER eine Kopie mit
+  // freien Schluesseln. Aendert oder loescht jemand den gemerkten Baustein,
+  // bleibt dieses Formular, wie es ist -- ein veroeffentlichtes Formular darf
+  // sich nie still aendern.
+  const [eigene, setEigene] = useState<EigenerBausteinDto[]>([]);
+  const [merken, setMerken] = useState<Baustein | null>(null);
+  const [eigenMenue, setEigenMenue] = useState<{ punkt: KontextPunkt; eb: EigenerBausteinDto } | null>(null);
+  const eigenMenueSchliessen = useCallback(() => setEigenMenue(null), []);
+  const [eigenFehler, setEigenFehler] = useState<string | null>(null);
+  useEffect(() => {
+    // Ohne Liste (offline, Fehler) bleibt der Baukasten wie bisher benutzbar.
+    api.eigeneBausteine().then(setEigene).catch(() => undefined);
+  }, []);
+
+  function eigenenEinsetzen(eb: EigenerBausteinDto, ziel: Ziel | null, hinterAuswahl = false) {
+    const def = definitionRef.current;
+    const kopie = kopieMitNeuenSchluesseln(eb.baustein, new Set(alleBausteine(def).map((x) => x.schluessel)));
+    const auswahlPfad = hinterAuswahl && gewaehlt ? finde(def.bausteine, gewaehlt) : null;
+    const bausteine = ziel
+      ? (platzieren(def.bausteine, kopie, ziel) ?? einfuegenHinter(def.bausteine, finde(def.bausteine, ziel.bezug), kopie))
+      : einfuegenHinter(def.bausteine, auswahlPfad, kopie);
+    onAendern({ ...def, bausteine });
+    setStartReiter("feld");
+    waehlen(kopie.schluessel);
+    setAnsicht("aufbau");
+  }
+
+  async function eigenenLoeschen(eb: EigenerBausteinDto) {
+    setEigenFehler(null);
+    try {
+      await api.eigenenBausteinLoeschen(eb.id);
+      setEigene((l) => l.filter((x) => x.id !== eb.id));
+    } catch (e) {
+      setEigenFehler((e as Error).message);
+    }
+  }
+
   const [plus, setPlus] = useState<{ punkt: KontextPunkt; ziel: Ziel | null } | null>(null);
   const plusSchliessen = useCallback(() => setPlus(null), []);
   function plusEintraege(ziel: Ziel | null, ansEnde = false): KontextEintrag[] {
@@ -425,6 +474,17 @@ export function FormularEditor({
         });
       }
     });
+    if (eigene.length) {
+      out.push("trenner");
+      for (const eb of eigene) {
+        out.push({
+          label: eb.name,
+          icon: <IGemerkt size={15} />,
+          gesperrt: eb.baustein.typ === "abschnitt" && innen ? "Abschnitte liegen nie in einem anderen Abschnitt." : undefined,
+          aktion: () => (ziel ? eigenenEinsetzen(eb, ziel) : eigenenEinsetzen(eb, null, !ansEnde)),
+        });
+      }
+    }
     return out;
   }
   /** Ziel "hinter der Auswahl" wie beim Klick in den Baukasten (bei einem Abschnitt: darin am Ende). */
@@ -683,6 +743,11 @@ export function FormularEditor({
         aktion: () => aufloesen(schluessel),
       });
     }
+    out.push({
+      label: "Als eigenen Baustein merken",
+      icon: <IMerken size={15} />,
+      aktion: () => setMerken(b),
+    });
     out.push("trenner");
     out.push({
       label: abschnitt ? "Abschnitt mit Feldern löschen" : "Löschen",
@@ -755,7 +820,7 @@ export function FormularEditor({
                 type="button"
                 className="zv-fe-kasten-knopf"
                 title="Klicken: hinter dem gewählten Baustein einfügen. Oder an die gewünschte Stelle ziehen."
-                onPointerDown={(e) => kastenRunter(e, t)}
+                onPointerDown={(e) => kastenRunter(e, ausTyp(t))}
                 onClick={() => {
                   if (kastenGezogen.current) {
                     kastenGezogen.current = false;
@@ -770,6 +835,52 @@ export function FormularEditor({
             ))}
           </div>
         ))}
+        <div className="zv-fe-kasten-gruppe zv-fe-eigene">
+          <div className="zv-gruppenlabel">Eigene Bausteine</div>
+          {eigene.map((eb) => (
+            <div key={eb.id} className="zv-fe-eigen" data-eigener-baustein={eb.name}>
+              <button
+                type="button"
+                className="zv-fe-kasten-knopf"
+                title="Fügt eine Kopie ein. Spätere Änderungen am gemerkten Baustein wirken nicht in dieses Formular."
+                onPointerDown={(e) => kastenRunter(e, ausEigenem(eb))}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setEigenMenue({ punkt: { x: e.clientX, y: e.clientY }, eb });
+                }}
+                onClick={() => {
+                  if (kastenGezogen.current) {
+                    kastenGezogen.current = false;
+                    return;
+                  }
+                  eigenenEinsetzen(eb, null, true);
+                }}
+              >
+                <IGemerkt size={14} />
+                {eb.name}
+              </button>
+              <button
+                type="button"
+                className="zv-icon-btn zv-fe-eigen-mehr"
+                aria-label={`Aktionen für ${eb.name}`}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setEigenMenue({ punkt: { x: r.left, y: r.bottom + 2 }, eb });
+                }}
+              >
+                <IMehrAktionen size={15} />
+              </button>
+            </div>
+          ))}
+          {eigene.length === 0 && <p className="zv-fe-kasten-tipp">Rechtsklick auf einen Baustein › „Als eigenen Baustein merken“. Er steht dann in jedem Formular zur Verfügung.</p>}
+          {eigenFehler && (
+            <p className="zv-hinweis zv-hinweis-fehler">
+              <IFehler />
+              {eigenFehler}
+            </p>
+          )}
+        </div>
         <p className="zv-fe-kasten-tipp">
           Ziehen Sie einen Baustein an die Stelle, an die er soll. Ein Klick fügt ihn hinter dem gewählten Baustein ein, bei einem gewählten Abschnitt darin.
         </p>
@@ -861,6 +972,35 @@ export function FormularEditor({
           onSchliessen={schliessen}
         />
         <KontextMenue punkt={plus?.punkt ?? null} titel="Baustein einfügen" eintraege={plus ? plusEintraege(plus.ziel) : []} onSchliessen={plusSchliessen} />
+        <KontextMenue
+          punkt={eigenMenue?.punkt ?? null}
+          titel={`Aktionen für ${eigenMenue?.eb.name ?? "Baustein"}`}
+          eintraege={
+            eigenMenue
+              ? [
+                  { label: "Einfügen", icon: <INeu size={15} />, aktion: () => eigenenEinsetzen(eigenMenue.eb, null, true) },
+                  "trenner",
+                  {
+                    label: "Aus dem Baukasten entfernen",
+                    icon: <ILoeschen size={15} />,
+                    gefahr: true,
+                    aktion: () => void eigenenLoeschen(eigenMenue.eb),
+                  },
+                ]
+              : []
+          }
+          onSchliessen={eigenMenueSchliessen}
+        />
+        {merken && (
+          <BausteinMerken
+            baustein={merken}
+            onClose={() => setMerken(null)}
+            onGemerkt={(eb) => {
+              setEigene((l) => [...l, eb].sort((a, b) => a.name.localeCompare(b.name, "de")));
+              setMerken(null);
+            }}
+          />
+        )}
         {geist && (
           // Nur transform: der Geist folgt dem Zeiger ohne Layout-Arbeit (Regel "Bewegung nur über transform").
           <div className="zv-fe-geist" aria-hidden="true" style={{ transform: `translate(${geist.x + 12}px, ${geist.y + 8}px)` }}>
@@ -904,6 +1044,57 @@ export function FormularEditor({
         )}
       </aside>
     </div>
+  );
+}
+
+/**
+ * "Als eigenen Baustein merken": nur der Name wird gefragt. Was gemerkt wird,
+ * steht im Satz darunter -- vor allem, dass es eine Kopie ist.
+ */
+function BausteinMerken({ baustein, onClose, onGemerkt }: { baustein: Baustein; onClose: () => void; onGemerkt: (eb: EigenerBausteinDto) => void }) {
+  const [name, setName] = useState(baustein.beschriftung || BAUSTEIN_LABEL[baustein.typ]);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const anzahl = baustein.typ === "abschnitt" ? baustein.kinder.length : 0;
+  async function speichern(e: React.FormEvent) {
+    e.preventDefault();
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      onGemerkt(await api.eigenenBausteinMerken(name.trim(), baustein));
+    } catch (err) {
+      setFehler((err as Error).message);
+      setLaeuft(false);
+    }
+  }
+  return (
+    <Modal titel="Als eigenen Baustein merken" onClose={onClose}>
+      <form onSubmit={speichern} className="zv-fe-merken">
+        <div className="zv-field">
+          <label htmlFor="zv-fe-merken-name">Name im Baukasten</label>
+          <input id="zv-fe-merken-name" value={name} maxLength={120} required autoFocus onChange={(e) => setName(e.target.value)} />
+        </div>
+        <p className="zv-sub">
+          {anzahl > 0 ? `Der Abschnitt mit ${anzahl === 1 ? "einem Feld" : `${anzahl} Feldern`}` : "Der Baustein"} steht danach im Baukasten jedes Formulars. Eingefügt wird
+          immer eine Kopie: Wer den gemerkten Baustein später entfernt, ändert damit kein Formular.
+        </p>
+        {fehler && (
+          <div className="zv-hinweis zv-hinweis-fehler">
+            <IFehler />
+            {fehler}
+          </div>
+        )}
+        <div className="zv-protokoll-leiste">
+          <button type="button" className="zv-btn zv-btn-still" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" className="zv-btn" disabled={laeuft || !name.trim()}>
+            <IMerken />
+            Merken
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

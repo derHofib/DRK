@@ -43,6 +43,7 @@ import {
   IFehler,
   IInfo,
   IMehrAktionen,
+  IMerken,
   IRueckgaengig,
   ISichtbar,
   ISpeichern,
@@ -54,6 +55,7 @@ import {
   IZurueck,
 } from "../../components/icons";
 import { formatDatum } from "../../format";
+import { Modal } from "../../components/Modal";
 import { PdfBlatt } from "./PdfBlatt";
 import { PdfDesigner } from "./PdfDesigner";
 
@@ -125,6 +127,7 @@ export function PdfExportEditor({
   const [fehler, setFehler] = useState<string | null>(null);
   const [erfolg, setErfolg] = useState<string | null>(null);
   const [speichert, setSpeichert] = useState(false);
+  const [startvorlageName, setStartvorlageName] = useState<string | null>(null);
   const [logos, setLogos] = useState<TraegerDateiDto[]>([]);
   const [daten, setDaten] = useState<VorschauDaten>("beispiel");
   const [protokolle, setProtokolle] = useState<ProtokollKurzDto[]>([]);
@@ -614,6 +617,18 @@ export function PdfExportEditor({
               </button>
             </>
           )}
+          {/* Gemerkt wird der GESPEICHERTE Stand (der Server liest die Version) --
+              deshalb erst nach dem Speichern, sonst landete etwas anderes in der Vorlage, als man sieht. */}
+          <button
+            type="button"
+            className="zv-icon-btn"
+            aria-label="Als Startvorlage merken"
+            title={geaendert ? "Erst speichern, dann als Startvorlage merken." : "Als Startvorlage merken: Kopf, Logo, Infospalte, Fuß, Schrift und Farbe für neue Exporte anderer Formulare."}
+            disabled={geaendert}
+            onClick={() => setStartvorlageName(stand.name)}
+          >
+            <IMerken />
+          </button>
           <button type="button" className="zv-btn zv-btn-still" disabled={!geaendert} onClick={() => (setStand(gespeichert), setDesignerNr((n) => n + 1))}>
             Verwerfen
           </button>
@@ -623,6 +638,17 @@ export function PdfExportEditor({
           </button>
         </div>
       </div>
+      {startvorlageName !== null && (
+        <StartvorlageMerken
+          exportId={exp.id}
+          vorschlag={startvorlageName}
+          onClose={() => setStartvorlageName(null)}
+          onGemerkt={(n) => {
+            setStartvorlageName(null);
+            setErfolg(`Als Startvorlage „${n}“ gemerkt. Sie steht bei „Neuer PDF-Export“ in jedem Formular zur Wahl.`);
+          }}
+        />
+      )}
       {fehler && (
         <div className="zv-hinweis zv-hinweis-fehler">
           <IFehler />
@@ -1213,5 +1239,56 @@ function ZahlFeld({
         }}
       />
     </div>
+  );
+}
+
+/**
+ * "Als Startvorlage merken" (Konzept 4.6). Nur der Name wird gefragt; was
+ * uebernommen wird und was nicht, steht im Satz -- vor allem, dass die Felder
+ * dieses Formulars NICHT mitkommen und es eine Kopie ist.
+ */
+function StartvorlageMerken({ exportId, vorschlag, onClose, onGemerkt }: { exportId: string; vorschlag: string; onClose: () => void; onGemerkt: (name: string) => void }) {
+  const [name, setName] = useState(vorschlag);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [laeuft, setLaeuft] = useState(false);
+  async function merken(e: React.FormEvent) {
+    e.preventDefault();
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      onGemerkt((await api.pdfAlsStartvorlage(exportId, name.trim())).name);
+    } catch (err) {
+      setFehler((err as Error).message);
+      setLaeuft(false);
+    }
+  }
+  return (
+    <Modal titel="Als Startvorlage merken" onClose={onClose}>
+      <form onSubmit={merken} className="zv-fe-merken">
+        <div className="zv-field">
+          <label htmlFor="zv-pe-startvorlage-name">Name der Startvorlage</label>
+          <input id="zv-pe-startvorlage-name" value={name} maxLength={120} required autoFocus onChange={(e) => setName(e.target.value)} />
+        </div>
+        <p className="zv-sub">
+          Übernommen werden Kopf, Logo, Infospalte, Fuß, Schrift und Farbe, nicht die Felder dieses Formulars. Ein neuer Export aus der Startvorlage ist eine Kopie:
+          Spätere Änderungen hier wirken dort nicht.
+        </p>
+        {fehler && (
+          <div className="zv-hinweis zv-hinweis-fehler">
+            <IFehler />
+            {fehler}
+          </div>
+        )}
+        <div className="zv-protokoll-leiste">
+          <button type="button" className="zv-btn zv-btn-still" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" className="zv-btn" disabled={laeuft || !name.trim()}>
+            <IMerken />
+            Merken
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

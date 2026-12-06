@@ -6318,3 +6318,61 @@ export const KLIENT_EXPORT_FORMAT_LABEL: Record<KlientExportFormat, string> = {
   zip: "ZIP-Ordner",
   pdf: "Eine PDF-Datei",
 };
+
+// --- Eigene Bausteine und PDF-Startvorlagen (Konzept formular-editor-neu 3.6, 4.6) ---
+
+/**
+ * Ein gemerkter Baustein (auch ein Abschnitt mit Feldern), der im Baukasten
+ * jedes Formulars des Traegers erscheint. Eingefuegt wird immer eine KOPIE mit
+ * freien Schluesseln: aendert sich der gemerkte Baustein, bleiben bestehende
+ * Formulare unberuehrt -- sonst wuerden sich veroeffentlichte Formulare still
+ * aendern.
+ */
+export interface EigenerBausteinDto {
+  id: string;
+  name: string;
+  baustein: Baustein;
+  angelegtAm: string;
+  angelegtVonName: string | null;
+}
+
+/**
+ * Hoechstgrenze fuer einen gemerkten Baustein (JSON-Zeichen). Ein Abschnitt
+ * mit 30 Feldern hat ~6 000; die Grenze liegt unter der 100-kB-Grenze fuer
+ * Anfragen, damit sie eine verstaendliche Meldung statt eines 413 ergibt.
+ */
+export const EIGENER_BAUSTEIN_MAX_ZEICHEN = 60_000;
+
+/** "Als Startvorlage merken": Kopf, Logo, Infospalte, Fuss, Schrift, Farbe -- ohne die Felder. */
+export interface PdfStartvorlageDto {
+  id: string;
+  name: string;
+  /** Grundform der Vorlage (= gestaltung.vorlage). */
+  vorlage: PdfVorlage;
+  /** Fuer das Vorschaubild der Karte; schon ohne Feldbezuege. */
+  gestaltung: PdfGestaltung;
+  logoId: string | null;
+  kopiertAus: string | null;
+  angelegtAm: string;
+  angelegtVonName: string | null;
+}
+
+/**
+ * Was eine Startvorlage aus einem Export uebernimmt. Alles, was an
+ * Feldschluesseln DIESES Formulars haengt, faellt weg: Feldauswahl,
+ * abweichende Beschriftungen, Reihenfolge der Abschnitte und im freien Blatt
+ * die Feld- und Ankreuz-Bausteine sowie die Zuordnung einer Unterschrift zu
+ * einem Unterschriften-Baustein. Ein anderes Formular hat diese Schluessel
+ * nicht; stehen geblieben, wuerden sie dort still ins Leere zeigen.
+ */
+export function pdfStartvorlageAus(g: PdfGestaltung): PdfGestaltung {
+  const ohneFelder = (l: PdfFreiBaustein[]) =>
+    l.filter((e) => e.art !== "feld" && e.art !== "ankreuz").map((e) => (e.art === "unterschrift" ? { ...e, platz: "", feld: "" } : e));
+  return {
+    ...g,
+    felder: "alle",
+    beschriftungen: {},
+    reihenfolge: [],
+    frei: { ...g.frei, erste: ohneFelder(g.frei.erste), folge: ohneFelder(g.frei.folge) },
+  };
+}

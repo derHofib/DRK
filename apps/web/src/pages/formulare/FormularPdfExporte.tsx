@@ -13,6 +13,7 @@ import {
   type PdfExportDto,
   type PdfGestaltung,
   type PdfStart,
+  type PdfStartvorlageDto,
   type PdfZielgruppe,
 } from "@zimmerakte/shared";
 import { api } from "../../api/client";
@@ -222,7 +223,9 @@ function NeuerExport({
   onClose: () => void;
   onAngelegt: (e: PdfExportDto) => void;
 }) {
-  const [art, setArt] = useState<PdfStart | "kopie">("akte");
+  // "sv:<id>" = eigene Startvorlage (Konzept 4.6).
+  const [art, setArt] = useState<PdfStart | "kopie" | `sv:${string}`>("akte");
+  const [startvorlagen, setStartvorlagen] = useState<PdfStartvorlageDto[]>([]);
   const [name, setName] = useState("");
   const [zielgruppe, setZielgruppe] = useState<PdfZielgruppe>("intern");
   const [zielgruppeGewaehlt, setZielgruppeGewaehlt] = useState(false);
@@ -235,7 +238,20 @@ function NeuerExport({
 
   useEffect(() => {
     api.formulare().then(setFormulare).catch(() => undefined);
+    api.pdfStartvorlagen().then(setStartvorlagen).catch(() => undefined);
   }, []);
+  const sv = art.startsWith("sv:") ? startvorlagen.find((x) => `sv:${x.id}` === art) ?? null : null;
+
+  async function startvorlageEntfernen(v: PdfStartvorlageDto) {
+    setFehler(null);
+    try {
+      await api.pdfStartvorlageLoeschen(v.id);
+      setStartvorlagen((l) => l.filter((x) => x.id !== v.id));
+      setArt("akte");
+    } catch (e) {
+      setFehler((e as Error).message);
+    }
+  }
 
   useEffect(() => {
     if (quelleFormular === formular.id) {
@@ -254,21 +270,25 @@ function NeuerExport({
 
   // Brief heisst fast immer: an ein Amt. Solange niemand selbst gewaehlt hat,
   // folgt "Für wen" der Karte; danach bleibt die eigene Wahl.
-  function karte(a: PdfStart | "kopie") {
+  function karte(a: PdfStart | "kopie" | `sv:${string}`) {
     setArt(a);
     if (zielgruppeGewaehlt) return;
-    if (a === "kopie") setZielgruppe(quellExporte.find((x) => x.id === quelle)?.zielgruppe ?? "intern");
+    if (a.startsWith("sv:")) setZielgruppe(startvorlagen.find((x) => `sv:${x.id}` === a)?.vorlage === "brief" ? "extern" : "intern");
+    else if (a === "kopie") setZielgruppe(quellExporte.find((x) => x.id === quelle)?.zielgruppe ?? "intern");
     else setZielgruppe(a === "brief" ? "extern" : "intern");
   }
 
-  const vorschlag = art === "kopie" ? `${quellExporte.find((x) => x.id === quelle)?.name ?? "Export"} (Kopie)` : art === "brief" ? "Bericht an das Amt" : PDF_START_LABEL[art].titel;
+  const vorschlag = sv ? sv.name : art === "kopie" ? `${quellExporte.find((x) => x.id === quelle)?.name ?? "Export"} (Kopie)` : art === "brief" ? "Bericht an das Amt" : PDF_START_LABEL[art as PdfStart].titel;
 
   async function anlegen() {
     setLaeuft(true);
     setFehler(null);
     const n = name.trim() || vorschlag;
     try {
-      const neu = await api.pdfExportAnlegen(formular.id, art === "kopie" ? { name: n, kopieVon: quelle, zielgruppe } : { name: n, vorlage: art, zielgruppe });
+      const neu = await api.pdfExportAnlegen(
+        formular.id,
+        sv ? { name: n, startvorlage: sv.id, zielgruppe } : art === "kopie" ? { name: n, kopieVon: quelle, zielgruppe } : { name: n, vorlage: art as PdfStart, zielgruppe }
+      );
       onAngelegt(neu);
     } catch (e) {
       setFehler((e as Error).message);
@@ -295,6 +315,37 @@ function NeuerExport({
             </button>
           ))}
         </div>
+        <div className="zv-gruppenlabel" id="pe-neu-eigene">Eigene Startvorlagen</div>
+        {startvorlagen.length > 0 ? (
+          <div className="zv-pe-start" role="radiogroup" aria-labelledby="pe-neu-eigene">
+            {startvorlagen.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                role="radio"
+                aria-checked={art === `sv:${v.id}`}
+                className={`zv-pe-start-karte${art === `sv:${v.id}` ? " active" : ""}`}
+                onClick={() => karte(`sv:${v.id}`)}
+              >
+                <span className="zv-pe-start-bild">
+                  {v.vorlage === "frei" ? <span className="zv-pe-skizze zv-pe-skizze-leer" aria-hidden="true" /> : <ExportSkizze g={v.gestaltung} />}
+                </span>
+                <strong>{v.name}</strong>
+                <span className="zv-sub-inline">{v.kopiertAus ? `Aus ${v.kopiertAus}` : "Kopf, Logo, Fuß, Schrift und Farbe"}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="zv-sub">Noch keine. Im Editor eines Exports merkt „Als Startvorlage merken“ Kopf, Logo, Infospalte, Fuß, Schrift und Farbe für andere Formulare.</p>
+        )}
+        {sv && (
+          <p className="zv-sub zv-pe-sv-info">
+            Übernimmt Kopf, Logo, Infospalte, Fuß, Schrift und Farbe, die Felder kommen aus diesem Formular. Der neue Export ist eine Kopie.{" "}
+            <button type="button" className="zv-link-btn" onClick={() => void startvorlageEntfernen(sv)}>
+              Aus den Startvorlagen entfernen
+            </button>
+          </p>
+        )}
         {art === "kopie" && (
           <div className="zv-pe-zwei">
             <div className="zv-field">
