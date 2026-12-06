@@ -233,3 +233,216 @@
   .zv-raster-kachel[data-halb] { grid-column: auto; }
   .zv-startseite-leiste .zv-kopf-aktionen { width: 100%; }
 }
+
+/* --- Diagramme (Stufe 2, dashboard/Diagramm.tsx) ------------------- */
+
+/* Die Karte fuellt die Kachel, das Diagramm den Rest unter dem Titel.
+   Auf dem Handy (gestapelt, Hoehe automatisch) haelt die Mindesthoehe
+   die Zeichenflaeche lesbar. */
+.zv-raster-inhalt > .zv-kachel-karte:has(> .zv-diagramm),
+.zv-raster-inhalt > .zv-kachel-karte:has(> .zv-diagramm-ring),
+.zv-raster-inhalt > .zv-kachel-karte:has(> .zv-diagramm-tabelle) {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.zv-diagramm {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-diagramm-flaeche {
+  position: relative;
+  flex: 1;
+  min-height: 150px;
+  border-radius: var(--zv-radius-s);
+}
+.zv-diagramm-flaeche:focus-visible { outline: 2px solid var(--zv-accent); outline-offset: 2px; }
+.zv-diagramm-svg { display: block; overflow: visible; }
+
+.zv-diagramm-gitter { stroke: var(--zv-haarlinie); stroke-width: 1; }
+.zv-diagramm-nulllinie { stroke: var(--zv-border-strong); stroke-width: 1; }
+.zv-diagramm-achse { fill: var(--zv-text-muted); font-size: var(--zv-text-xs); font-variant-numeric: tabular-nums; }
+.zv-diagramm-wert { fill: var(--zv-text); font-size: var(--zv-text-xs); font-weight: var(--zv-weight-semibold); font-variant-numeric: tabular-nums; }
+
+.zv-diagramm-linie {
+  fill: none;
+  stroke: var(--zv-reihe);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.zv-diagramm-flaechenfuellung { fill: var(--zv-reihe); fill-opacity: 0.16; stroke: none; }
+.zv-diagramm-vorjahr {
+  fill: none;
+  stroke: var(--zv-text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+/* Ring aus Flaeche um den Punkt: er hebt sich auch ueber der Linie ab. */
+.zv-diagramm-punkt { fill: var(--zv-reihe); stroke: var(--zv-surface); stroke-width: 2; }
+.zv-diagramm-saeule { fill: var(--zv-reihe); }
+.zv-diagramm-fadenkreuz { stroke: var(--zv-border-strong); stroke-width: 1; }
+.zv-diagramm-band { fill: var(--zv-surface-3); }
+.zv-diagramm-treffer { fill: transparent; cursor: crosshair; touch-action: pan-y; }
+
+.zv-diagramm-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1) var(--zv-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--zv-text-xs);
+  color: var(--zv-text-muted);
+}
+.zv-diagramm-legende li { display: inline-flex; align-items: center; gap: var(--zv-space-1); }
+.zv-diagramm-marke {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--zv-reihe);
+}
+/* Die freie Spur ist hell; ein Rand haelt ihre Marke auf der Flaeche sichtbar. */
+.zv-diagramm-marke[style*="spur"] { box-shadow: inset 0 0 0 1px var(--zv-border-strong); }
+.zv-diagramm-marke-vorjahr {
+  height: 0;
+  border-top: 2px dashed var(--zv-text-muted);
+  border-radius: 0;
+  background: none;
+}
+
+.zv-diagramm-tooltip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  min-width: 140px;
+  max-width: 240px;
+  padding: var(--zv-space-2) var(--zv-space-3);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border-strong);
+  border-radius: var(--zv-radius-m);
+  box-shadow: var(--zv-shadow-2);
+  font-size: var(--zv-text-xs);
+  pointer-events: none;
+}
+.zv-diagramm-tooltip-titel { margin: 0 0 var(--zv-space-1); font-weight: var(--zv-weight-semibold); color: var(--zv-text); }
+.zv-diagramm-tooltip-zeile {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: 0;
+  color: var(--zv-text);
+}
+
+/* Balken und Anteile: Name | Spur | Wert, eine Zeile je Haus/Amt. */
+.zv-diagramm-balken { display: flex; flex-direction: column; gap: var(--zv-space-2); }
+.zv-diagramm-balken-zeile {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) 1fr auto;
+  align-items: center;
+  gap: var(--zv-space-2);
+  border-radius: var(--zv-radius-s);
+  font-size: var(--zv-text-s);
+}
+.zv-diagramm-balken-zeile:focus-visible { outline: 2px solid var(--zv-accent); outline-offset: 2px; }
+.zv-diagramm-balken-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--zv-text); }
+.zv-diagramm-balken-spur {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  min-width: 0;
+}
+.zv-diagramm-balken-teil { background: var(--zv-reihe); min-width: 2px; }
+.zv-diagramm-balken-teil:first-child { border-radius: 0; }
+/* Rund nur am Datenende. */
+.zv-diagramm-balken-teil:last-child { border-radius: 0 4px 4px 0; }
+.zv-diagramm-balken-wert { color: var(--zv-text); font-size: var(--zv-text-xs); }
+.zv-diagramm-balken-aktiv .zv-diagramm-balken-name { font-weight: var(--zv-weight-semibold); }
+.zv-diagramm-tooltip-balken { top: auto; bottom: calc(100% + 4px); left: 9rem; }
+
+/* Ring mit Legende daneben, auf schmalen Kacheln darunter. */
+.zv-diagramm-ring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-3) var(--zv-space-4);
+}
+.zv-diagramm-ring-svg { width: 132px; height: 132px; flex: none; }
+/* 2 px Flaeche zwischen den Teilen statt eines Rahmens. */
+.zv-diagramm-ring-teil { fill: var(--zv-reihe); stroke: var(--zv-surface); stroke-width: 1.5; }
+.zv-diagramm-ring-aktiv { stroke: var(--zv-text); }
+.zv-diagramm-ring-mitte { fill: var(--zv-text); font-size: 14px; font-weight: var(--zv-weight-semibold); }
+.zv-diagramm-ring-legende {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+  font-size: var(--zv-text-s);
+}
+.zv-diagramm-ring-legende li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--zv-space-2);
+  color: var(--zv-text);
+}
+.zv-diagramm-ring-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zv-diagramm-ring-legende-aktiv { font-weight: var(--zv-weight-semibold); }
+
+.zv-diagramm-zahl { display: flex; flex-direction: column; gap: var(--zv-space-1); flex: 1; }
+.zv-diagramm-funke { height: 36px; min-height: 36px; margin-top: auto; }
+.zv-diagramm-klein .zv-diagramm-funke { height: 28px; min-height: 28px; margin-top: var(--zv-space-1); }
+.zv-diagramm-tabelle { flex: 1; min-height: 0; overflow: auto; }
+.zv-diagramm-tabelle .zv-table { width: 100%; }
+
+/* Auswahl der Darstellung im Zahnrad: Knoepfe statt Liste, damit man alle
+   Arten auf einen Blick sieht; was nicht passt, gestrichelt. */
+.zv-diagramm-arten { display: flex; flex-wrap: wrap; gap: var(--zv-space-2); margin-bottom: var(--zv-space-2); }
+.zv-diagramm-art {
+  padding: var(--zv-space-1) var(--zv-space-3);
+  font: inherit;
+  font-size: var(--zv-text-s);
+  color: var(--zv-text);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border-knopf);
+  border-radius: var(--zv-radius-pill);
+  cursor: pointer;
+}
+.zv-diagramm-art:hover { background: var(--zv-surface-2); }
+.zv-diagramm-art:focus-visible { outline: 2px solid var(--zv-accent); outline-offset: 2px; }
+.zv-diagramm-art-aktiv {
+  background: var(--zv-accent-soft);
+  border-color: var(--zv-accent);
+  color: var(--zv-accent-strong);
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-diagramm-art-passt-nicht {
+  color: var(--zv-text-muted);
+  border-style: dashed;
+  border-color: var(--zv-border-strong);
+  cursor: not-allowed;
+}
+.zv-diagramm-art-passt-nicht:hover { background: var(--zv-surface); }
+.zv-diagramm-tabelle .zv-table { box-shadow: none; }
+/* Zeilenkoepfe sind hier Datum oder Name, keine Spaltenueberschriften. */
+.zv-diagramm-tabelle tbody th {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-medium);
+  color: var(--zv-text);
+  white-space: nowrap;
+}
+.zv-diagramm-tabelle .zv-table th,
+.zv-diagramm-tabelle .zv-table td { padding: var(--zv-space-2) var(--zv-space-3); }
+.zv-diagramm-zahl .zv-stat-wert { font-size: var(--zv-text-titel); line-height: 1.1; }

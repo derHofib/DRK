@@ -61,7 +61,7 @@ export function groesseSetzen(widgets: StartseiteWidget[], id: string, groesse: 
 }
 
 /** Neues Widget unten anhaengen, auf dem Handy ans Ende. */
-export function widgetAnhaengen(widgets: StartseiteWidget[], typ: StartseiteWidgetTyp): StartseiteWidget[] {
+export function widgetAnhaengen(widgets: StartseiteWidget[], typ: StartseiteWidgetTyp, einstellungen?: StartseiteWidget["einstellungen"]): StartseiteWidget[] {
   if (widgets.length >= STARTSEITE_HOECHSTENS) return widgets;
   const groesse = standardGroesse(typ);
   const m = groesse ? WIDGETS[typ].groessen[groesse]! : { w: 12, h: 1.5 };
@@ -76,7 +76,7 @@ export function widgetAnhaengen(widgets: StartseiteWidget[], typ: StartseiteWidg
     w: m.w,
     h: m.h,
     handy,
-    einstellungen: typ === "ueberschrift" ? { titel: "Neue Überschrift" } : {},
+    einstellungen: einstellungen ?? (typ === "ueberschrift" ? { titel: "Neue Überschrift" } : {}),
   };
   return [...widgets, neu];
 }

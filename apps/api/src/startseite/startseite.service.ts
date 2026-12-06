@@ -2,18 +2,22 @@ import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/com
 import { PoolClient } from "pg";
 import { z } from "zod";
 import {
+  DIAGRAMM_ARTEN,
+  DIAGRAMM_KENNZAHLEN,
+  KENNZAHLEN,
+  diagrammAlsSumme,
   STANDARD_STARTSEITE,
   STARTSEITE_HOECHSTENS,
   WIDGET_TYPEN,
   WIDGETS,
   ZU_ERLEDIGEN_QUELLEN,
-  type DashboardDto,
   type StartseiteDatenDto,
   type StartseiteDto,
   type StartseiteWidget,
   type StartseiteWidgetTyp,
   type WidgetEinstellungen,
 } from "@zimmerakte/shared";
+import { DiagrammService } from "./diagramm.service";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, standortIstErlaubt } from "../common/standort-restriction";
@@ -36,6 +40,16 @@ const einstellungenSchema = z.strictObject({
   quellen: z.array(z.enum(ZU_ERLEDIGEN_QUELLEN as [string, ...string[]])).max(ZU_ERLEDIGEN_QUELLEN.length).optional(),
   zeitraum: z.enum(["heute", "morgen", "woche"]).optional(),
   zeilen: z.number().int().min(1).max(50).optional(),
+  diagramm: z
+    .strictObject({
+      kennzahl: z.enum(DIAGRAMM_KENNZAHLEN as [string, ...string[]]),
+      art: z.enum(DIAGRAMM_ARTEN as [string, ...string[]]),
+      zeitraum: z.enum(["30t", "3m", "12m", "jahr"]).optional(),
+      aufteilung: z.enum(["keine", "haus", "person", "amt"]).optional(),
+      vorjahr: z.boolean().optional(),
+      beschriftung: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 /**
@@ -67,6 +81,26 @@ export const widgetSchema = z
     for (const k of Object.keys(w.einstellungen) as (keyof WidgetEinstellungen)[]) {
       if (!def.einstellungen.includes(k)) ctx.addIssue({ code: "custom", message: `${def.label} kennt die Einstellung „${k}“ nicht.` });
     }
+    if (w.typ === "diagramm") {
+      // Nur Kombinationen aus dem Katalog: eine Art, die nicht zu den Daten
+      // passt (Verlauf als Ring), gibt es nicht, auch nicht per Anfrage.
+      const d = w.einstellungen.diagramm;
+      if (!d) {
+        ctx.addIssue({ code: "custom", message: "Ein Diagramm braucht eine Kennzahl." });
+        return;
+      }
+      const k = KENNZAHLEN[d.kennzahl as keyof typeof KENNZAHLEN];
+      if (!k.arten.includes(d.art as never)) ctx.addIssue({ code: "custom", message: `${k.label} lässt sich nicht so darstellen.` });
+      if (d.aufteilung && !k.aufteilungen.includes(d.aufteilung)) ctx.addIssue({ code: "custom", message: `${k.label} lässt sich nicht so aufteilen.` });
+      const verlauf = k.form(d.art as never) === "verlauf";
+      if ((d.art === "zahl" || d.art === "tacho") && (d.aufteilung ?? k.aufteilungen[0]) !== "keine") {
+        ctx.addIssue({ code: "custom", message: "Zahl und Tacho zeigen eine Summe und lassen sich nicht aufteilen." });
+      }
+      if (d.zeitraum && !verlauf) ctx.addIssue({ code: "custom", message: "Ein Stand von heute hat keinen Zeitraum." });
+      if (d.vorjahr && (!verlauf || (d.aufteilung ?? k.aufteilungen[0]) !== "keine")) {
+        ctx.addIssue({ code: "custom", message: "Den Vorjahresvergleich gibt es nur bei einem Verlauf ohne Aufteilung." });
+      }
+    }
   });
 
 export const speichernSchema = z.strictObject({
@@ -74,6 +108,20 @@ export const speichernSchema = z.strictObject({
 });
 
 type Bereich = string[] | null;
+type Darf = (r: { modul: string; aktion: string } | null) => boolean;
+
+/**
+ * Ob das Konto ein Widget haben darf. Beim Diagramm entscheidet die
+ * Kennzahl, und "je Person" braucht zusaetzlich "Aufgaben koordinieren" --
+ * dieselbe Grenze wie bei "Aufgaben im Haus".
+ */
+function darfWidget(darf: Darf, w: Pick<StartseiteWidget, "typ" | "einstellungen">): boolean {
+  if (!darf(WIDGETS[w.typ].recht)) return false;
+  if (w.typ !== "diagramm") return true;
+  const d = w.einstellungen.diagramm;
+  if (!d || !darf(KENNZAHLEN[d.kennzahl].recht)) return false;
+  return d.aufteilung !== "person" || darf({ modul: "aufgaben", aktion: "koordinieren" });
+}
 
 @Injectable()
 export class StartseiteService {
@@ -81,6 +129,7 @@ export class StartseiteService {
     private readonly db: DatabaseService,
     private readonly rechte: RechteService,
     private readonly dashboard: DashboardService,
+    private readonly diagramme: DiagrammService,
   ) {}
 
   /**
@@ -94,6 +143,8 @@ export class StartseiteService {
       const r = WIDGETS[t].recht;
       if (r) schluessel.add(`${r.modul}:${r.aktion}`);
     }
+    for (const k of DIAGRAMM_KENNZAHLEN) schluessel.add(`${KENNZAHLEN[k].recht.modul}:${KENNZAHLEN[k].recht.aktion}`);
+    schluessel.add("aufgaben:koordinieren");
     const stand = new Map<string, boolean>();
     for (const s of schluessel) {
       const [modul, aktion] = s.split(":");
@@ -120,13 +171,17 @@ export class StartseiteService {
     const { benutzerId } = requireTenantContext();
     const darf = await this.rechteStand();
     const gespeichert = await this.db.withTenant((client) => this.gespeicherte(client, benutzerId));
-    const verfuegbar = WIDGET_TYPEN.filter((t) => darf(WIDGETS[t].recht));
+    const kennzahlen = DIAGRAMM_KENNZAHLEN.filter((k) => darf(KENNZAHLEN[k].recht));
+    // "Diagramm" hat kein eigenes Recht; ohne eine einzige Kennzahl fehlt es.
+    const verfuegbar = WIDGET_TYPEN.filter((t) => darf(WIDGETS[t].recht) && (t !== "diagramm" || kennzahlen.length > 0));
     return {
       // Ohne Recht fehlt ein Widget einfach -- gespeichert bleibt es, damit es
       // wieder dasteht, sobald das Recht zurueckkommt (siehe speichern()).
-      widgets: (gespeichert ?? STANDARD_STARTSEITE).filter((w) => verfuegbar.includes(w.typ)),
+      widgets: (gespeichert ?? STANDARD_STARTSEITE).filter((w) => darfWidget(darf, w)),
       angepasst: gespeichert !== null,
       verfuegbar,
+      kennzahlen,
+      jePerson: darf({ modul: "aufgaben", aktion: "koordinieren" }),
     };
   }
 
@@ -136,7 +191,7 @@ export class StartseiteService {
     const ids = new Set(widgets.map((w) => w.id));
     if (ids.size !== widgets.length) throw new BadRequestException("Jedes Widget braucht eine eigene Kennung.");
     const darf = await this.rechteStand();
-    const ohneRecht = widgets.filter((w) => !darf(WIDGETS[w.typ].recht));
+    const ohneRecht = widgets.filter((w) => !darfWidget(darf, w));
     if (ohneRecht.length > 0) {
       throw new ForbiddenException(`Dir fehlt das Recht für: ${[...new Set(ohneRecht.map((w) => WIDGETS[w.typ].label))].join(", ")}.`);
     }
@@ -145,7 +200,7 @@ export class StartseiteService {
       // sie deshalb auch nicht mitschicken. Sie bleiben gespeichert, sonst
       // waeren sie nach einer kurzen Rechte-Aenderung fuer immer weg.
       const alt = (await this.gespeicherte(client, benutzerId)) ?? [];
-      const verborgen = alt.filter((w) => !darf(WIDGETS[w.typ].recht) && !ids.has(w.id));
+      const verborgen = alt.filter((w) => !darfWidget(darf, w) && !ids.has(w.id));
       await client.query(
         `INSERT INTO startseite (benutzer_id, mandant_id, widgets) VALUES ($1, $2, $3)
          ON CONFLICT (benutzer_id) DO UPDATE SET widgets = EXCLUDED.widgets, aktualisiert_am = now()`,
@@ -202,7 +257,7 @@ export class StartseiteService {
     const recht = (modul: string, aktion: string) => darf({ modul, aktion });
     return this.db.withTenant(async (client) => {
       const gespeichert = await this.gespeicherte(client, benutzerId);
-      const widgets = (gespeichert ?? STANDARD_STARTSEITE).filter((w) => darf(WIDGETS[w.typ].recht));
+      const widgets = (gespeichert ?? STANDARD_STARTSEITE).filter((w) => darfWidget(darf, w));
       const erlaubte = await ermittleErlaubteStandortIds(client, benutzerId);
       let seite: Bereich = erlaubte;
       if (seiteStandortId) {
@@ -222,11 +277,11 @@ export class StartseiteService {
       };
       const d = this.dashboard;
 
-      const ergebnis: Record<string, Partial<DashboardDto>> = {};
+      const ergebnis: StartseiteDatenDto["widgets"] = {};
       for (const w of widgets) {
         const b = await this.bereich(client, erlaubte, seite, w.einstellungen.standort);
         const k = (teil: string, ...mehr: unknown[]) => [teil, b === null ? "*" : [...b].sort().join(","), ...mehr].join("|");
-        const t: Partial<DashboardDto> = {};
+        const t: StartseiteDatenDto["widgets"][string] = {};
         switch (w.typ) {
           case "auslastung":
             t.zimmer = await einmal(k("zimmer"), () => d.zimmerFrei(client, b));
@@ -280,6 +335,13 @@ export class StartseiteService {
             if (q.has("kostenuebernahmen") && recht("kostenuebernahmen", "ansehen")) {
               t.kostenuebernahmenBaldEndend = await einmal(k("kuBald"), () => d.kostenuebernahmenBaldEndend(client, b, 90));
             }
+            break;
+          }
+          case "diagramm": {
+            // Recht der Kennzahl ist oben (darfWidget) schon geprueft.
+            const e = w.einstellungen.diagramm!;
+            const summe = diagrammAlsSumme(e, w.groesse) && KENNZAHLEN[e.kennzahl].aufteilungen.includes("keine");
+            t.diagramm = await this.diagramme.berechnen(client, summe ? { ...e, aufteilung: "keine" } : e, b, recht("aufgaben", "koordinieren"));
             break;
           }
           default:
