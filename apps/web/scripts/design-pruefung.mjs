@@ -96,7 +96,7 @@ const SCHREIBE_SCREENSHOTS = process.env.SCREENSHOTS !== "0";
 const AUSGABE = "design-sources/screenshots";
 
 /** Untergrenze der zu messenden Paare -- siehe Schranke in main(). */
-const ERWARTETE_PAARE = 41 + 3 * 7 + 8 + 1 + 4 + 3 + 6 + 18 + 1;
+const ERWARTETE_PAARE = 41 + 3 * 7 + 8 + 1 + 4 + 3 + 6 + 18 + 1 + 7;
 
 /** Muss zu DESIGNS in src/theme/theme.ts spiegeln. */
 const DESIGNS = ["classic", "modern"];
@@ -337,6 +337,12 @@ async function messePaare(page) {
       pruefe("Gedaempft auf ausgewaehlter Zeile", q(".zv-pruef-auswahl-tg"), 4.5);
       // Startseite (Dezember 2026): Hinweis in der Bearbeiten-Leiste auf accent-soft.
       pruefe("Startseite: Hinweis (muted) in der Bearbeiten-Leiste", q(".zv-pruef-startseite-hinweis"), 4.5);
+      // Diagramme (Startseite, Stufe 2): Reihenfarben sind Grafik mit Bedeutung
+      // (WCAG 1.4.11, 3:1 gegen die Kachelflaeche); die Auswahl der Darstellung ist Text.
+      for (const n of [1, 2, 3, 4]) pruefe("Diagramm: Reihe " + n + " auf Flaeche", q(".zv-pruef-reihe-" + n), 3, "border");
+      pruefe("Diagramm: Übrige (grau) auf Flaeche", q(".zv-pruef-reihe-uebrige"), 3, "border");
+      pruefe("Diagramm: gewaehlte Darstellung", q(".zv-pruef-diagramm-art-aktiv"), 4.5);
+      pruefe("Diagramm: Darstellung, die nicht passt", q(".zv-pruef-diagramm-art-nicht"), 4.5);
       pruefe("Text auf Hover-Zeile", q(".zv-pruef-hover-tg"), 4.5);
       // Klientenakte (Ueberblick, Verlauf, Neuer Eintrag)
       pruefe("Braucht Aufmerksamkeit: Titel", q(".zv-pruef-achtung-titel"), 4.5);
@@ -478,6 +484,7 @@ ${["bg", "surface", "s2"].map((f) => `
     <span class="zv-pruef-nav-aktiv" style="color:var(--zv-accent-strong)">Heute</span>
     <span class="zv-pruef-auswahl-tg" style="color:var(--zv-text-gedaempft)">Metazeile</span>
   </div>
+  <div class="zv-kachel-karte" style="background: var(--zv-surface)"><div class="zv-pruef-reihe-1" style="border-top: 2px solid var(--zv-reihe-1)">x</div><div class="zv-pruef-reihe-2" style="border-top: 2px solid var(--zv-reihe-2)">x</div><div class="zv-pruef-reihe-3" style="border-top: 2px solid var(--zv-reihe-3)">x</div><div class="zv-pruef-reihe-4" style="border-top: 2px solid var(--zv-reihe-4)">x</div><div class="zv-pruef-reihe-uebrige" style="border-top: 2px solid var(--zv-reihe-uebrige)">x</div><button class="zv-diagramm-art zv-diagramm-art-aktiv zv-pruef-diagramm-art-aktiv">Säulen</button><button class="zv-diagramm-art zv-diagramm-art-passt-nicht zv-pruef-diagramm-art-nicht">Ring</button></div>
   <div class="zv-startseite-leiste"><p class="zv-startseite-hinweis"><span class="zv-sub zv-pruef-startseite-hinweis">19 von 24 Widgets</span></p></div>
   <div style="background:var(--zv-surface-3)">
     <span class="zv-pruef-hover-tg" style="color:var(--zv-text-gedaempft)">Metazeile</span>

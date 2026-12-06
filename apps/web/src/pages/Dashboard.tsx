@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DIENST_LABEL,
+  diagrammVorgabe,
   dienstNachUhrzeit,
   widgetEinstellungText,
   type AufgabenImHausDto,
@@ -345,11 +346,17 @@ export function Dashboard({
 
   function hinzufuegen(typ: StartseiteWidgetTyp) {
     const vorher = entwurf ?? [];
-    const naechste = geordnet(widgetAnhaengen(vorher, typ));
+    // Ein Diagramm braucht eine Kennzahl: die erste, die das Konto sehen darf,
+    // und gleich das Zahnrad dazu -- "Auslastung als Linie" ist selten genau
+    // das, was jemand wollte.
+    const kennzahl = seite?.kennzahlen[0];
+    const einstellungen = typ === "diagramm" && kennzahl ? { diagramm: diagrammVorgabe(kennzahl) } : undefined;
+    const naechste = geordnet(widgetAnhaengen(vorher, typ, einstellungen));
     entwurfAendern(naechste);
     // Gleich nach unten zum neuen Widget, sonst sieht man auf einer langen
     // Seite nicht, dass etwas passiert ist.
     const neu = naechste.find((w) => !vorher.some((v) => v.id === w.id));
+    if (neu && typ === "diagramm") window.setTimeout(() => setPanel({ art: "einstellungen", id: neu.id }), 0);
     if (neu) {
       window.setTimeout(() => document.querySelector(`[data-kachel="${neu.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 50);
     }
@@ -559,6 +566,8 @@ export function Dashboard({
             widget={einstellungsWidget}
             standorte={standorte}
             verfuegbar={seite.verfuegbar}
+            kennzahlen={seite.kennzahlen}
+            jePerson={seite.jePerson}
             onAendern={(einstellungen) => entwurfAendern((entwurf ?? []).map((w) => (w.id === einstellungsWidget.id ? { ...w, einstellungen } : w)))}
           />
         )}

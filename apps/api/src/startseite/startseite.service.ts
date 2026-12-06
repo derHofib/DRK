@@ -5,6 +5,7 @@ import {
   DIAGRAMM_ARTEN,
   DIAGRAMM_KENNZAHLEN,
   KENNZAHLEN,
+  diagrammAlsSumme,
   STANDARD_STARTSEITE,
   STARTSEITE_HOECHSTENS,
   WIDGET_TYPEN,
@@ -92,6 +93,9 @@ export const widgetSchema = z
       if (!k.arten.includes(d.art as never)) ctx.addIssue({ code: "custom", message: `${k.label} lässt sich nicht so darstellen.` });
       if (d.aufteilung && !k.aufteilungen.includes(d.aufteilung)) ctx.addIssue({ code: "custom", message: `${k.label} lässt sich nicht so aufteilen.` });
       const verlauf = k.form(d.art as never) === "verlauf";
+      if ((d.art === "zahl" || d.art === "tacho") && (d.aufteilung ?? k.aufteilungen[0]) !== "keine") {
+        ctx.addIssue({ code: "custom", message: "Zahl und Tacho zeigen eine Summe und lassen sich nicht aufteilen." });
+      }
       if (d.zeitraum && !verlauf) ctx.addIssue({ code: "custom", message: "Ein Stand von heute hat keinen Zeitraum." });
       if (d.vorjahr && (!verlauf || (d.aufteilung ?? k.aufteilungen[0]) !== "keine")) {
         ctx.addIssue({ code: "custom", message: "Den Vorjahresvergleich gibt es nur bei einem Verlauf ohne Aufteilung." });
@@ -333,10 +337,13 @@ export class StartseiteService {
             }
             break;
           }
-          case "diagramm":
+          case "diagramm": {
             // Recht der Kennzahl ist oben (darfWidget) schon geprueft.
-            t.diagramm = await this.diagramme.berechnen(client, w.einstellungen.diagramm!, b, recht("aufgaben", "koordinieren"));
+            const e = w.einstellungen.diagramm!;
+            const summe = diagrammAlsSumme(e, w.groesse) && KENNZAHLEN[e.kennzahl].aufteilungen.includes("keine");
+            t.diagramm = await this.diagramme.berechnen(client, summe ? { ...e, aufteilung: "keine" } : e, b, recht("aufgaben", "koordinieren"));
             break;
+          }
           default:
             // Ueberschrift und die Widgets mit eigener Schnittstelle (siehe oben).
             break;

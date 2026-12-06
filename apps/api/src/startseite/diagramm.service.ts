@@ -307,12 +307,17 @@ export class DiagrammService {
     if (ids.length === 0) return [{ name, werte: new Array(n).fill(0) }];
     const { rows: namen } = await client.query<{ id: string; name: string }>("SELECT id, name FROM standort WHERE id = ANY($1)", [ids]);
     const groesse = (id: string) => rows.filter((r) => r.standort_id === id).reduce((s, r) => s + Number(r.b ?? r.a), 0);
-    // Groesste Haeuser zuerst, gleich grosse nach Namen -- so behaelt ein Haus
-    // seine Farbe, solange sich die Reihenfolge nicht wirklich aendert.
+    // Groesste Haeuser zuerst, gleich grosse nach Namen.
     const sortiert = ids.sort(
       (x, y) => groesse(y) - groesse(x) || (namen.find((h) => h.id === x)?.name ?? "").localeCompare(namen.find((h) => h.id === y)?.name ?? "", "de"),
     );
-    const zeigen = sortiert.length > DIAGRAMM_REIHEN_HOECHSTENS ? sortiert.slice(0, DIAGRAMM_REIHEN_HOECHSTENS - 1) : sortiert;
+    // Welche Haeuser einzeln stehen, entscheidet die Groesse; ihre Reihenfolge
+    // (und damit ihre Farbe) der Name. So hat Haus Linde in jedem Diagramm
+    // derselben Seite dieselbe Farbe -- Farbe folgt dem Haus, nicht dem Rang.
+    const hausName = (id: string) => namen.find((h) => h.id === id)?.name ?? "";
+    const zeigen = (sortiert.length > DIAGRAMM_REIHEN_HOECHSTENS ? sortiert.slice(0, DIAGRAMM_REIHEN_HOECHSTENS - 1) : [...sortiert]).sort((x, y) =>
+      hausName(x).localeCompare(hausName(y), "de"),
+    );
     const ergebnis: DiagrammReihe[] = zeigen.map((id) => ({
       name: namen.find((h) => h.id === id)?.name ?? "Haus",
       werte: summe((r) => r.standort_id === id),
@@ -369,6 +374,7 @@ export class DiagrammService {
         {
           name: "Frei",
           werte: teile.map((t) => Math.max(0, t.plaetze - t.belegt)),
+          leer: true,
         },
       ],
       gesamt: teile.map((t) => t.plaetze),
@@ -445,11 +451,12 @@ export class DiagrammService {
       `SELECT amt AS name, count(*)::int AS anzahl FROM (${this.kuSql(bereich, params)}) x GROUP BY amt ORDER BY count(*) DESC, amt`,
       params,
     );
-    // Ring hoechstens fuenf Teile: vier Aemter und "Übrige".
-    const gekappt = kappen(rows, DIAGRAMM_REIHEN_HOECHSTENS + 1, (a, b) => ({
-      name: "Übrige",
-      anzahl: a.anzahl + b.anzahl,
-    }));
+    // Ring hoechstens fuenf Teile: vier Aemter in Reihenfarben, ab dem
+    // fuenften alles zusammen als graues "Übrige" -- eine fuenfte Farbe gibt es nicht.
+    const gekappt =
+      rows.length <= DIAGRAMM_REIHEN_HOECHSTENS
+        ? rows
+        : [...rows.slice(0, DIAGRAMM_REIHEN_HOECHSTENS), { name: "Übrige", anzahl: rows.slice(DIAGRAMM_REIHEN_HOECHSTENS).reduce((x, r) => x + r.anzahl, 0) }];
     return {
       kategorien: gekappt.map((r) => r.name),
       reihen: [{ name: "Kostenübernahmen", werte: gekappt.map((r) => r.anzahl) }],

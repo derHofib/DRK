@@ -543,6 +543,26 @@
 
   --zv-content-max: 760px;
   --zv-content-max-weit: 1040px;
+
+  /* ------------------------------------------------------------------
+     Diagramme (Startseite, Stufe 2): vier Reihenfarben in FESTER
+     Reihenfolge, nie reihum erzeugt -- eine fuenfte Reihe wird "Übrige"
+     und grau. Geprueft mit dem Paletten-Validator (Helligkeitsband,
+     Mindestbuntheit, Abstand bei Farbsehschwaeche >= 15 ΔE fuer jedes
+     Nachbarpaar, >= 3:1 gegen die Flaeche) gegen #ffffff bzw. #171d19.
+     Hier als feste Hex-Werte und nicht aus dem Akzent abgeleitet: eine
+     Reihe soll bei jedem Traeger dieselbe Farbe haben, und der Abstand
+     der vier zueinander laesst sich nur fuer feste Werte nachrechnen.
+     Text steht nie in diesen Farben (Werte und Legende tragen Textfarben).
+     ------------------------------------------------------------------ */
+  --zv-reihe-1: light-dark(#18885a, #3fa57a);
+  --zv-reihe-2: light-dark(#3b6fd4, #6f9bef);
+  --zv-reihe-3: light-dark(#c96f1a, #cc7f30);
+  --zv-reihe-4: light-dark(#b8457f, #d66fb0);
+  --zv-reihe-uebrige: light-dark(#858c87, #8a928c);
+  /* Der freie Rest eines Ganzen (freie Plaetze): bewusst leise, er ist
+     Spur und keine Reihe; sein Wert steht immer als Text daneben. */
+  --zv-reihe-spur: light-dark(#dfe5de, #343c37);
 }
 
 /*

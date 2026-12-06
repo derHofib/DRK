@@ -1,5 +1,10 @@
 import { useState } from "react";
 import {
+  DIAGRAMM_ART_LABEL,
+  DIAGRAMM_ARTEN,
+  DIAGRAMM_AUFTEILUNG_LABEL,
+  DIAGRAMM_ZEITRAUM_LABEL,
+  KENNZAHLEN,
   KU_ZEIGEN_LABEL,
   SCHWELLE_KOSTENUEBERNAHME,
   SCHWELLE_TAGESBERICHT,
@@ -13,6 +18,11 @@ import {
   WIDGETS,
   ZU_ERLEDIGEN_QUELLE_LABEL,
   ZU_ERLEDIGEN_QUELLEN,
+  type DiagrammArt,
+  type DiagrammAufteilung,
+  type DiagrammEinstellung,
+  type DiagrammKennzahl,
+  type DiagrammZeitraum,
   type KuZeigen,
   type StandortDto,
   type StartseiteWidget,
@@ -78,7 +88,7 @@ export function WidgetLeiste({
   );
 }
 
-const GRUPPEN: WidgetGruppe[] = ["arbeit", "klienten", "haus", "geld", "team", "gestaltung"];
+const GRUPPEN: WidgetGruppe[] = ["arbeit", "klienten", "haus", "geld", "team", "auswertung", "gestaltung"];
 
 /**
  * Galerie statt Haken-Liste: Antippen haengt das Widget unten an. Dasselbe
@@ -154,11 +164,15 @@ export function WidgetEinstellungenPanel({
   widget: w,
   standorte,
   verfuegbar,
+  kennzahlen,
+  jePerson,
   onAendern,
 }: {
   widget: StartseiteWidget;
   standorte: StandortDto[];
   verfuegbar: StartseiteWidgetTyp[];
+  kennzahlen: DiagrammKennzahl[];
+  jePerson: boolean;
   onAendern: (einstellungen: WidgetEinstellungen) => void;
 }) {
   const def = WIDGETS[w.typ];
@@ -200,10 +214,20 @@ export function WidgetEinstellungenPanel({
             type="text"
             maxLength={60}
             value={e.titel ?? ""}
-            placeholder={def.label}
+            placeholder={w.typ === "diagramm" && e.diagramm ? KENNZAHLEN[e.diagramm.kennzahl].label : def.label}
             onChange={(ev) => setzen("titel", ev.target.value === "" ? undefined : ev.target.value)}
           />
         </div>
+      )}
+
+      {hat("diagramm") && e.diagramm && (
+        <DiagrammEinstellungen
+          d={e.diagramm}
+          kennzahlen={kennzahlen}
+          jePerson={jePerson}
+          klein={w.groesse === "S"}
+          onAendern={(d) => setzen("diagramm", d)}
+        />
       )}
 
       {hat("standort") && (
@@ -326,6 +350,138 @@ export function WidgetEinstellungenPanel({
       )}
       <p className="zv-todo-meta">Änderungen gelten nach „Fertig“ auf allen Ihren Geräten.</p>
     </div>
+  );
+}
+
+/**
+ * Kennzahl, Darstellung, Zeitraum, Aufteilung. Was nicht zu den Daten passt,
+ * bleibt sichtbar, aber gestrichelt und mit Grund daneben -- so lernt man
+ * den Katalog kennen, statt sich ueber fehlende Knoepfe zu wundern. Jede
+ * Aenderung ergibt wieder eine Kombination, die der Server annimmt
+ * (gleiche Regeln wie widgetSchema in startseite.service.ts).
+ */
+/** Nur hier ist die Beschriftung waehlbar; Balken, Ring und Zahl zeigen ihre Werte immer. */
+const MIT_BESCHRIFTUNG: DiagrammArt[] = ["linie", "flaeche", "saeulen"];
+
+function DiagrammEinstellungen({
+  d,
+  kennzahlen,
+  jePerson,
+  klein,
+  onAendern,
+}: {
+  d: DiagrammEinstellung;
+  kennzahlen: DiagrammKennzahl[];
+  jePerson: boolean;
+  klein: boolean;
+  onAendern: (d: DiagrammEinstellung) => void;
+}) {
+  const k = KENNZAHLEN[d.kennzahl];
+  const verlauf = k.form(d.art) === "verlauf";
+  const summe = d.art === "zahl" || d.art === "tacho";
+  const aufteilungen = k.aufteilungen.filter((a) => a !== "person" || jePerson);
+  const aufteilung = d.aufteilung ?? k.aufteilungen[0];
+
+  /** Bringt eine Auswahl in eine gueltige Form: was nicht mehr passt, faellt weg. */
+  const ordnen = (n: DiagrammEinstellung): DiagrammEinstellung => {
+    const kz = KENNZAHLEN[n.kennzahl];
+    const art = kz.arten.includes(n.art) ? n.art : kz.arten[0];
+    const istVerlauf = kz.form(art) === "verlauf";
+    let auf = n.aufteilung && kz.aufteilungen.includes(n.aufteilung) ? n.aufteilung : kz.aufteilungen[0];
+    if (auf === "person" && !jePerson) auf = kz.aufteilungen.find((a) => a !== "person") ?? auf;
+    if ((art === "zahl" || art === "tacho") && kz.aufteilungen.includes("keine")) auf = "keine";
+    const neu: DiagrammEinstellung = { kennzahl: n.kennzahl, art, aufteilung: auf };
+    if (istVerlauf) neu.zeitraum = n.zeitraum ?? "12m";
+    if (istVerlauf && auf === "keine" && n.vorjahr) neu.vorjahr = true;
+    if (n.beschriftung && MIT_BESCHRIFTUNG.includes(art)) neu.beschriftung = true;
+    return neu;
+  };
+  const aendern = (teil: Partial<DiagrammEinstellung>) => onAendern(ordnen({ ...d, ...teil }));
+
+  return (
+    <>
+      <div className="zv-field">
+        <label htmlFor="diagramm-kennzahl">Kennzahl</label>
+        <select id="diagramm-kennzahl" value={d.kennzahl} onChange={(ev) => aendern({ kennzahl: ev.target.value as DiagrammKennzahl })}>
+          {kennzahlen.map((kz) => (
+            <option key={kz} value={kz}>
+              {KENNZAHLEN[kz].label}
+            </option>
+          ))}
+        </select>
+        <p className="zv-todo-meta">{k.beschreibung}</p>
+      </div>
+
+      <fieldset className="zv-widget-feld">
+        <legend>Darstellung</legend>
+        {klein && <p className="zv-todo-meta">Die kleine Kachel zeigt immer die Zahl. Größer gestellt gilt diese Wahl.</p>}
+        <div className="zv-diagramm-arten" role="radiogroup" aria-label="Darstellung">
+          {DIAGRAMM_ARTEN.map((a) => {
+            const passt = k.arten.includes(a);
+            return (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={d.art === a}
+                aria-disabled={!passt}
+                className={`zv-diagramm-art${d.art === a ? " zv-diagramm-art-aktiv" : ""}${passt ? "" : " zv-diagramm-art-passt-nicht"}`}
+                onClick={() => passt && aendern({ art: a })}
+                title={passt ? undefined : k.warumNicht}
+                data-art={a}
+              >
+                {DIAGRAMM_ART_LABEL[a]}
+              </button>
+            );
+          })}
+        </div>
+        {k.warumNicht && k.arten.length < DIAGRAMM_ARTEN.length && <p className="zv-todo-meta">Gestrichelt: {k.warumNicht}</p>}
+      </fieldset>
+
+      {verlauf && (
+        <div className="zv-field">
+          <label htmlFor="diagramm-zeitraum">Zeitraum</label>
+          <select id="diagramm-zeitraum" value={d.zeitraum ?? "12m"} onChange={(ev) => aendern({ zeitraum: ev.target.value as DiagrammZeitraum })}>
+            {(Object.keys(DIAGRAMM_ZEITRAUM_LABEL) as DiagrammZeitraum[]).map((z) => (
+              <option key={z} value={z}>
+                {DIAGRAMM_ZEITRAUM_LABEL[z]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {aufteilungen.length > 1 && !summe && (
+        <fieldset className="zv-widget-feld">
+          <legend>Aufteilung</legend>
+          {aufteilungen.map((a) => (
+            <label key={a} className="zv-checkbox-zeile">
+              <input type="radio" name="diagramm-aufteilung" checked={aufteilung === a} onChange={() => aendern({ aufteilung: a as DiagrammAufteilung })} />
+              {DIAGRAMM_AUFTEILUNG_LABEL[a]}
+            </label>
+          ))}
+          {aufteilung === "haus" && <p className="zv-todo-meta">Höchstens vier Häuser einzeln, der Rest als „Übrige“.</p>}
+        </fieldset>
+      )}
+
+      {((verlauf && aufteilung === "keine" && d.art !== "tabelle") || MIT_BESCHRIFTUNG.includes(d.art)) && (
+        <fieldset className="zv-widget-feld">
+          <legend>Anzeige</legend>
+          {verlauf && aufteilung === "keine" && d.art !== "tabelle" && (
+            <label className="zv-checkbox-zeile">
+              <input type="checkbox" checked={!!d.vorjahr} onChange={(ev) => aendern({ vorjahr: ev.target.checked || undefined })} />
+              Vorjahr gestrichelt dazu
+            </label>
+          )}
+          {MIT_BESCHRIFTUNG.includes(d.art) && (
+            <label className="zv-checkbox-zeile">
+              <input type="checkbox" checked={!!d.beschriftung} onChange={(ev) => aendern({ beschriftung: ev.target.checked || undefined })} />
+              Werte am Ende beschriften
+            </label>
+          )}
+        </fieldset>
+      )}
+    </>
   );
 }
 

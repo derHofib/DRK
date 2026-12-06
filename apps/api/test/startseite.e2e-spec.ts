@@ -365,6 +365,7 @@ describe("Startseite: Widgets je Konto, Rechte und Standort-Sicht", () => {
         },
       ],
       ["unbekannte Kennzahl", { diagramm: { kennzahl: "klientenNamen", art: "tabelle" } }],
+      ["Zahl je Haus (eine Auslastung je Haus ist keine Summe)", { diagramm: { kennzahl: "auslastung", art: "zahl", aufteilung: "haus" } }],
       ["fremdes Feld im Diagramm", { diagramm: { kennzahl: "auslastung", art: "linie", sql: "SELECT 1" } }],
     ])("lehnt ab: %s", async (_name, einstellungen) => {
       const res = await speichern(tokenLeitung, [
@@ -440,6 +441,22 @@ describe("Startseite: Widgets je Konto, Rechte und Standort-Sicht", () => {
       await speichern(tokenLeitung, [jeHaus("h")]);
       expect((await daten(tokenS1)).body.widgets.h.diagramm.kategorien).toEqual(["Haus 1"]);
       expect((await daten(tokenLeitung)).body.widgets.h.diagramm.kategorien).toEqual(["Haus 1", "Haus 2"]);
+    });
+
+    it("die kleine Kachel rechnet ohne Aufteilung, auch wenn je Haus eingestellt ist", async () => {
+      await speichern(tokenLeitung, [
+        widget({
+          id: "s",
+          typ: "diagramm",
+          groesse: "S",
+          w: 3,
+          h: 4,
+          einstellungen: { diagramm: { kennzahl: "auslastung", art: "linie", zeitraum: "12m", aufteilung: "haus" }, standort: { modus: "alle" } },
+        }),
+      ]);
+      const d = (await daten(tokenLeitung)).body.widgets.s.diagramm;
+      expect(d.reihen).toHaveLength(1);
+      expect(d.reihen[0].werte.at(-1)).toBe(66.7);
     });
 
     it("ein Verlauf je Haus gibt dem Haus ausserhalb der Sicht keine Reihe", async () => {

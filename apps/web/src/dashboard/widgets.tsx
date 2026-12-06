@@ -1,6 +1,7 @@
 import { CSSProperties, ReactNode, useMemo, useState } from "react";
 import {
   FREIGABE_ART_LABEL,
+  KENNZAHLEN,
   WIDGETS,
   ZU_ERLEDIGEN_QUELLEN,
   type AufgabenImHausDto,
@@ -9,6 +10,7 @@ import {
   type DashboardDto,
   type FreigabeDto,
   type StandortUebersichtDto,
+  type StartseiteDatenDto,
   type StartseiteWidget,
   type TerminDto,
 } from "@zimmerakte/shared";
@@ -22,6 +24,7 @@ import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 import { formatBetrag, formatDatum, formatTerminUhrzeit, lokalesDatum, terminTag } from "../format";
 import type { Tab } from "../navigation";
 import { AuslastungTacho } from "./AuslastungTacho";
+import { Diagramm, Funke, zusammenfassung } from "./Diagramm";
 import { filtere, zusammenfuehren } from "./standortListen";
 
 /**
@@ -46,7 +49,7 @@ export interface WidgetNavigation {
 
 export interface WidgetKontext {
   /** Teil aus GET /startseite/daten; undefined = noch nicht gespeichert oder noch nicht geladen. */
-  daten: Partial<DashboardDto> | undefined;
+  daten: StartseiteDatenDto["widgets"][string] | undefined;
   /** Standorte dieses Widgets; null = alle, die das Konto sehen darf. */
   bereich: string[] | null;
   freigaben: FreigabeDto[] | null;
@@ -67,7 +70,9 @@ export interface WidgetKontext {
 }
 
 export function widgetTitel(w: StartseiteWidget): string {
-  return w.einstellungen.titel?.trim() || WIDGETS[w.typ].label;
+  // Ein Diagramm heisst ohne eigenen Titel wie seine Kennzahl -- "Diagramm" sagt nichts.
+  const vorgabe = w.typ === "diagramm" && w.einstellungen.diagramm ? KENNZAHLEN[w.einstellungen.diagramm.kennzahl].label : WIDGETS[w.typ].label;
+  return w.einstellungen.titel?.trim() || vorgabe;
 }
 
 // ---------------------------------------------------------------------------
@@ -222,6 +227,8 @@ export function WidgetInhalt({ widget: w, zeile, k }: { widget: StartseiteWidget
       return <OhneZustaendigeWidget {...props} d={k.daten} />;
     case "freieZimmer":
       return <FreieZimmerWidget {...props} d={k.daten} />;
+    case "diagramm":
+      return <DiagrammWidget {...props} d={k.daten} />;
     default:
       return null;
   }
@@ -234,6 +241,34 @@ interface P {
   k: WidgetKontext;
 }
 type PD = P & { d: Partial<DashboardDto> };
+
+// ---------------------------------------------------------------------------
+// Auswertung
+// ---------------------------------------------------------------------------
+
+function DiagrammWidget({ w, titel, zeile, d }: P & { d: NonNullable<WidgetKontext["daten"]> }) {
+  const e = w.einstellungen.diagramm;
+  const dd = d.diagramm;
+  if (!e || !dd) return <NochOhneDaten titel={titel} />;
+  if (w.groesse === "S") {
+    const z = zusammenfassung(dd);
+    const werte = dd.form === "verlauf" && dd.reihen.length === 1 ? dd.reihen[0].werte : [];
+    return (
+      <div className="zv-kachel-stat zv-diagramm-klein">
+        <p className="zv-stat-label">{titel}</p>
+        <p className="zv-stat-wert zv-mono">{z.wert}</p>
+        <p className="zv-stat-sub">{z.folge}</p>
+        {werte.length > 1 && <Funke werte={werte} />}
+        {zeile && <p className="zv-kachel-zeile">{zeile}</p>}
+      </div>
+    );
+  }
+  return (
+    <Karte titel={titel} zeile={zeile}>
+      <Diagramm d={dd} art={e.art} beschriftung={!!e.beschriftung} titel={titel} />
+    </Karte>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Haus

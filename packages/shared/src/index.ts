@@ -6804,7 +6804,8 @@ export function widgetEinstellungText(
     if (e.titel?.trim()) teile.unshift(k.label);
     if (k.form(e.diagramm.art) === "verlauf") teile.push(DIAGRAMM_ZEITRAUM_LABEL[e.diagramm.zeitraum ?? "12m"].split(",")[0]);
     const auf = e.diagramm.aufteilung ?? k.aufteilungen[0];
-    if (auf !== "keine" && auf !== "amt") teile.push(DIAGRAMM_AUFTEILUNG_LABEL[auf].toLocaleLowerCase("de"));
+    // "je Haus", nicht "je haus": nur das erste Wort klein.
+    if (auf !== "keine" && auf !== "amt") teile.push(DIAGRAMM_AUFTEILUNG_LABEL[auf].replace(/^Je/, "je"));
     if (e.diagramm.vorjahr) teile.push("mit Vorjahr");
   }
   if (w.typ === "zuErledigen" && e.quellen && e.quellen.length < ZU_ERLEDIGEN_QUELLEN.length) {
@@ -7000,6 +7001,16 @@ export const RING_HOECHSTENS = 5;
 /** Hoechstens vier Reihen; der Rest wird zu "Übrige". */
 export const DIAGRAMM_REIHEN_HOECHSTENS = 4;
 
+/**
+ * Zahl und Tacho zeigen EINE Summe; eine Auslastung je Haus laesst sich
+ * nicht zu einer Zahl addieren. Gleiches gilt fuer die kleine Kachel (S),
+ * die immer als Zahl erscheint -- der Server rechnet sie deshalb ohne
+ * Aufteilung.
+ */
+export function diagrammAlsSumme(e: DiagrammEinstellung, groesse: WidgetGroesse | null): boolean {
+  return groesse === "S" || e.art === "zahl" || e.art === "tacho";
+}
+
 export function diagrammVorgabe(kennzahl: DiagrammKennzahl): DiagrammEinstellung {
   const k = KENNZAHLEN[kennzahl];
   // Ein Stand von heute hat keinen Zeitraum; der Server lehnt ihn dort ab.
@@ -7012,6 +7023,8 @@ export interface DiagrammReihe {
   werte: number[];
   /** Sammelreihe aus allem jenseits der vierten: grau statt Reihenfarbe. */
   uebrige?: boolean;
+  /** Der freie Rest eines Ganzen (freie Plaetze): als Spur gezeichnet, nicht als Farbe. */
+  leer?: boolean;
 }
 
 export interface DiagrammDatenDto {
