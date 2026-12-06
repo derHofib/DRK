@@ -13,6 +13,10 @@ import {
   ausrichtungVon,
   BAUSTEIN_AUSRICHTUNG_LABEL,
   BAUSTEIN_AUSRICHTUNGEN,
+  BAUSTEIN_BREITE_LABEL,
+  BAUSTEIN_BREITEN,
+  breiteVon,
+  schluesselAusBeschriftung,
   beschriftungSichtbar,
   istEingabe,
   BAUSTEIN_LABEL,
@@ -49,8 +53,10 @@ import { KontextMenue, type KontextEintrag, type KontextPunkt } from "./KontextM
 import {
   KASTEN,
   type Ziel,
+  breiteMoeglich,
   einfuegenHinter,
   einsetzen,
+  platzieren,
   finde,
   kopieMitNeuenSchluesseln,
   holen,
@@ -60,7 +66,7 @@ import {
   verweiseUmbenennen,
   zielBei,
 } from "./formular-editor/baum";
-import { BaumKnoten } from "./formular-editor/BaumKnoten";
+import { BaumKnoten, type Zug } from "./formular-editor/BaumKnoten";
 import { Ausprobieren } from "./formular-editor/Ausprobieren";
 import { Eigenschaften, type Reiter } from "./formular-editor/Eigenschaften";
 
@@ -248,7 +254,7 @@ export function FormularEditor({
   const definitionRef = useRef(definition);
   definitionRef.current = definition;
   const baumRef = useRef<HTMLUListElement>(null);
-  const [zug, setZug] = useState<{ schluessel: string; ziel: Ziel | null } | null>(null);
+  const [zug, setZug] = useState<Zug | null>(null);
 
   function griffRunter(e: ReactPointerEvent<HTMLButtonElement>, b: Baustein) {
     if (e.button !== 0) return;
@@ -258,16 +264,17 @@ export function FormularEditor({
     griff.setPointerCapture(e.pointerId);
     const startY = e.clientY;
     let y = startY;
+    let x = e.clientX;
     let aktiv = false;
     let ziel: Ziel | null = null;
     let bild = 0;
     const scroller = scrollbarerVorfahr(griff);
 
     const messen = () => {
-      ziel = baumRef.current ? zielBei(baumRef.current, y, b.typ === "abschnitt") : null;
+      ziel = baumRef.current ? zielBei(baumRef.current, x, y, { abschnitt: b.typ === "abschnitt", breiteMoeglich: breiteMoeglich(b) }) : null;
       // Ein Ziel, das nichts aendert, wird gar nicht erst angezeigt.
       if (ziel && !einsetzen(definitionRef.current.bausteine, b.schluessel, ziel)) ziel = null;
-      setZug({ schluessel: b.schluessel, ziel });
+      setZug({ schluessel: b.schluessel, ziel, schild: schildText(b.beschriftung || BAUSTEIN_LABEL[b.typ], ziel, "verschieben") });
     };
     // Am Rand des sichtbaren Bereichs weiterscrollen, auch wenn der Zeiger
     // stillsteht -- sonst kaeme man in langen Formularen nicht ans Ende.
@@ -283,6 +290,7 @@ export function FormularEditor({
     };
     const bewegen = (ev: PointerEvent) => {
       y = ev.clientY;
+      x = ev.clientX;
       if (!aktiv) {
         if (Math.abs(y - startY) < 4) return;
         aktiv = true;
@@ -311,6 +319,140 @@ export function FormularEditor({
     griff.addEventListener("pointerup", los);
     griff.addEventListener("pointercancel", abbruch);
     window.addEventListener("keydown", taste);
+  }
+
+  // --- Aus dem Baukasten ziehen (Konzept 3.2) --------------------------------
+  // Dieselben Pointer-Events wie am Griff, keine neue Abhaengigkeit. Wer nur
+  // klickt (weniger als 4 px bewegt), fuegt wie bisher hinter der Auswahl ein --
+  // das bleibt der Weg fuer Tastatur und Handy.
+  const [geist, setGeist] = useState<{ x: number; y: number; text: string } | null>(null);
+  const kastenGezogen = useRef(false);
+  const mitteRef = useRef<HTMLElement>(null);
+
+  function kastenRunter(e: ReactPointerEvent<HTMLButtonElement>, typ: BausteinTyp) {
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    const knopf = e.currentTarget;
+    const start = { x: e.clientX, y: e.clientY };
+    let punkt = start;
+    let aktiv = false;
+    let ziel: Ziel | null = null;
+    let bild = 0;
+    kastenGezogen.current = false;
+    const probe = neuerBaustein(typ, new Set());
+    const name = BAUSTEIN_LABEL[typ];
+
+    const imFormular = () => {
+      const r = mitteRef.current?.getBoundingClientRect();
+      return !!r && punkt.x >= r.left && punkt.x <= r.right && punkt.y >= r.top && punkt.y <= r.bottom;
+    };
+    const messen = () => {
+      ziel = imFormular() && baumRef.current ? zielBei(baumRef.current, punkt.x, punkt.y, { abschnitt: typ === "abschnitt", breiteMoeglich: breiteMoeglich(probe) }) : null;
+      if (ziel && !platzieren(definitionRef.current.bausteine, probe, ziel)) ziel = null;
+      setZug({ schluessel: "", ziel, schild: schildText(name, ziel, "einfuegen") });
+      setGeist({ ...punkt, text: name });
+    };
+    const rand = () => {
+      const zone = 48;
+      const schritt = punkt.y < zone ? -10 : punkt.y > window.innerHeight - zone ? 10 : 0;
+      if (schritt && imFormular()) {
+        scrollbarerVorfahr(mitteRef.current!).scrollBy(0, schritt);
+        messen();
+      }
+      bild = requestAnimationFrame(rand);
+    };
+    const bewegen = (ev: PointerEvent) => {
+      punkt = { x: ev.clientX, y: ev.clientY };
+      if (!aktiv) {
+        if (Math.hypot(punkt.x - start.x, punkt.y - start.y) < 4) return;
+        aktiv = true;
+        kastenGezogen.current = true;
+        knopf.setPointerCapture(ev.pointerId);
+        bild = requestAnimationFrame(rand);
+      }
+      messen();
+    };
+    const aufhoeren = (uebernehmen: boolean) => {
+      cancelAnimationFrame(bild);
+      window.removeEventListener("pointermove", bewegen);
+      window.removeEventListener("pointerup", los);
+      window.removeEventListener("pointercancel", abbruch);
+      window.removeEventListener("keydown", taste);
+      setZug(null);
+      setGeist(null);
+      if (!uebernehmen || !aktiv) return;
+      const def = definitionRef.current;
+      // Leeres Formular: irgendwo in die Mitte fallen lassen genuegt.
+      if (!ziel && !(def.bausteine.length === 0 && imFormular())) return;
+      neuEinsetzen(typ, ziel);
+    };
+    const los = () => aufhoeren(true);
+    const abbruch = () => aufhoeren(false);
+    const taste = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") aufhoeren(false);
+    };
+    window.addEventListener("pointermove", bewegen);
+    window.addEventListener("pointerup", los);
+    window.addEventListener("pointercancel", abbruch);
+    window.addEventListener("keydown", taste);
+  }
+
+  /** Neuer Baustein an ein Ziel (Ziehen oder „+“); ohne Ziel ans Ende. */
+  function neuEinsetzen(typ: BausteinTyp, ziel: Ziel | null) {
+    const def = definitionRef.current;
+    const b = neuerBaustein(typ, new Set(alleBausteine(def).map((x) => x.schluessel)));
+    // Abschnitt "in" einen Abschnitt geht nicht: dann wie beim Klick hinter den aeusseren.
+    const bausteine = ziel ? platzieren(def.bausteine, b, ziel) ?? einfuegenHinter(def.bausteine, finde(def.bausteine, ziel.bezug), b) : [...def.bausteine, b];
+    onAendern({ ...def, bausteine });
+    setStartReiter("feld");
+    waehlen(b.schluessel);
+    setAnsicht("aufbau");
+  }
+
+  const [plus, setPlus] = useState<{ punkt: KontextPunkt; ziel: Ziel | null } | null>(null);
+  const plusSchliessen = useCallback(() => setPlus(null), []);
+  function plusEintraege(ziel: Ziel | null, ansEnde = false): KontextEintrag[] {
+    const innen = ziel?.lage === "anfang" || (ziel ? (finde(definition.bausteine, ziel.bezug)?.length ?? 1) > 1 : false);
+    const out: KontextEintrag[] = [];
+    KASTEN.forEach((g, i) => {
+      if (i > 0) out.push("trenner");
+      for (const t of g.typen) {
+        out.push({
+          label: BAUSTEIN_LABEL[t],
+          icon: <INeu size={15} />,
+          // Ein Abschnitt in einem Abschnitt waere ein dritter Gliederungsgrad, den Ausfuellen und PDF nicht kennen.
+          gesperrt: t === "abschnitt" && innen ? "Abschnitte liegen nie in einem anderen Abschnitt." : undefined,
+          aktion: () => neuEinsetzen(t, ziel ?? (gewaehlt && !ansEnde ? zielHinter(gewaehlt) : null)),
+        });
+      }
+    });
+    return out;
+  }
+  /** Ziel "hinter der Auswahl" wie beim Klick in den Baukasten (bei einem Abschnitt: darin am Ende). */
+  function zielHinter(schluessel: string): Ziel | null {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return null;
+    const b = holen(definition.bausteine, p);
+    if (b.typ === "abschnitt") return b.kinder.length ? { bezug: b.kinder[b.kinder.length - 1].schluessel, lage: "nach" } : { bezug: b.schluessel, lage: "anfang" };
+    return { bezug: schluessel, lage: "nach" };
+  }
+
+  /** Umbenennen direkt im Baum: der Schluessel folgt wie im Eigenschaften-Panel, solange er nie veroeffentlicht war. */
+  function beschriftungSetzen(schluessel: string, beschriftung: string) {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return;
+    const b = holen(definition.bausteine, p);
+    const andere = new Set(alleBausteine(definition).filter((x) => x.schluessel !== schluessel).map((x) => x.schluessel));
+    const automatisch = !gesperrt.has(schluessel) && b.schluessel === schluesselAusBeschriftung(b.beschriftung, andere);
+    const neuSchluessel = automatisch ? schluesselAusBeschriftung(beschriftung, andere) : schluessel;
+    const eltern = p.slice(0, -1);
+    const i = p[p.length - 1];
+    let def: FormularDefinition = {
+      ...definition,
+      bausteine: mitKindern(definition.bausteine, eltern, (k) => k.map((x, j) => (j === i ? ({ ...x, beschriftung, schluessel: neuSchluessel } as Baustein) : x))),
+    };
+    if (neuSchluessel !== schluessel) def = verweiseUmbenennen(def, schluessel, neuSchluessel);
+    onAendern(def);
+    if (gewaehlt === schluessel) waehlen(neuSchluessel);
   }
 
   /** Tastatur-Alternative am selben Griff: Pfeil hoch/runter. */
@@ -442,7 +584,9 @@ export function FormularEditor({
       return [
         einfuegenEintrag,
         "trenner",
-        { label: "Abschnitt hinzufügen", icon: <INeu size={15} />, aktion: () => hinzufuegen("abschnitt") },
+        { label: "Abschnitt hinzufügen", icon: <INeu size={15} />, aktion: () => neuEinsetzen("abschnitt", null) },
+        // Auf freier Flaeche geklickt heisst: ans Ende, nicht hinter die letzte Auswahl.
+        { label: "Baustein hinzufügen", icon: <INeu size={15} />, unter: plusEintraege(null, true) },
         { label: "Rückgängig", icon: <IRueckgaengig size={15} />, neben: "⌘Z", gesperrt: kannZurueck ? undefined : "Noch nichts geändert.", aktion: zuruecknehmen },
       ];
     }
@@ -491,6 +635,29 @@ export function FormularEditor({
           an: ausrichtungVon(b) === a,
           aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, ausrichtung: a === "links" ? undefined : a }) as Baustein),
         })),
+      });
+    }
+    if (breiteMoeglich({ ...b, ausrichtung: undefined } as Baustein)) {
+      out.push({
+        label: "Breite",
+        neben: BAUSTEIN_BREITE_LABEL[b.breite ?? "ganz"],
+        gesperrt: ausrichtungVon(b) !== "links" ? "Mittig oder rechts steht ein Baustein immer allein in seiner Zeile." : undefined,
+        unter: BAUSTEIN_BREITEN.map((w) => ({
+          label: BAUSTEIN_BREITE_LABEL[w],
+          an: (b.breite ?? "ganz") === w,
+          aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, breite: w === "ganz" ? undefined : w }) as Baustein),
+        })),
+      });
+    }
+    if (b.typ === "abschnitt" && b.kinder.some((k) => breiteMoeglich(k))) {
+      // Konzept 3.5: am Abschnitt "Alle Felder: Breite Halb" -- der schnellste Weg zu einem zweispaltigen Block.
+      const alleHalb = b.kinder.filter((k) => breiteMoeglich(k)).every((k) => breiteVon(k) === "halb");
+      out.push({
+        label: alleHalb ? "Alle Felder: Breite Ganz" : "Alle Felder: Breite Halb",
+        aktion: () =>
+          aendernBaustein(schluessel, (x) =>
+            x.typ === "abschnitt" ? { ...x, kinder: x.kinder.map((k) => (breiteMoeglich(k) ? ({ ...k, breite: alleHalb ? undefined : "halb" } as Baustein) : k)) } : x
+          ),
       });
     }
     out.push("trenner");
@@ -583,7 +750,20 @@ export function FormularEditor({
           <div key={g.titel} className="zv-fe-kasten-gruppe">
             <div className="zv-gruppenlabel">{g.titel}</div>
             {g.typen.map((t) => (
-              <button key={t} type="button" className="zv-fe-kasten-knopf" onClick={() => hinzufuegen(t)}>
+              <button
+                key={t}
+                type="button"
+                className="zv-fe-kasten-knopf"
+                title="Klicken: hinter dem gewählten Baustein einfügen. Oder an die gewünschte Stelle ziehen."
+                onPointerDown={(e) => kastenRunter(e, t)}
+                onClick={() => {
+                  if (kastenGezogen.current) {
+                    kastenGezogen.current = false;
+                    return;
+                  }
+                  hinzufuegen(t);
+                }}
+              >
                 <INeu size={14} />
                 {BAUSTEIN_LABEL[t]}
               </button>
@@ -591,11 +771,11 @@ export function FormularEditor({
           </div>
         ))}
         <p className="zv-fe-kasten-tipp">
-          Neue Bausteine landen hinter dem gewählten Baustein, bei einem gewählten Abschnitt darin.
+          Ziehen Sie einen Baustein an die Stelle, an die er soll. Ein Klick fügt ihn hinter dem gewählten Baustein ein, bei einem gewählten Abschnitt darin.
         </p>
       </aside>
 
-      <section className="zv-fe-mitte" aria-label="Formular">
+      <section className="zv-fe-mitte" aria-label="Formular" ref={mitteRef}>
         <div className="zv-fe-mitte-kopf">
           <div className="zv-segmented" role="tablist" aria-label="Ansicht">
             <button type="button" role="tab" aria-selected={ansicht === "aufbau"} className={ansicht === "aufbau" ? "active" : ""} onClick={() => setAnsicht("aufbau")}>
@@ -611,6 +791,19 @@ export function FormularEditor({
               Ausprobieren
             </button>
           </div>
+          {/* Am Handy ist links kein Platz fuer den Baukasten: er kommt als Bogen von unten (Konzept 5). */}
+          <button
+            type="button"
+            className="zv-btn zv-btn-klein zv-fe-handy-neu"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setPlus({ punkt: { x: r.left, y: r.bottom + 2 }, ziel: null });
+            }}
+          >
+            <INeu size={14} />
+            Baustein
+          </button>
           <span className="zv-fe-kopf-rechts">
             <span className="zv-fe-status" aria-live="polite">
               {status}
@@ -625,7 +818,7 @@ export function FormularEditor({
         </div>
         {ansicht === "aufbau" ? (
           definition.bausteine.length === 0 ? (
-            <div className="zv-fe-leer">Noch leer. Wählen Sie links einen Baustein, z. B. einen Abschnitt oder eine Frage.</div>
+            <div className={`zv-fe-leer${geist ? " zv-fe-leer-ziel" : ""}`}>Noch leer. Ziehen Sie links einen Baustein hierher oder klicken Sie ihn an, z. B. einen Abschnitt oder eine Frage.</div>
           ) : (
             <ul
               ref={baumRef}
@@ -652,6 +845,8 @@ export function FormularEditor({
                   onGriff={griffRunter}
                   onGriffTaste={griffTaste}
                   onMenue={menueOeffnen}
+                  onPlus={(punkt, ziel) => setPlus({ punkt, ziel })}
+                  onUmbenennen={beschriftungSetzen}
                 />
               ))}
             </ul>
@@ -665,6 +860,14 @@ export function FormularEditor({
           eintraege={menue ? eintraegeFuer(menue.schluessel) : []}
           onSchliessen={schliessen}
         />
+        <KontextMenue punkt={plus?.punkt ?? null} titel="Baustein einfügen" eintraege={plus ? plusEintraege(plus.ziel) : []} onSchliessen={plusSchliessen} />
+        {geist && (
+          // Nur transform: der Geist folgt dem Zeiger ohne Layout-Arbeit (Regel "Bewegung nur über transform").
+          <div className="zv-fe-geist" aria-hidden="true" style={{ transform: `translate(${geist.x + 12}px, ${geist.y + 8}px)` }}>
+            <INeu size={14} />
+            {geist.text}
+          </div>
+        )}
         {hinweise.length > 0 && (
           <div className="zv-fe-hinweise" role="status">
             <strong>Vor dem Veröffentlichen noch zu klären</strong>
@@ -702,6 +905,13 @@ export function FormularEditor({
       </aside>
     </div>
   );
+}
+
+/** Text am Einfuegeschild: sagt in Worten, was beim Loslassen passiert. */
+function schildText(name: string, ziel: Ziel | null, art: "einfuegen" | "verschieben"): string {
+  if (!ziel) return "";
+  if (ziel.lage === "daneben") return `${name} daneben ${art === "einfuegen" ? "einfügen" : "stellen"}`;
+  return `${name} hier ${art === "einfuegen" ? "einfügen" : "hin"}`;
 }
 
 /**

@@ -3,6 +3,8 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFEmbeddedPage, PDFFont, PDFImage, PDFPage, rgb, type RGB } from "pdf-lib";
 import {
   ausrichtungVon,
+  BAUSTEIN_BREITE_SECHSTEL,
+  breiteVon,
   pdfBeschriftungZeigen,
   druckUeberschriftFarbe,
   PDF_FREI_MIN_PT,
@@ -12,6 +14,7 @@ import {
   werteAus,
   type Baustein,
   type BausteinAusrichtung,
+  type BausteinBreite,
   type FeldWert,
   type FeldWerte,
   type FormularDefinition,
@@ -120,6 +123,8 @@ type Block =
       jaNein: boolean | null;
       typ: Baustein["typ"];
       ausrichtung: BausteinAusrichtung;
+      /** Breite aus dem Formular; wirkt nur in "kaesten" und "kompakt" (Liste hat links die Beschriftungsspalte). */
+      breite: BausteinBreite;
     }
   // ausrichtung nur der Einheitlichkeit halber: die Plaetze stehen im Raster
   // (unterschriftZeilen), eine Ausrichtung des ganzen Blocks waere dort sinnlos.
@@ -211,6 +216,7 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
         jaNein,
         typ: b.typ,
         ausrichtung: ausrichtungVon(b),
+        breite: breiteVon(b),
       });
     }
     return out;
@@ -531,6 +537,53 @@ class Setzer {
     this.seite.drawLine({ start: { x: this.spiegel.x0, y: this.y }, end: { x: this.spiegel.x1, y: this.y }, thickness: 0.4, color: LINIE });
   }
 
+  /**
+   * Halbe/gedrittelte Felder nebeneinander. Spaltenbreite in Sechsteln der
+   * Satzbreite, Abstand wie bei der alten Paarung. Passt die Reihe nicht auf
+   * eine Seite (sehr lange Werte), stehen die Felder untereinander -- lieber
+   * eine andere Anordnung als abgeschnittener Text.
+   */
+  reihe(felder: Extract<Block, { art: "feld" }>[]) {
+    const g = this.g;
+    const gap = g.feldstil === "kaesten" ? 4 * MM : 6 * MM;
+    const breiteVonZelle = (f: Extract<Block, { art: "feld" }>) => (BAUSTEIN_BREITE_SECHSTEL[f.breite] / 6) * (this.breite + gap) - gap;
+    const lagen: { f: Extract<Block, { art: "feld" }>; x0: number; x1: number }[] = [];
+    let x = this.spiegel.x0;
+    for (const f of felder) {
+      const w = breiteVonZelle(f);
+      lagen.push({ f, x0: x, x1: x + w });
+      x += w + gap;
+    }
+    if (g.feldstil === "kaesten") {
+      const h = Math.max(...lagen.map((l) => this.kastenHoehe(l.f, l.x1 - l.x0)));
+      if (h > this.spiegel.oben - this.unten) {
+        for (const l of lagen) this.listenZeile(l.f);
+        return;
+      }
+      this.platz(h);
+      for (const l of lagen) this.kasten(l.f, l.x0, l.x1, this.y);
+      this.y -= h;
+      return;
+    }
+    // kompakt: jede Spalte als Listenzeile ab derselben Hoehe. Bricht eine Spalte
+    // auf die naechste Seite um, folgen die restlichen untereinander.
+    const start = this.y;
+    const seiteVorher = this.seiten.length;
+    let tiefste = start;
+    for (let k = 0; k < lagen.length; k++) {
+      const l = lagen[k];
+      if (this.seiten.length !== seiteVorher) {
+        this.listenZeile(l.f);
+        continue;
+      }
+      this.y = start;
+      this.listenZeile(l.f, l.x0, l.x1);
+      if (this.seiten.length !== seiteVorher) continue;
+      tiefste = Math.min(tiefste, this.y);
+    }
+    if (this.seiten.length === seiteVorher) this.y = tiefste;
+  }
+
   felder(bloecke: Block[]) {
     const g = this.g;
     let i = 0;
@@ -549,6 +602,24 @@ class Setzer {
       if (b.ausrichtung !== "links" && g.feldstil !== "kaesten") {
         this.ausgerichteteZeile(b);
         i++;
+        continue;
+      }
+      // Breite Halb/Drittel aus dem Formular (Konzept formular-editor-neu 3.4).
+      // Nur wo sie gesetzt ist -- ganze Felder behalten die alte automatische
+      // Paarung, damit bestehende Exporte unveraendert aussehen.
+      if (g.feldstil !== "liste" && b.breite !== "ganz") {
+        const reihe: Extract<Block, { art: "feld" }>[] = [];
+        let belegt = 0;
+        for (let j = i; j < bloecke.length; j++) {
+          const x = bloecke[j];
+          if (x.art !== "feld" || x.breite === "ganz") break;
+          const w = BAUSTEIN_BREITE_SECHSTEL[x.breite];
+          if (belegt + w > 6) break;
+          reihe.push(x);
+          belegt += w;
+        }
+        this.reihe(reihe);
+        i += reihe.length;
         continue;
       }
       const naechster = bloecke[i + 1];

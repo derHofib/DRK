@@ -3468,6 +3468,22 @@ export const BAUSTEIN_AUSRICHTUNG_LABEL: Record<BausteinAusrichtung, string> = {
   rechts: "Rechts",
 };
 
+/**
+ * Breite eines Bausteins (Konzept formular-editor-neu 3.4). Aufeinanderfolgende
+ * halbe oder gedrittelte Bausteine teilen sich eine Zeile; am Handy stehen sie
+ * immer untereinander. Bewusst nur drei Stufen statt eines freien Rasters:
+ * frei gestalten gehoert in den PDF-Designer, ein Formular soll ruhig bleiben.
+ */
+export type BausteinBreite = "ganz" | "halb" | "drittel";
+export const BAUSTEIN_BREITEN: readonly BausteinBreite[] = ["ganz", "halb", "drittel"];
+export const BAUSTEIN_BREITE_LABEL: Record<BausteinBreite, string> = {
+  ganz: "Ganz",
+  halb: "Halb",
+  drittel: "Drittel",
+};
+/** Anteil an einer Zeile in Sechsteln (6 = ganze Zeile). */
+export const BAUSTEIN_BREITE_SECHSTEL: Record<BausteinBreite, number> = { ganz: 6, halb: 3, drittel: 2 };
+
 interface BausteinBasis {
   /**
    * Fester technischer Name. Bruecke zwischen Formular, Datenpunkt, PDF-Layout
@@ -3492,6 +3508,51 @@ interface BausteinBasis {
    * links nie gespeichert, damit alte Definitionen unveraendert bleiben.
    */
   beschriftungZeigen?: false;
+  /**
+   * Fehlt = ganz (wie Ausrichtung links nie gespeichert). Abschnitte und
+   * Unterschriften haben keine Breite: Abschnitte umfassen Zeilen,
+   * Unterschriften ordnen ihre Plaetze selbst an. Ein mittig oder rechts
+   * ausgerichteter Baustein steht trotz Breite allein (siehe ausrichtung).
+   */
+  breite?: "halb" | "drittel";
+}
+
+/**
+ * Wirksame Breite. Ausgerichtete Bausteine, Abschnitte und Unterschriften sind
+ * immer ganz -- so bleibt die Zusage aus PR #69 („steht allein in seiner Zeile“).
+ */
+export function breiteVon(b: Pick<Baustein, "breite" | "ausrichtung" | "typ">): BausteinBreite {
+  if (b.typ === "abschnitt" || b.typ === "unterschriften") return "ganz";
+  if (ausrichtungVon(b) !== "links") return "ganz";
+  return b.breite === "halb" || b.breite === "drittel" ? b.breite : "ganz";
+}
+
+/**
+ * Teilt eine Geschwisterliste in Zeilen: aufeinanderfolgende halbe/gedrittelte
+ * Bausteine fuellen eine Zeile bis 6 Sechstel, was nicht mehr passt, beginnt
+ * die naechste. Ausfuellen, Ansicht, Editor und PDF nutzen dieselbe Funktion,
+ * damit die Aufteilung ueberall gleich ist.
+ */
+export function inZeilen<T extends Pick<Baustein, "breite" | "ausrichtung" | "typ">>(liste: T[]): T[][] {
+  const zeilen: T[][] = [];
+  let zeile: T[] = [];
+  let belegt = 0;
+  for (const b of liste) {
+    const w = BAUSTEIN_BREITE_SECHSTEL[breiteVon(b)];
+    if (w === 6 || belegt + w > 6) {
+      if (zeile.length) zeilen.push(zeile);
+      zeile = [];
+      belegt = 0;
+    }
+    if (w === 6) {
+      zeilen.push([b]);
+      continue;
+    }
+    zeile.push(b);
+    belegt += w;
+  }
+  if (zeile.length) zeilen.push(zeile);
+  return zeilen;
 }
 
 /** Wird die Beschriftung bzw. Abschnittsueberschrift gezeigt? Unbekannte Werte gelten als ja. */
@@ -4134,6 +4195,12 @@ export function pruefeDefinition(def: FormularDefinition): string[] {
     if (b.beschriftungZeigen !== undefined && b.beschriftungZeigen !== false) {
       fehler.push(`„${b.beschriftung || b.schluessel}“: „Beschriftung zeigen“ darf nur fehlen oder false sein.`);
     }
+    if (b.breite !== undefined && b.breite !== "halb" && b.breite !== "drittel") {
+      fehler.push(`„${b.beschriftung || b.schluessel}“ hat eine unbekannte Breite.`);
+    }
+    if (b.breite !== undefined && (b.typ === "abschnitt" || b.typ === "unterschriften")) {
+      fehler.push(`„${b.beschriftung || b.schluessel}“: ${BAUSTEIN_LABEL[b.typ]} haben keine Breite.`);
+    }
   }
   const position = new Map(alle.map((b, i) => [b.schluessel, i]));
   // Sichtbarkeit und Berechnung werden in Formularreihenfolge ausgewertet
@@ -4592,6 +4659,9 @@ export function formularVergleich(alt: FormularDefinition | null, neu: FormularD
       const was = n.typ === "abschnitt" ? "Überschrift" : "Beschriftung";
       out.push({ art: "geaendert", text: `„${name(n)}“: ${was} ${beschriftungSichtbar(n) ? "wird wieder angezeigt" : "ausgeblendet"}` });
     }
+    if ((a.breite ?? "ganz") !== (n.breite ?? "ganz")) {
+      out.push({ art: "geaendert", text: `„${name(n)}“: Breite ${BAUSTEIN_BREITE_LABEL[a.breite ?? "ganz"]} → ${BAUSTEIN_BREITE_LABEL[n.breite ?? "ganz"]}` });
+    }
     if (ausrichtungVon(a) !== ausrichtungVon(n)) {
       out.push({ art: "geaendert", text: `„${name(n)}“: Ausrichtung ${BAUSTEIN_AUSRICHTUNG_LABEL[ausrichtungVon(a)]} → ${BAUSTEIN_AUSRICHTUNG_LABEL[ausrichtungVon(n)]}` });
     }
@@ -4604,7 +4674,7 @@ export function formularVergleich(alt: FormularDefinition | null, neu: FormularD
       }
     }
     const rest = (b: Baustein) => {
-      const { beschriftung: _b, sichtbarWenn: _s, kinder: _k, optionen: _o, pflicht: _p, ausrichtung: _a, beschriftungZeigen: _z, ...r } = b as unknown as Record<string, unknown>;
+      const { beschriftung: _b, sichtbarWenn: _s, kinder: _k, optionen: _o, pflicht: _p, ausrichtung: _a, beschriftungZeigen: _z, breite: _w, ...r } = b as unknown as Record<string, unknown>;
       return JSON.stringify(r);
     };
     if (a.typ === n.typ && rest(a) !== rest(n)) out.push({ art: "geaendert", text: `„${name(n)}“: Einstellungen geändert` });

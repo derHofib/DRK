@@ -1,0 +1,45 @@
+/* ==================================================================
+   Breite Halb/Drittel (Konzept formular-editor-neu 3.4)
+   Die Reihe ist selbst der Container: so entscheidet der Platz, den das
+   Formular WIRKLICH hat (Fenster, Seitenleiste, Tagesbericht-Dialog), nicht
+   die Fensterbreite. Unter 26rem stehen die Felder untereinander -- zwei
+   halbe Eingaben nebeneinander waeren am Handy je kaum 150 px breit.
+   ================================================================== */
+.zv-protokoll-reihe {
+  container: reihe / inline-size;
+  min-width: 0;
+}
+
+.zv-protokoll-reihe-innen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--zv-space-4);
+  align-items: start;
+}
+
+@container reihe (min-width: 26rem) {
+  .zv-protokoll-reihe-innen {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .zv-protokoll-reihe-zelle {
+    grid-column: span var(--zv-sechstel, 6);
+  }
+}
+
+.zv-protokoll-reihe-zelle {
+  min-width: 0;
+}
+
+/* In der Ansicht traegt jede Zeile ihre Linie selbst; in einer Reihe stehen die Linien gleich hoch. */
+.zv-protokoll-reihe-zelle > .zv-protokoll-zeile {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+/* Die Regel „letzte Zeile im Abschnitt ohne Linie“ trifft in einer Reihe jede Zelle: dort zaehlt die letzte REIHE. */
+.zv-protokoll-abschnitt .zv-protokoll-reihe-zelle > .zv-protokoll-zeile:last-child {
+  border-bottom: 1px solid var(--zv-border);
+}
+.zv-protokoll-abschnitt .zv-protokoll-reihe:last-child .zv-protokoll-reihe-zelle > .zv-protokoll-zeile:last-child {
+  border-bottom: none;
+}
