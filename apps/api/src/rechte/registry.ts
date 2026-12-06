@@ -84,6 +84,10 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   // ODER-Bedingung im jeweiligen Service, nicht Teil der Rechte-Engine --
   // siehe Lieferreihenfolge Schritt 4).
   { modul: "aufgaben", aktion: "koordinieren" },
+  // Aufgabenregeln (migrations/0097): legen fuer viele Menschen Aufgaben an
+  // und lesen dafuer Daten aller Klient:innen -- Traegerebene, wie das
+  // Konzept vorschlaegt (Geschaeftsfuehrung und Bereichsleitung).
+  { modul: "aufgaben", aktion: "regeln-verwalten" },
 
   { modul: "anwaerter", aktion: "ansehen" },
   { modul: "anwaerter", aktion: "entscheiden" },

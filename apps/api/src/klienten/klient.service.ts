@@ -15,7 +15,7 @@ export interface KlientListEintrag {
   amt: string;
   hzlRhythmus: "monatlich" | "woechentlich";
   aktuellesZimmer:
-    | { id: string; nummer: string; standortName: string; belegungId: string; einzug: string; auszug: string | null }
+    | { id: string; nummer: string; standortName: string; belegungId: string; einzug: string; auszug: string | null; auszugGeplant: string | null }
     | null;
   anonymisiertAm: string | null;
   archiviertAm: string | null;
@@ -125,7 +125,7 @@ export class KlientService {
         SELECT
           k.id, k.vorname, k.nachname, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am, k.archiviert_am,
           z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
-          b.einzug, b.auszug, left(pb.inhalt_hash, 12) AS bild_version
+          b.einzug, b.auszug, b.auszug_geplant, left(pb.inhalt_hash, 12) AS bild_version
         FROM klient k
         LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
         LEFT JOIN belegung b ON b.klient_id = k.id
@@ -230,7 +230,7 @@ export class KlientService {
         k.id, k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am,
         k.archiviert_am, ab.name AS archiviert_von_name,
         z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
-        b.einzug, b.auszug, left(pb.inhalt_hash, 12) AS bild_version
+        b.einzug, b.auszug, b.auszug_geplant, left(pb.inhalt_hash, 12) AS bild_version
       FROM klient k
       LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
       LEFT JOIN benutzer ab ON ab.id = k.archiviert_von
@@ -342,6 +342,7 @@ function zuListEintrag(r: any): KlientListEintrag {
           belegungId: r.belegung_id,
           einzug: r.einzug,
           auszug: r.auszug,
+          auszugGeplant: r.auszug_geplant ?? null,
         }
       : null,
     anonymisiertAm: r.anonymisiert_am,

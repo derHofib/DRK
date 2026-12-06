@@ -137,6 +137,8 @@ export interface EinstellungenRechteDto {
   datevExport: boolean;
   /** Startwerte und Import aus dem Vorsystem -- kassenbuch.startwert (migrations/0094). */
   kassenbuchUebernahme: boolean;
+  /** Aufgabenregeln -- aufgaben.regeln-verwalten (migrations/0097). */
+  aufgabenRegeln: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -793,7 +795,16 @@ export interface KlientListEintragDto {
   amt: string;
   hzlRhythmus: HzlRhythmus;
   aktuellesZimmer:
-    | { id: string; nummer: string; standortName: string; belegungId: string; einzug: string; auszug: string | null }
+    | {
+        id: string;
+        nummer: string;
+        standortName: string;
+        belegungId: string;
+        einzug: string;
+        auszug: string | null;
+        /** "Auszug geplant am" (0097): nur Planung, kein Auszug; Aufgabenregeln hängen daran. */
+        auszugGeplant: string | null;
+      }
     | null;
   anonymisiertAm: string | null;
   // Siehe migrations/0036_klient_archivierung.sql -- ein archivierter Klient
@@ -1759,8 +1770,15 @@ export interface AufgabeDto {
   /** Voller Name oder Initialen, beim Lesen gebildet. */
   klientName: string | null;
   zustaendige: AufgabePersonDto[];
-  erstelltVon: string;
-  erstelltVonName: string;
+  /** null bei Aufgaben aus einer Regel (0097): die hat niemand angelegt. */
+  erstelltVon: string | null;
+  erstelltVonName: string | null;
+  /** Gesetzt bei Aufgaben, die eine Aufgabenregel angelegt hat. */
+  regelId: string | null;
+  regelName: string | null;
+  /** Von selbst entfallen (Auszug zurückgenommen o. Ä.); erledigtAm ist dann auch gesetzt. */
+  entfallenAm: string | null;
+  schritte: AufgabeSchrittDto[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
   erstelltAm: string;
@@ -1817,6 +1835,321 @@ export interface FreigabeDto {
   baustein: string | null;
   platz: string | null;
 }
+
+/** Schritt zum Abhaken innerhalb einer Aufgabe (0097); jeder Haken zeigt Person und Zeit. */
+export interface AufgabeSchrittDto {
+  id: string;
+  text: string;
+  erledigtAm: string | null;
+  erledigtVonName: string | null;
+}
+
+export const AUFGABE_MAX_SCHRITTE = 20;
+
+/**
+ * Platzhalter in Aufgabentexten aus Regeln. Sie bleiben gespeichert und
+ * werden beim LESEN gefuellt (CLAUDE.md Regel 6): so greifen Initialen und
+ * Anonymisierung, und ein verschobener Stichtag zeigt sofort das neue Datum.
+ */
+export const AUFGABE_PLATZHALTER = [
+  { schluessel: "klient", label: "Klient:in" },
+  { schluessel: "datum", label: "Stichtag" },
+  { schluessel: "einrichtung", label: "Einrichtung" },
+] as const;
+
+export type AufgabePlatzhalter = (typeof AUFGABE_PLATZHALTER)[number]["schluessel"];
+
+/** Fehlt ein Wert, bleibt eine lesbare Lücke statt "{klient}" stehen. */
+export function fuellePlatzhalter(text: string, werte: Partial<Record<AufgabePlatzhalter, string | null>>): string {
+  if (!text.includes("{")) return text;
+  return text.replace(/\{(klient|datum|einrichtung)\}/g, (_, k: AufgabePlatzhalter) => {
+    const wert = werte[k];
+    if (!wert) return k === "klient" ? "Klient:in" : k === "datum" ? "Stichtag" : "Einrichtung";
+    if (k === "datum" && /^\d{4}-\d{2}-\d{2}/.test(wert)) {
+      const [j, m, t] = wert.slice(0, 10).split("-");
+      return `${t}.${m}.${j}`;
+    }
+    return wert;
+  });
+}
+
+/**
+ * Feste Liste der Auslöser (0097, aufgabe_ausloeser_faelle). Bewusst keine
+ * freien Formeln: jeder Auslöser liest Daten vieler Menschen und ist deshalb
+ * einzeln programmiert und geprüft.
+ */
+export type AufgabeAusloeser =
+  | "auszug_geplant"
+  | "einzug"
+  | "kostenuebernahme_ende"
+  | "hilfeplan_ende"
+  | "hilfeplan_gespraech"
+  | "hilfeplan_ziel"
+  | "geburtstag"
+  | "vereinbarung_ende";
+
+export const AUFGABE_AUSLOESER: Record<
+  AufgabeAusloeser,
+  { label: string; bereich: string; /** "vor dem …" / "nach dem …" */ bezugText: string; klient: boolean; amTag: string }
+> = {
+  auszug_geplant: { label: "Auszug (geplantes Datum)", bereich: "Klient:in", bezugText: "dem geplanten Auszug", klient: true, amTag: "am Tag des geplanten Auszugs" },
+  einzug: { label: "Einzug", bereich: "Klient:in", bezugText: "dem Einzug", klient: true, amTag: "am Tag des Einzugs" },
+  kostenuebernahme_ende: { label: "Kostenübernahme endet", bereich: "Klient:in", bezugText: "dem Ende der Kostenübernahme", klient: true, amTag: "am letzten Tag der Kostenübernahme" },
+  hilfeplan_ende: { label: "Hilfeplan endet", bereich: "Klient:in", bezugText: "dem Ende des Hilfeplans", klient: true, amTag: "am letzten Tag des Hilfeplans" },
+  hilfeplan_gespraech: { label: "Nächstes Hilfeplangespräch", bereich: "Klient:in", bezugText: "dem Hilfeplangespräch", klient: true, amTag: "am Tag des Hilfeplangesprächs" },
+  hilfeplan_ziel: { label: "Ziel im Hilfeplan fällig", bereich: "Klient:in", bezugText: "der Fälligkeit des Ziels", klient: true, amTag: "am Tag, an dem das Ziel fällig ist" },
+  geburtstag: { label: "Geburtstag", bereich: "Klient:in", bezugText: "dem Geburtstag", klient: true, amTag: "am Geburtstag" },
+  vereinbarung_ende: { label: "Vereinbarung der Einrichtung endet", bereich: "Einrichtung", bezugText: "dem Ende der Vereinbarung", klient: false, amTag: "am letzten Tag der Vereinbarung" },
+};
+
+export type AufgabeRegelEmpfaenger = "bezugsbetreuung" | "einrichtungsleitung" | "bereichsleitung" | "person" | "team";
+
+export const AUFGABE_REGEL_EMPFAENGER_LABEL: Record<AufgabeRegelEmpfaenger, string> = {
+  bezugsbetreuung: "Bezugsbetreuer:in",
+  einrichtungsleitung: "Einrichtungsleitung",
+  bereichsleitung: "Bereichsleitung",
+  person: "Bestimmte Person",
+  team: "Team der Einrichtung",
+};
+
+export type AufgabeAbstandEinheit = "tage" | "wochen" | "monate";
+
+export const AUFGABE_ABSTAND_EINHEIT_LABEL: Record<AufgabeAbstandEinheit, { eins: string; mehr: string }> = {
+  tage: { eins: "Tag", mehr: "Tage" },
+  wochen: { eins: "Woche", mehr: "Wochen" },
+  monate: { eins: "Monat", mehr: "Monate" },
+};
+
+/** Was der Editor schickt -- ohne Schalter, der hat einen eigenen Weg. */
+export interface AufgabeRegelEingabe {
+  name: string;
+  ausloeser: AufgabeAusloeser;
+  abstandWert: number;
+  abstandEinheit: AufgabeAbstandEinheit;
+  richtung: "vor" | "nach";
+  alleStandorte: boolean;
+  standortIds: string[];
+  titel: string;
+  beschreibung: string | null;
+  prioritaet: AufgabePrioritaet;
+  schritte: string[];
+  empfaenger: AufgabeRegelEmpfaenger[];
+  empfaengerBenutzerId: string | null;
+  jePerson: boolean;
+  faelligBezug: "anlage" | "stichtag";
+  /** anlage: n Tage nach dem Anlegen; stichtag: n Tage vor dem Stichtag (negativ = danach). */
+  faelligTage: number;
+  nachholen: boolean;
+}
+
+export interface AufgabeRegelDto extends AufgabeRegelEingabe {
+  id: string;
+  aktiv: boolean;
+  aktivSeit: string | null;
+  vorlage: string | null;
+  empfaengerBenutzerName: string | null;
+  standortNamen: string[];
+  /** Zaehler fuer die Liste: wie viel diese Regel bisher angelegt hat. */
+  faelle: number;
+  offeneAufgaben: number;
+  erledigteAufgaben: number;
+  geaendertAm: string;
+}
+
+export type AufgabeRegelProbeStatus = "angelegt" | "heute" | "spaeter";
+
+export interface AufgabeRegelProbeFallDto {
+  klientName: string | null;
+  standortName: string | null;
+  stichtag: string;
+  /** Tag, an dem die Aufgabe entsteht. */
+  ausloese: string;
+  status: AufgabeRegelProbeStatus;
+  empfaengerNamen: string[];
+}
+
+/** Probelauf: dieselbe Rechnung wie der Lauf (aufgabe_regel_kandidaten), ohne etwas anzulegen. */
+export interface AufgabeRegelProbeDto {
+  faelle: AufgabeRegelProbeFallDto[];
+  /** Mehr Faelle als angezeigt (Liste ist begrenzt). */
+  weitere: number;
+  /** Faelle, deren Zeitpunkt beim Einschalten schon vorbei war: dafuer entsteht nichts. */
+  uebersprungen: number;
+}
+
+/**
+ * "Das macht hecaso von selbst" in der Akte: welche eingeschaltete Regel für
+ * diese Person wann eine Aufgabe anlegt oder schon angelegt hat.
+ */
+export interface AufgabeRegelPlanDto {
+  regelId: string;
+  regelName: string;
+  ausloeser: AufgabeAusloeser;
+  /** "1 Monat vor dem geplanten Auszug" */
+  abstandText: string;
+  stichtag: string;
+  ausloese: string;
+  /** angelegt: Aufgabe existiert (offen oder erledigt); spaeter/heute: entsteht noch. */
+  status: "offen" | "erledigt" | "entfallen" | "spaeter" | "heute";
+  empfaengerNamen: string[];
+  gemeinsam: boolean;
+}
+
+export interface AufgabeRegelVorlageDto {
+  schluessel: string;
+  name: string;
+  kurz: string;
+  eingabe: AufgabeRegelEingabe;
+}
+
+/** "1 Monat vor dem geplanten Auszug" */
+export function aufgabeRegelAbstandText(r: Pick<AufgabeRegelEingabe, "abstandWert" | "abstandEinheit" | "richtung" | "ausloeser">): string {
+  const bezug = AUFGABE_AUSLOESER[r.ausloeser].bezugText;
+  if (r.abstandWert === 0) return AUFGABE_AUSLOESER[r.ausloeser].amTag;
+  const einheit = AUFGABE_ABSTAND_EINHEIT_LABEL[r.abstandEinheit];
+  return `${r.abstandWert} ${r.abstandWert === 1 ? einheit.eins : einheit.mehr} ${r.richtung} ${bezug}`;
+}
+
+/** Empfaenger als Wortgruppe: "Bezugsbetreuer:in und Einrichtungsleitung" */
+export function aufgabeRegelEmpfaengerText(empfaenger: AufgabeRegelEmpfaenger[], personName: string | null): string {
+  const teile = empfaenger.map((e) => (e === "person" ? personName ?? "eine bestimmte Person" : AUFGABE_REGEL_EMPFAENGER_LABEL[e]));
+  if (teile.length <= 1) return teile[0] ?? "niemand";
+  return `${teile.slice(0, -1).join(", ")} und ${teile[teile.length - 1]}`;
+}
+
+/** Faelligkeit als Wortgruppe: "14 Tage vor dem geplanten Auszug" */
+export function aufgabeRegelFaelligText(r: Pick<AufgabeRegelEingabe, "faelligBezug" | "faelligTage" | "ausloeser">): string {
+  const n = Math.abs(r.faelligTage);
+  const tage = `${n} ${n === 1 ? "Tag" : "Tage"}`;
+  if (r.faelligBezug === "anlage") return r.faelligTage === 0 ? "am Tag des Anlegens" : `${tage} nach dem Anlegen`;
+  const bezug = AUFGABE_AUSLOESER[r.ausloeser].bezugText;
+  if (r.faelligTage === 0) return AUFGABE_AUSLOESER[r.ausloeser].amTag;
+  return `${tage} ${r.faelligTage > 0 ? "vor" : "nach"} ${bezug}`;
+}
+
+/**
+ * Mitgelieferte Vorlagen (Konzept: starten ausgeschaltet). Die Texte nennen
+ * bewusst keine Beträge und keine Gesundheitsdaten -- sie landen bei allen
+ * Empfänger:innen auf dem Bildschirm.
+ */
+const VORLAGE_GRUND: Omit<AufgabeRegelEingabe, "name" | "ausloeser" | "titel"> = {
+  abstandWert: 0,
+  abstandEinheit: "tage",
+  richtung: "vor",
+  alleStandorte: true,
+  standortIds: [],
+  beschreibung: null,
+  prioritaet: "normal",
+  schritte: [],
+  empfaenger: ["bezugsbetreuung"],
+  empfaengerBenutzerId: null,
+  jePerson: false,
+  faelligBezug: "anlage",
+  faelligTage: 7,
+  nachholen: true,
+};
+
+export const AUFGABE_REGEL_VORLAGEN: AufgabeRegelVorlageDto[] = [
+  {
+    schluessel: "auszug-vorbereiten",
+    name: "Auszug vorbereiten",
+    kurz: "3 Monate vor dem geplanten Auszug an die Einrichtungsleitung.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Auszug vorbereiten",
+      ausloeser: "auszug_geplant",
+      abstandWert: 3,
+      abstandEinheit: "monate",
+      titel: "Auszug von {klient} vorbereiten",
+      beschreibung: "{klient} zieht voraussichtlich am {datum} aus ({einrichtung}). Bitte Anschlusswohnung, Kostenträger und Übergabe des Zimmers klären.",
+      empfaenger: ["einrichtungsleitung"],
+      faelligTage: 14,
+    },
+  },
+  {
+    schluessel: "auszug-dauerauftraege",
+    name: "Auszug: Daueraufträge stoppen",
+    kurz: "1 Monat vor dem geplanten Auszug, gemeinsam für Bezugsbetreuung und Einrichtungsleitung.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Auszug: Daueraufträge stoppen",
+      ausloeser: "auszug_geplant",
+      abstandWert: 1,
+      abstandEinheit: "monate",
+      titel: "Daueraufträge stoppen: {klient}",
+      beschreibung: "{klient} zieht am {datum} aus ({einrichtung}). Bitte alle Daueraufträge rechtzeitig stoppen, damit nach dem Auszug nichts mehr abgebucht wird.",
+      prioritaet: "hoch",
+      schritte: ["Dauerauftrag Miete gekündigt", "Dauerauftrag Stromgeld gestoppt", "HZL-Überweisung endet mit dem Auszug"],
+      empfaenger: ["bezugsbetreuung", "einrichtungsleitung"],
+      faelligBezug: "stichtag",
+      faelligTage: 14,
+    },
+  },
+  {
+    schluessel: "einzug",
+    name: "Einzug",
+    kurz: "Am Tag des Einzugs an die Bezugsbetreuung, mit Schritten.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Einzug",
+      ausloeser: "einzug",
+      richtung: "nach",
+      titel: "Einzug von {klient} begleiten",
+      beschreibung: "{klient} ist am {datum} eingezogen ({einrichtung}).",
+      schritte: ["Hausordnung besprochen", "Schlüssel übergeben", "Notfallkontakte erfasst", "Auszahlungsregel angelegt"],
+      faelligTage: 7,
+    },
+  },
+  {
+    schluessel: "kostenuebernahme",
+    name: "Kostenübernahme verlängern",
+    kurz: "8 Wochen vor dem Ende der Kostenübernahme an die Bezugsbetreuung.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Kostenübernahme verlängern",
+      ausloeser: "kostenuebernahme_ende",
+      abstandWert: 8,
+      abstandEinheit: "wochen",
+      titel: "Folgeantrag Kostenübernahme: {klient}",
+      beschreibung: "Die Kostenübernahme für {klient} endet am {datum}. Bitte den Folgeantrag stellen.",
+      faelligBezug: "stichtag",
+      faelligTage: 28,
+    },
+  },
+  {
+    schluessel: "hilfeplangespraech",
+    name: "Hilfeplangespräch vorbereiten",
+    kurz: "2 Wochen vor dem nächsten Hilfeplangespräch an die Bezugsbetreuung.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Hilfeplangespräch vorbereiten",
+      ausloeser: "hilfeplan_gespraech",
+      abstandWert: 2,
+      abstandEinheit: "wochen",
+      titel: "Hilfeplangespräch von {klient} vorbereiten",
+      beschreibung: "Das nächste Hilfeplangespräch ist am {datum}.",
+      schritte: ["Entwicklungsbericht geschrieben", "Termin bestätigt"],
+      faelligBezug: "stichtag",
+      faelligTage: 3,
+    },
+  },
+  {
+    schluessel: "vereinbarung",
+    name: "Vereinbarung der Einrichtung läuft aus",
+    kurz: "3 Monate vor dem Ende einer Vereinbarung an die Einrichtungsleitung.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Vereinbarung der Einrichtung läuft aus",
+      ausloeser: "vereinbarung_ende",
+      abstandWert: 3,
+      abstandEinheit: "monate",
+      titel: "Vereinbarung für {einrichtung} verlängern",
+      beschreibung: "Eine Vereinbarung für {einrichtung} endet am {datum}.",
+      empfaenger: ["einrichtungsleitung"],
+      faelligTage: 30,
+    },
+  },
+];
 
 /** Zahl am Menuepunkt "Aufgaben": offene eigene Aufgaben plus Freigaben. */
 export interface AufgabenZaehlerDto {

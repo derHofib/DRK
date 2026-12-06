@@ -169,6 +169,7 @@ export function Aufgaben({
           a.standortName,
           a.klientName,
           a.erstelltVonName,
+          a.regelName,
           ...a.zustaendige.map((p) => p.name),
         ]),
     );

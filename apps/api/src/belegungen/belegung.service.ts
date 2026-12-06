@@ -27,6 +27,7 @@ export interface BelegungDto {
   klientId: string;
   einzug: string;
   auszug: string | null;
+  auszugGeplant: string | null;
 }
 
 @Injectable()
@@ -64,7 +65,7 @@ export class BelegungService {
         const { rows } = await client.query(
           `INSERT INTO belegung (mandant_id, zimmer_id, klient_id, einzug, gebucht_von)
            VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, zimmer_id, klient_id, einzug, auszug`,
+           RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
           [mandantId, input.zimmerId, input.klientId, input.einzug, benutzerId]
         );
         return zuDto(rows[0]);
@@ -102,7 +103,7 @@ export class BelegungService {
         const { rows } = await client.query(
           `UPDATE belegung SET auszug = $1
            WHERE id = $2 AND auszug IS NULL
-           RETURNING id, zimmer_id, klient_id, einzug, auszug`,
+           RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
           [auszug, id]
         );
         if (rows.length === 0) {
@@ -148,7 +149,7 @@ export class BelegungService {
         const { rows } = await client.query(
           `UPDATE belegung SET einzug = $1, auszug = $2
            WHERE id = $3
-           RETURNING id, zimmer_id, klient_id, einzug, auszug`,
+           RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
           [input.einzug, input.auszug, id]
         );
         return zuDto(rows[0]);
@@ -166,8 +167,60 @@ export class BelegungService {
       throw err;
     }
   }
+
+  /**
+   * "Auszug geplant am" (0097): nur eine Planung, kein Auszug -- belegung.auszug
+   * bleibt unberuehrt, die Person wohnt bis dahin ganz normal. Offen fuer
+   * dieselben Personen wie ausziehen() (operatives Tagesgeschaeft).
+   *
+   * Danach laufen die Aufgabenregeln des eigenen Traegers sofort: wer den
+   * Auszug kurzfristig eintraegt, soll die Aufgabe jetzt sehen, nicht erst
+   * beim naechsten stuendlichen Lauf. Zurueckgenommen (null) laesst offene
+   * Aufgaben dazu entfallen.
+   */
+  async auszugPlanen(id: string, auszugGeplant: string | null): Promise<BelegungDto> {
+    const { benutzerId } = requireTenantContext();
+    try {
+      return await this.db.withTenant(async (client) => {
+        const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
+        const { rows: belegungRows } = await client.query(
+          "SELECT z.standort_id, b.klient_id FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id WHERE b.id = $1",
+          [id]
+        );
+        if (belegungRows.length === 0 || (erlaubteStandorte && !erlaubteStandorte.includes(belegungRows[0].standort_id))) {
+          throw new NotFoundException("Belegung nicht gefunden.");
+        }
+        if (await klientIstArchiviert(client, belegungRows[0].klient_id)) {
+          throw new BadRequestException("Dieser Klient ist archiviert und kann nicht mehr bearbeitet werden.");
+        }
+        // Nur fuer eine laufende oder kuenftige Belegung: nach dem echten
+        // Auszug gibt es nichts mehr zu planen.
+        const { rows } = await client.query(
+          `UPDATE belegung SET auszug_geplant = $1
+           WHERE id = $2 AND (auszug IS NULL OR auszug > CURRENT_DATE)
+           RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
+          [auszugGeplant, id]
+        );
+        if (rows.length === 0) throw new ConflictException("Diese Belegung ist schon beendet.");
+        await client.query("SELECT aufgabe_regeln_eigener_mandant()");
+        return zuDto(rows[0]);
+      });
+    } catch (err) {
+      if (isPgError(err) && err.code === CHECK_VIOLATION) {
+        throw new BadRequestException("Der geplante Auszug muss nach dem Einzug liegen.");
+      }
+      throw err;
+    }
+  }
 }
 
 function zuDto(r: any): BelegungDto {
-  return { id: r.id, zimmerId: r.zimmer_id, klientId: r.klient_id, einzug: r.einzug, auszug: r.auszug };
+  return {
+    id: r.id,
+    zimmerId: r.zimmer_id,
+    klientId: r.klient_id,
+    einzug: r.einzug,
+    auszug: r.auszug,
+    auszugGeplant: r.auszug_geplant ?? null,
+  };
 }

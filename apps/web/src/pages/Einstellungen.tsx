@@ -97,7 +97,7 @@ const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof Einstel
 
 export const EINSTELLUNGEN_BEREICH_SPEICHER = "zv-einstellungen-bereich";
 
-const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false, buchhaltung: false, datevExport: false, kassenbuchUebernahme: false };
+const KEINE_TRAEGER_RECHTE: EinstellungenRechteDto = { erscheinungsbild: false, standorte: false, kassenbuch: false, datenschutz: false, formulare: false, stunden: false, termintypen: false, buchhaltung: false, datevExport: false, kassenbuchUebernahme: false, aufgabenRegeln: false };
 
 /**
  * Zwei Gruppen statt einer Reiterleiste: "Mein Konto" gilt nur fuer die

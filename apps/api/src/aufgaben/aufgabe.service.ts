@@ -12,6 +12,7 @@ import {
 import { KlientNamen } from "../common/klient-namen";
 import { RechteService } from "../rechte/rechte.service";
 import { heuteBerlin } from "../common/heute";
+import { fuellePlatzhalter } from "@zimmerakte/shared";
 
 export type AufgabePrioritaet = "niedrig" | "normal" | "hoch";
 import type { AufgabeBezug, AufgabeWiederholung } from "@zimmerakte/shared";
@@ -74,6 +75,16 @@ export interface AufgabePerson {
   name: string;
 }
 
+export interface AufgabeSchritt {
+  id: string;
+  text: string;
+  erledigtAm: string | null;
+  erledigtVonName: string | null;
+}
+
+/** Mehr Schritte braucht keine Aufgabe; dieselbe Grenze steht als CHECK in 0097. */
+export const MAX_SCHRITTE = 20;
+
 export interface AufgabeEintrag {
   id: string;
   titel: string;
@@ -97,8 +108,14 @@ export interface AufgabeEintrag {
   klientName: string | null;
   /** Alle Zuständigen; leer = niemand, das Team kann übernehmen. */
   zustaendige: AufgabePerson[];
-  erstelltVon: string;
-  erstelltVonName: string;
+  /** null bei Aufgaben aus einer Regel (0097): die hat niemand angelegt. */
+  erstelltVon: string | null;
+  erstelltVonName: string | null;
+  regelId: string | null;
+  regelName: string | null;
+  /** Gesetzt, wenn die Aufgabe von selbst entfallen ist (Fall gibt es nicht mehr). */
+  entfallenAm: string | null;
+  schritte: AufgabeSchritt[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
   erstelltAm: string;
@@ -144,7 +161,7 @@ interface AufgabeFilter {
 }
 
 interface AufgabeRoh {
-  erstelltVon: string;
+  erstelltVon: string | null;
   zustaendige: string[];
   zimmerId: string | null;
   erledigtAm: string | null;
@@ -239,6 +256,7 @@ export class AufgabeService {
     raumId?: string;
     klientId?: string;
     zustaendigIds?: string[];
+    schritte?: string[];
   }): Promise<AufgabeEintrag> {
     const ctx = requireTenantContext();
     pruefeTerminAngaben(input.faelligAm ?? null, input.faelligUm ?? null, input.wiederholung ?? null);
@@ -289,6 +307,14 @@ export class AufgabeService {
         ]
       );
       await this.zustaendigeSetzen(client, ctx, rows[0].id, zustaendige);
+      const schritte = (input.schritte ?? []).map((t) => t.trim()).filter(Boolean);
+      if (schritte.length > 0) {
+        await client.query(
+          `INSERT INTO aufgabe_schritt (mandant_id, aufgabe_id, position, text)
+           SELECT $1, $2, nr, text FROM unnest($3::text[]) WITH ORDINALITY AS s(text, nr)`,
+          [ctx.mandantId, rows[0].id, schritte]
+        );
+      }
       return this.findeEinzelne(client, ctx, rows[0].id, darfKoordinieren);
     });
   }
@@ -420,9 +446,37 @@ export class AufgabeService {
         throw new ConflictException("Diese Aufgabe wurde bereits erledigt.");
       }
       if (roh.wiederholung) {
-        await this.naechsteAnlegen(client, id);
+        await this.naechsteAnlegen(client, id, ctx.benutzerId);
       }
       return this.findeEinzelne(client, ctx, id, darfKoordinieren);
+    });
+  }
+
+  /**
+   * Schritt abhaken oder wieder oeffnen. Dieselben Personen wie beim
+   * Erledigen; bei einer erledigten Aufgabe nicht mehr -- sonst stuende
+   * spaeter ein Haken mit einer Zeit nach dem Erledigen da.
+   */
+  async schrittSetzen(aufgabeId: string, schrittId: string, erledigt: boolean): Promise<AufgabeEintrag> {
+    const ctx = requireTenantContext();
+    const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
+    return this.db.withTenant(async (client) => {
+      const roh = await this.ladeRohMitStandortpruefung(client, ctx, aufgabeId);
+      if (!darfSchreiben(ctx, roh, darfKoordinieren)) {
+        throw new ForbiddenException("Nur Ersteller:in, zuständige Personen oder Leitung dürfen Schritte abhaken.");
+      }
+      if (roh.erledigtAm) throw new ConflictException("Die Aufgabe ist schon erledigt.");
+      const { rowCount } = await client.query(
+        erledigt
+          ? "UPDATE aufgabe_schritt SET erledigt_am = now(), erledigt_von = $3 WHERE id = $1 AND aufgabe_id = $2 AND erledigt_am IS NULL"
+          : "UPDATE aufgabe_schritt SET erledigt_am = NULL, erledigt_von = NULL WHERE id = $1 AND aufgabe_id = $2",
+        erledigt ? [schrittId, aufgabeId, ctx.benutzerId] : [schrittId, aufgabeId]
+      );
+      if (rowCount === 0) {
+        const { rows } = await client.query("SELECT 1 FROM aufgabe_schritt WHERE id = $1 AND aufgabe_id = $2", [schrittId, aufgabeId]);
+        if (rows.length === 0) throw new NotFoundException("Schritt nicht gefunden.");
+      }
+      return this.findeEinzelne(client, ctx, aufgabeId, darfKoordinieren);
     });
   }
 
@@ -451,7 +505,7 @@ export class AufgabeService {
    * Ein Verlaufsbezug (klient_eintrag_id) wird nicht mitgenommen: der
    * naechste Schritt aus einem Eintrag ist einmalig.
    */
-  private async naechsteAnlegen(client: PoolClient, vorgaengerId: string): Promise<void> {
+  private async naechsteAnlegen(client: PoolClient, vorgaengerId: string, erledigtVon: string): Promise<void> {
     const { rows } = await client.query<{ wiederholung: AufgabeWiederholung }>(
       "SELECT wiederholung FROM aufgabe WHERE id = $1",
       [vorgaengerId]
@@ -463,7 +517,10 @@ export class AufgabeService {
       `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, faellig_um, zimmer_id, standort_id, raum_id,
                             klient_id, erstellt_von, wiederholung, wiederholung_intervall, wiederholung_anker, vorgaenger_id)
        SELECT a.mandant_id, a.titel, a.beschreibung, a.prioritaet, n.tag, a.faellig_um, a.zimmer_id, a.standort_id, a.raum_id,
-              a.klient_id, a.erstellt_von, a.wiederholung, a.wiederholung_intervall, a.wiederholung_anker, a.id
+              -- Eine Aufgabe aus einer Regel hat niemand angelegt (0097); bekommt
+              -- sie nachtraeglich eine Wiederholung, ist die naechste eine
+              -- gewoehnliche Aufgabe der Person, die erledigt hat.
+              a.klient_id, COALESCE(a.erstellt_von, $4::uuid), a.wiederholung, a.wiederholung_intervall, a.wiederholung_anker, a.id
        FROM aufgabe a,
        LATERAL (
          SELECT (a.wiederholung_anker + k * a.wiederholung_intervall * $2::interval)::date AS tag
@@ -474,12 +531,18 @@ export class AufgabeService {
        WHERE a.id = $1
        ON CONFLICT (vorgaenger_id) DO NOTHING
        RETURNING id`,
-      [vorgaengerId, schritt, heuteBerlin()]
+      [vorgaengerId, schritt, heuteBerlin(), erledigtVon]
     );
     if (neu.length > 0) {
       await client.query(
         `INSERT INTO aufgabe_zustaendig (mandant_id, aufgabe_id, benutzer_id)
          SELECT mandant_id, $2, benutzer_id FROM aufgabe_zustaendig WHERE aufgabe_id = $1`,
+        [vorgaengerId, neu[0].id]
+      );
+      // Schritte wandern ohne Haken mit: die Checkliste gilt fuer jeden Termin.
+      await client.query(
+        `INSERT INTO aufgabe_schritt (mandant_id, aufgabe_id, position, text)
+         SELECT mandant_id, $2, position, text FROM aufgabe_schritt WHERE aufgabe_id = $1`,
         [vorgaengerId, neu[0].id]
       );
     }
@@ -560,7 +623,7 @@ export class AufgabeService {
 
   private async ladeRohMitStandortpruefung(client: PoolClient, ctx: TenantContext, id: string): Promise<AufgabeRoh> {
     const { rows } = await client.query<{
-      erstellt_von: string;
+      erstellt_von: string | null;
       zustaendige: string[];
       zimmer_id: string | null;
       klient_id: string | null;
@@ -702,14 +765,23 @@ export class AufgabeService {
           FROM aufgabe_zustaendig az JOIN benutzer zb ON zb.id = az.benutzer_id
           WHERE az.aufgabe_id = a.id
         ), '[]'::json) AS zustaendige,
+        COALESCE((
+          SELECT json_agg(json_build_object('id', sc.id, 'text', sc.text, 'erledigtAm', sc.erledigt_am, 'erledigtVonName', sb.name)
+                          ORDER BY sc.position)
+          FROM aufgabe_schritt sc LEFT JOIN benutzer sb ON sb.id = sc.erledigt_von
+          WHERE sc.aufgabe_id = a.id
+        ), '[]'::json) AS schritte,
         a.erstellt_von, eb.name AS erstellt_von_name,
-        a.erledigt_am, ab.name AS erledigt_von_name,
+        a.erledigt_am, ab.name AS erledigt_von_name, a.entfallen_am,
+        a.regel_id, rg.name AS regel_name, rf.stichtag AS regel_stichtag,
         a.erstellt_am
       FROM aufgabe a
       ${ORT_JOINS_SQL}
       LEFT JOIN standort s ON s.id = ${ORT_STANDORT_SQL}
       LEFT JOIN klient k ON k.id = a.klient_id
-      JOIN benutzer eb ON eb.id = a.erstellt_von
+      LEFT JOIN benutzer eb ON eb.id = a.erstellt_von
+      LEFT JOIN aufgabe_regel rg ON rg.id = a.regel_id
+      LEFT JOIN aufgabe_regel_fall rf ON rf.id = a.regel_fall_id
       LEFT JOIN benutzer ab ON ab.id = a.erledigt_von
       ${where}
       ${orderBy}
@@ -749,10 +821,13 @@ function symmetrischeDifferenz(a: string[], b: string[]): string[] {
 }
 
 function zuEintrag(r: any, zustaendige: AufgabePerson[], klientName: string | null, darfBearbeiten: boolean): AufgabeEintrag {
+  // Platzhalter beim Lesen (0097): der Name folgt der Anonymisierung und den
+  // Initialen, das Datum einem verschobenen Stichtag.
+  const werte = { klient: klientName, datum: r.regel_stichtag ?? null, einrichtung: r.standort_name ?? null };
   return {
     id: r.id,
-    titel: r.titel,
-    beschreibung: r.beschreibung,
+    titel: fuellePlatzhalter(r.titel, werte),
+    beschreibung: r.beschreibung === null ? null : fuellePlatzhalter(r.beschreibung, werte),
     prioritaet: r.prioritaet,
     faelligAm: r.faellig_am,
     faelligUm: r.faellig_um,
@@ -778,6 +853,10 @@ function zuEintrag(r: any, zustaendige: AufgabePerson[], klientName: string | nu
     zustaendige,
     erstelltVon: r.erstellt_von,
     erstelltVonName: r.erstellt_von_name,
+    regelId: r.regel_id,
+    regelName: r.regel_name,
+    entfallenAm: r.entfallen_am,
+    schritte: r.schritte as AufgabeSchritt[],
     erledigtAm: r.erledigt_am,
     erledigtVonName: r.erledigt_von_name,
     erstelltAm: r.erstellt_am,

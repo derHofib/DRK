@@ -6,6 +6,7 @@ import { Modal } from "./Modal";
 import { Datumsfeld } from "./Datumsfeld";
 import { IFehler, ISpeichern } from "./icons";
 import { ZustaendigeAuswahl } from "./ZustaendigeAuswahl";
+import { SchritteEditor } from "./SchritteEditor";
 import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 
 /** Wert im Feld "Gehört zu" fuer eine Aufgabe zur Klient:in (statt einer Einrichtungs-ID). */
@@ -48,6 +49,7 @@ export function AufgabeFormular({
   const [ort, setOrt] = useState("");
   const [faelligAm, setFaelligAm] = useState("");
   const [wiederholung, setWiederholung] = useState<AufgabeWiederholung | "">("");
+  const [schritte, setSchritte] = useState<string[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [wirdGespeichert, setWirdGespeichert] = useState(false);
 
@@ -101,6 +103,7 @@ export function AufgabeFormular({
         zimmerId: art === "zimmer" ? id : undefined,
         klientId: zuKlient ? klientId || undefined : undefined,
         zustaendigIds: zustaendig.length > 0 ? zustaendig : undefined,
+        schritte: schritte.map((t) => t.trim()).filter(Boolean),
       });
       meldeAufgabenGeaendert();
       onGespeichert();
@@ -135,6 +138,10 @@ export function AufgabeFormular({
         <div className="zv-field">
           <label htmlFor="aufgabe-beschreibung">Beschreibung (optional)</label>
           <textarea id="aufgabe-beschreibung" name="beschreibung" rows={3} />
+        </div>
+        <div className="zv-field">
+          <label htmlFor="aufgabe-schritte">Schritte zum Abhaken (optional)</label>
+          <SchritteEditor id="aufgabe-schritte" schritte={schritte} onAendern={setSchritte} />
         </div>
 
         <div className="zv-field-row">

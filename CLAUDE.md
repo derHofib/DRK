@@ -64,6 +64,9 @@ er hat keine anfragende Person, ruft aber nur die parameterlose
 Gleiches gilt für den Lauf der Klienten-Löschfrist (`klienten/klient-loeschfrist.service.ts`,
 `klient_loeschfrist_anwenden()`, Migration 0070) und der Rückmeldungs-Löschfrist
 (`rueckmeldung/rueckmeldung-loeschfrist.service.ts`, Migration 0073).
+Ebenso der stündliche Lauf der Aufgabenregeln (`aufgaben/aufgabe-regel-lauf.service.ts`,
+`aufgabe_regeln_anwenden()`, Migration 0097); aus einer Anfrage heraus nur
+`aufgabe_regeln_eigener_mandant()`, die den Träger aus `app.mandant_id` liest.
 Dazu kommt die Hersteller-Schnittstelle `/service/rueckmeldungen`
 (`rueckmeldung/rueckmeldung-service.controller.ts`): Token statt Benutzer, daher
 kein Tenant-Kontext — aber ausschließlich über vier enge `SECURITY DEFINER`-
