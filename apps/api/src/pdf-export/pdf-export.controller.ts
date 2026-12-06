@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Req, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { PDF_FREI_MAX_BAUSTEINE, PDF_FREI_MIN_PT, PDF_FREI_SEITE } from "@zimmerakte/shared";
@@ -110,6 +110,7 @@ const gestaltungSchema: z.ZodType<PdfGestaltung, unknown> = z.object({
     .record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.boolean())
     .refine((r) => Object.keys(r).length <= 500, "Zu viele Abweichungen bei den Beschriftungen.")
     .default({}),
+  reihenfolge: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).max(500).default([]),
   frei: freiSchema,
 });
 
@@ -131,9 +132,13 @@ const pruefenSchema = vorschauSchema.extend({ laengste: z.boolean() });
 
 const anlegenSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
-  vorlage: z.enum(["akte", "brief", "frei"]).optional(),
+  vorlage: z.enum(["akte", "brief", "formblatt", "frei"]).optional(),
+  zielgruppe: z.enum(["intern", "extern"]).optional(),
   kopieVon: z.uuid().optional(),
-});
+  startvorlage: z.uuid().optional(),
+}).refine((e) => !(e.kopieVon && e.startvorlage), "Entweder Kopie oder Startvorlage, nicht beides.");
+
+const startvorlageSchema = z.object({ name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120) });
 
 const stilllegenSchema = z.object({ stillgelegt: z.boolean() });
 
@@ -275,6 +280,29 @@ export class PdfExportController {
   @Post("pdf-exporte/:id/stilllegen")
   stilllegen(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
     return this.exporte.stilllegen(id, lies(stilllegenSchema, body).stillgelegt);
+  }
+
+  // --- Startvorlagen ---
+
+  @Get("pdf-startvorlagen")
+  startvorlagen() {
+    return this.exporte.startvorlagen();
+  }
+
+  @Post("pdf-exporte/:id/als-startvorlage")
+  alsStartvorlage(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
+    return this.exporte.alsStartvorlage(id, lies(startvorlageSchema, body).name);
+  }
+
+  @Patch("pdf-startvorlagen/:id")
+  startvorlageUmbenennen(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
+    return this.exporte.startvorlageUmbenennen(id, lies(startvorlageSchema, body).name);
+  }
+
+  @Delete("pdf-startvorlagen/:id")
+  async startvorlageLoeschen(@Param("id", new ParseUUIDPipe()) id: string) {
+    await this.exporte.startvorlageLoeschen(id);
+    return { geloescht: true };
   }
 
   // --- Export eines ausgefuellten Protokolls ---

@@ -4,3 +4,8 @@ declare module "*.ttf?url" {
   const url: string;
   export default url;
 }
+// pdf.js-Worker fuer das anklickbare Blatt im PDF-Editor (PdfBlatt.tsx).
+declare module "*.mjs?url" {
+  const url: string;
+  export default url;
+}

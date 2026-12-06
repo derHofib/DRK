@@ -1,5 +1,6 @@
 import type {
   AufgabeRegelDto,
+  Baustein,
   AufgabeRegelEingabe,
   AufgabeRegelPlanDto,
   AufgabeRegelProbeDto,
@@ -22,7 +23,10 @@ import type {
   PdfExportAngebotDto,
   PdfExportDto,
   PdfGestaltung,
-  PdfVorlage,
+  PdfLage,
+  PdfStart,
+  PdfStartvorlageDto,
+  EigenerBausteinDto,
   PdfZielgruppe,
   TraegerAngabenDto,
   TraegerDateiDto,
@@ -743,8 +747,16 @@ export const api = {
   },
   pdfExporte: (formularId: string) => request<PdfExportDto[]>(`/formulare/${formularId}/pdf-exporte`),
   pdfExport: (id: string) => request<PdfExportDto>(`/pdf-exporte/${id}`),
-  pdfExportAnlegen: (formularId: string, e: { name: string; vorlage?: PdfVorlage; kopieVon?: string }) =>
+  pdfExportAnlegen: (formularId: string, e: { name: string; vorlage?: PdfStart; zielgruppe?: PdfZielgruppe; kopieVon?: string; startvorlage?: string }) =>
     request<PdfExportDto>(`/formulare/${formularId}/pdf-exporte`, { method: "POST", body: JSON.stringify(e) }),
+  pdfStartvorlagen: () => request<PdfStartvorlageDto[]>("/pdf-startvorlagen"),
+  pdfAlsStartvorlage: (exportId: string, name: string) =>
+    request<PdfStartvorlageDto>(`/pdf-exporte/${exportId}/als-startvorlage`, { method: "POST", body: JSON.stringify({ name }) }),
+  pdfStartvorlageLoeschen: (id: string) => request<{ geloescht: true }>(`/pdf-startvorlagen/${id}`, { method: "DELETE" }),
+  eigeneBausteine: () => request<EigenerBausteinDto[]>("/formular-bausteine"),
+  eigenenBausteinMerken: (name: string, baustein: Baustein) =>
+    request<EigenerBausteinDto>("/formular-bausteine", { method: "POST", body: JSON.stringify({ name, baustein }) }),
+  eigenenBausteinLoeschen: (id: string) => request<{ geloescht: true }>(`/formular-bausteine/${id}`, { method: "DELETE" }),
   pdfExportSpeichern: (id: string, e: PdfExportSpeichernEingabe) =>
     request<PdfExportDto>(`/pdf-exporte/${id}`, { method: "PUT", body: JSON.stringify(e) }),
   pdfExportAlsStandard: (id: string) => request<PdfExportDto>(`/pdf-exporte/${id}/standard`, { method: "POST" }),
@@ -758,7 +770,7 @@ export const api = {
   pdfExportPruefen: (
     formularId: string,
     e: PdfExportSpeichernEingabe & { empfaenger?: string | null; laengste: boolean }
-  ) => request<{ ueberlauf: string[]; seiten: number }>(`/formulare/${formularId}/pdf-exporte/pruefen`, { method: "POST", body: JSON.stringify(e) }),
+  ) => request<{ ueberlauf: string[]; seiten: number; lagen: PdfLage[] }>(`/formulare/${formularId}/pdf-exporte/pruefen`, { method: "POST", body: JSON.stringify(e) }),
   protokollPdfExporte: (protokollId: string) => request<PdfExportAngebotDto[]>(`/protokolle/${protokollId}/pdf-exporte`),
   protokollPdf: (protokollId: string, exportId: string, empfaenger: string | null) =>
     pdfAnfordern(`/protokolle/${protokollId}/pdf`, { exportId, empfaenger }),

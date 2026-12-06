@@ -37,6 +37,7 @@ import { ArbeitszeitModule } from "./arbeitszeit/arbeitszeit.module";
 import { ProtokollModule } from "./protokolle/protokoll.module";
 import { VerlaufModule } from "./verlauf/verlauf.module";
 import { PdfExportModule } from "./pdf-export/pdf-export.module";
+import { FormularBausteinModule } from "./formular-bausteine/formular-baustein.module";
 import { BuchhaltungModule } from "./buchhaltung/buchhaltung.module";
 import { KlientExportModule } from "./klient-export/klient-export.module";
 
@@ -94,6 +95,7 @@ import { KlientExportModule } from "./klient-export/klient-export.module";
     ProtokollModule,
     VerlaufModule,
     PdfExportModule,
+    FormularBausteinModule,
     BuchhaltungModule,
     KlientExportModule,
   ],
