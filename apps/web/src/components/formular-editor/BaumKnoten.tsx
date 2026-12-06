@@ -1,13 +1,15 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ausrichtungVon,
+  beschriftungSichtbar,
   BAUSTEIN_LABEL,
   bedingungAlsSatz,
   istEingabe,
   type Baustein,
   type FormularDefinition,
 } from "@zimmerakte/shared";
-import { IGriff } from "../icons";
+import { IGriff, IMehrAktionen, IVerborgen } from "../icons";
+import { langesDruecken, type KontextPunkt } from "../KontextMenue";
 import { type Ziel } from "./baum";
 
 export function BaumKnoten({
@@ -18,7 +20,9 @@ export function BaumKnoten({
   onWaehlen,
   onGriff,
   onGriffTaste,
+  onMenue,
 }: {
+  onMenue: (p: KontextPunkt, schluessel: string) => void;
   b: Baustein;
   definition: FormularDefinition;
   gewaehlt: string | null;
@@ -40,6 +44,7 @@ export function BaumKnoten({
     merkmale.push(`${b.plaetze.length} ${b.plaetze.length === 1 ? "Platz" : "Plätze"}`);
     merkmale.push(b.spalten === 1 ? "untereinander" : `${b.spalten} nebeneinander`);
   }
+  const versteckt = b.typ !== "hinweis" && !beschriftungSichtbar(b);
   if (ausrichtungVon(b) !== "links") merkmale.push(ausrichtungVon(b) === "mitte" ? "mittig" : "rechts");
   return (
     <li
@@ -54,14 +59,31 @@ export function BaumKnoten({
       data-fe-knoten={b.schluessel}
       data-fe-abschnitt={b.typ === "abschnitt" ? "1" : undefined}
     >
-      <div className="zv-fe-zeilen-rahmen" data-fe-zeile={b.schluessel} data-fe-abschnitt={b.typ === "abschnitt" ? "1" : undefined}>
+      <div
+        className="zv-fe-zeilen-rahmen"
+        data-fe-zeile={b.schluessel}
+        data-fe-abschnitt={b.typ === "abschnitt" ? "1" : undefined}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onMenue({ x: e.clientX, y: e.clientY }, b.schluessel);
+        }}
+      >
         <button
           type="button"
-          className={`zv-fe-zeile${gewaehlt === b.schluessel ? " active" : ""}`}
+          className={`zv-fe-zeile${gewaehlt === b.schluessel ? " active" : ""}${versteckt ? " zv-fe-zeile-versteckt" : ""}`}
           aria-pressed={gewaehlt === b.schluessel}
           onClick={() => onWaehlen(b.schluessel)}
+          {...langesDruecken((p) => onMenue(p, b.schluessel))}
         >
           <span className="zv-fe-typ">{BAUSTEIN_LABEL[b.typ]}</span>
+          {/* Im Editor bleibt eine ausgeblendete Beschriftung sichtbar (grau, mit Auge), sonst faende man das Feld nicht wieder. */}
+          {versteckt && (
+            <span className="zv-fe-versteckt-zeichen" title={b.typ === "abschnitt" ? "Überschrift wird nicht angezeigt" : "Beschriftung wird nicht angezeigt"}>
+              <IVerborgen size={14} />
+              <span className="zv-sr-only">{b.typ === "abschnitt" ? "Überschrift ausgeblendet:" : "Beschriftung ausgeblendet:"}</span>
+            </span>
+          )}
           <span className="zv-fe-beschriftung">{b.beschriftung || <em>ohne Beschriftung</em>}</span>
           {merkmale.map((m) => (
             <span key={m} className="zv-pill zv-fe-merkmal">
@@ -82,6 +104,19 @@ export function BaumKnoten({
         >
           <IGriff />
         </button>
+        <button
+          type="button"
+          className="zv-fe-mehr"
+          aria-label={`Aktionen für ${b.beschriftung || BAUSTEIN_LABEL[b.typ]}`}
+          aria-haspopup="menu"
+          title="Aktionen (auch Rechtsklick)"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onMenue({ x: r.left, y: r.bottom + 2 }, b.schluessel);
+          }}
+        >
+          <IMehrAktionen size={16} />
+        </button>
       </div>
       {b.typ === "abschnitt" && (
         <ul className="zv-fe-baum">
@@ -96,6 +131,7 @@ export function BaumKnoten({
               onWaehlen={onWaehlen}
               onGriff={onGriff}
               onGriffTaste={onGriffTaste}
+              onMenue={onMenue}
             />
           ))}
         </ul>

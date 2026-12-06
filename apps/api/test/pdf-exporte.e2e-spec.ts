@@ -250,6 +250,24 @@ describe("PDF-Exporte je Formular", () => {
     ]);
   });
 
+  it("Abweichende Beschriftungen je Export werden gespeichert; ungueltige Schluessel sind ein 400", async () => {
+    const aktuell = await als(leitungA).get(`/pdf-exporte/${briefId}`);
+    const gestaltung = { ...aktuell.body.gestaltung, ueberschriften: "keine", beschriftungen: { wohnung: true, zustand: false } };
+    const ok = await als(leitungA).put(`/pdf-exporte/${briefId}`, { name: "Bericht ans Amt", zielgruppe: "extern", logoId, gestaltung });
+    expect(ok.status).toBe(200);
+    expect(ok.body.gestaltung).toMatchObject({ ueberschriften: "keine", beschriftungen: { wohnung: true, zustand: false } });
+
+    for (const kaputt of [{ "Feld mit Leerzeichen": false }, { zustand: "nein" }]) {
+      const res = await als(leitungA).put(`/pdf-exporte/${briefId}`, { name: "x", zielgruppe: "extern", logoId, gestaltung: { ...gestaltung, beschriftungen: kaputt } });
+      expect(res.status).toBe(400);
+    }
+    // Aeltere Oberflaechen schicken das Feld nicht mit: dann gilt das Formular.
+    const { beschriftungen: _weg, ...ohne } = gestaltung;
+    const alt = await als(leitungA).put(`/pdf-exporte/${briefId}`, { name: "Bericht ans Amt", zielgruppe: "extern", logoId, gestaltung: ohne });
+    expect(alt.status).toBe(200);
+    expect(alt.body.gestaltung.beschriftungen).toEqual({});
+  });
+
   it("Logo in Benutzung ist nicht loeschbar", async () => {
     const res = await als(traegerA).del(`/traeger-dateien/${logoId}`);
     expect(res.status).toBe(400);

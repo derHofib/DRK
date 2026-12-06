@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   alleBausteine,
+  pdfBeschriftungZeigen,
   istEingabe,
   PDF_FELDSTIL_LABEL,
   PDF_LEERE_FELDER_LABEL,
@@ -12,6 +13,7 @@ import {
   pdfFreiLeer,
   pdfGestaltungVorgabe,
   pdfMitAnschriftfeld,
+  type Baustein,
   type FormularDefinition,
   type FormularDetailDto,
   type FormularVerwaltungDto,
@@ -844,6 +846,14 @@ function PdfExportEditor({
               onWahl={(jaNein) => setG({ jaNein })}
             />
           </Abschnitt>
+
+          <Abschnitt titel="Überschriften und Beschriftungen" zusammenfassung={beschriftungenZusammenfassung(g, definition)}>
+            <p className="zv-sub">
+              Was dieser Export zeigt. Ohne Haken steht nur der Wert da, über die ganze Breite. Gilt nur für diesen Export, das Formular und andere Exporte
+              bleiben, wie sie sind.
+            </p>
+            <BeschriftungenWahl g={g} definition={definition} auswaehlbar={new Set(auswaehlbar.map((b) => b.schluessel))} onAendern={(beschriftungen) => setG({ beschriftungen })} />
+          </Abschnitt>
         </div>
 
         <div className="zv-pe-vorschau">
@@ -909,6 +919,60 @@ function PdfExportEditor({
       )}
     </div>
   );
+}
+
+/** "alle sichtbar" oder "3 ausgeblendet" -- gezaehlt mit derselben Regel wie der Server. */
+function beschriftungenZusammenfassung(g: PdfGestaltung, definition: FormularDefinition): string {
+  const aus = alleBausteine(definition).filter((b) => b.typ !== "hinweis" && !pdfBeschriftungZeigen(g, b)).length;
+  return aus === 0 ? "alle sichtbar" : `${aus} ausgeblendet`;
+}
+
+/**
+ * Je Abschnitt die Ueberschrift, je Feld die Beschriftung. Gespeichert wird
+ * nur, was vom Formular abweicht: stellt jemand den Formularwert wieder her,
+ * faellt der Eintrag weg -- sonst wuerde eine spaetere Aenderung am Formular
+ * in diesem Export still nicht mehr ankommen.
+ */
+function BeschriftungenWahl({
+  g,
+  definition,
+  auswaehlbar,
+  onAendern,
+}: {
+  g: PdfGestaltung;
+  definition: FormularDefinition;
+  auswaehlbar: Set<string>;
+  onAendern: (b: Record<string, boolean>) => void;
+}) {
+  const setzen = (b: Baustein, an: boolean) => {
+    const rest = { ...g.beschriftungen };
+    delete rest[b.schluessel];
+    const formular = pdfBeschriftungZeigen({ ...g, beschriftungen: {} }, b);
+    onAendern(an === formular ? rest : { ...rest, [b.schluessel]: an });
+  };
+  const zeile = (b: Baustein, tief: boolean) => {
+    const an = pdfBeschriftungZeigen(g, b);
+    const abweichend = typeof g.beschriftungen[b.schluessel] === "boolean";
+    return (
+      <label key={b.schluessel} className={`zv-checkbox-zeile zv-pe-beschriftung${tief ? " zv-pe-beschriftung-tief" : ""}`}>
+        <input type="checkbox" checked={an} onChange={(e) => setzen(b, e.target.checked)} />
+        <span className={b.typ === "abschnitt" ? "zv-pe-beschriftung-abschnitt" : undefined}>
+          {b.beschriftung}
+          {b.typ === "abschnitt" && <span className="zv-sub-inline"> Überschrift</span>}
+        </span>
+        {abweichend && <span className="zv-pill">nur hier</span>}
+      </label>
+    );
+  };
+  const lauf = (liste: Baustein[], tief: boolean): ReactNode[] =>
+    liste.flatMap((b) => {
+      if (b.typ === "abschnitt") {
+        const kinder = lauf(b.kinder, true);
+        return kinder.length ? [zeile(b, false), ...kinder] : [];
+      }
+      return auswaehlbar.has(b.schluessel) ? [zeile(b, tief)] : [];
+    });
+  return <div className="zv-pe-felder">{lauf(definition.bausteine, false)}</div>;
 }
 
 function Abschnitt({ titel, zusammenfassung, offen = false, children }: { titel: string; zusammenfassung: string; offen?: boolean; children: ReactNode }) {

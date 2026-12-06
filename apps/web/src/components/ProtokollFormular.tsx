@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties, type ReactElement } from "react";
 import {
   alleBausteine,
   ausrichtungVon,
+  beschriftungSichtbar,
   istEingabe,
   PROTOKOLL_QUELLE_LABEL,
   werteAus,
@@ -25,6 +26,15 @@ import { Datumsfeld } from "./Datumsfeld";
  * und Hilfetext: text-align erbt, ein mittiger Abschnitt wuerde sonst jedes
  * Feld darin mitziehen.
  */
+/**
+ * Ausgeblendete Beschriftung: nur fuer Bildschirmleser. Der Text bleibt im
+ * DOM, damit das Eingabefeld einen Namen hat -- sonst waere es fuer blinde
+ * Mitarbeitende nicht bedienbar. Pflichtstern und Merkmale bleiben sichtbar.
+ */
+function Beschriftung({ b }: { b: Baustein }) {
+  return beschriftungSichtbar(b) ? <>{b.beschriftung}</> : <span className="zv-sr-only">{b.beschriftung}</span>;
+}
+
 export function ausrichtungKlasse(b: Baustein): string {
   const a = ausrichtungVon(b);
   return a === "links" ? "" : ` zv-ausgerichtet-${a}`;
@@ -121,7 +131,7 @@ export function ProtokollEingabe({
       case "abschnitt":
         return (
           <fieldset key={b.schluessel} className="zv-protokoll-abschnitt">
-            <legend className={ausrichtungKlasse(b).trim() || undefined}>{b.beschriftung}</legend>
+            <legend className={beschriftungSichtbar(b) ? ausrichtungKlasse(b).trim() || undefined : "zv-sr-only"}>{b.beschriftung}</legend>
             {b.hilfetext && <p className={`zv-protokoll-hilfe${ausrichtungKlasse(b)}`}>{b.hilfetext}</p>}
             {b.kinder.map(baustein)}
           </fieldset>
@@ -136,7 +146,9 @@ export function ProtokollEingabe({
       case "anzeige":
         return (
           <div key={b.schluessel} className={`zv-protokoll-anzeige${ausrichtungKlasse(b)}`}>
-            <span className="zv-protokoll-label">{b.beschriftung}</span>
+            <span className="zv-protokoll-label">
+              <Beschriftung b={b} />
+            </span>
             <span>{anzeige[b.schluessel] ? (b.quelle === "klient.geburtsdatum" ? formatDatum(anzeige[b.schluessel]!) : anzeige[b.schluessel]) : "–"}</span>
           </div>
         );
@@ -145,7 +157,9 @@ export function ProtokollEingabe({
       case "berechnung":
         return (
           <div key={b.schluessel} className={`zv-field${ausrichtungKlasse(b)}`}>
-            <label>{b.beschriftung}</label>
+            <label>
+              <Beschriftung b={b} />
+            </label>
             <div className="zv-protokoll-nurlesen">
               {wertAlsText(b, auswertung.werte[b.schluessel], namen)} <span className="zv-pill">berechnet</span>
             </div>
@@ -197,7 +211,7 @@ function EingabeFeld({
   const fest = b.vorausfuellen?.art === "festgehalten";
   const kopf = (
     <label htmlFor={id}>
-      {b.beschriftung}
+      <Beschriftung b={b} />
       {pflicht && <span aria-hidden="true"> *</span>}
       {b.intern && <span className="zv-pill zv-protokoll-pill">intern</span>}
       {quelle === "vorschlag" && <span className="zv-pill zv-protokoll-pill">vorausgefüllt</span>}
@@ -459,7 +473,7 @@ export function ProtokollAnsicht({
     if (b.typ === "abschnitt") {
       return (
         <section key={b.schluessel} className="zv-protokoll-abschnitt">
-          <h4 className={ausrichtungKlasse(b).trim() || undefined}>{b.beschriftung}</h4>
+          <h4 className={beschriftungSichtbar(b) ? ausrichtungKlasse(b).trim() || undefined : "zv-sr-only"}>{b.beschriftung}</h4>
           {b.kinder.map(zeile)}
         </section>
       );
@@ -477,7 +491,9 @@ export function ProtokollAnsicht({
       const datum = b.quelle === "klient.geburtsdatum";
       return (
         <div key={b.schluessel} className={`zv-protokoll-zeile${ausrichtungKlasse(b) ? ` zv-protokoll-zeile-voll${ausrichtungKlasse(b)}` : ""}`}>
-          <span className="zv-protokoll-label">{b.beschriftung}</span>
+          <span className="zv-protokoll-label">
+            <Beschriftung b={b} />
+          </span>
           <span className="zv-protokoll-wertzelle">
             <span className={`zv-protokoll-wert${datum ? " zv-protokoll-wert-einzeilig" : ""}`}>{w ? (datum ? formatDatum(w) : w) : "–"}</span>
           </span>
@@ -488,11 +504,12 @@ export function ProtokollAnsicht({
     const q = quellen?.[b.schluessel];
     // Fliesstext in einer 60-%-Spalte liest sich schlecht: Langtext immer ueber die volle Breite.
     // Ausgerichtet ebenfalls gestapelt: neben einer Beschriftungsspalte haette "mittig" keine erkennbare Mitte.
-    const voll = b.typ === "langtext" || ausrichtungKlasse(b) !== "";
+    // Ohne sichtbare Beschriftung ebenso: eine leere Beschriftungsspalte waere nur ein Loch.
+    const voll = b.typ === "langtext" || ausrichtungKlasse(b) !== "" || !beschriftungSichtbar(b);
     return (
       <div key={b.schluessel} className={`zv-protokoll-zeile${voll ? " zv-protokoll-zeile-voll" : ""}${ausrichtungKlasse(b)}`}>
         <span className="zv-protokoll-label">
-          {b.beschriftung}
+          <Beschriftung b={b} />
           {"intern" in b && b.intern && <span className="zv-pill zv-protokoll-pill">intern</span>}
         </span>
         <span className="zv-protokoll-wertzelle">

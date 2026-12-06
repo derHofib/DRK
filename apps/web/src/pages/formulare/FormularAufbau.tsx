@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   alleBausteine,
   ausrichtungVon,
+  beschriftungSichtbar,
   BAUSTEIN_AUSRICHTUNG_LABEL,
   BAUSTEIN_LABEL,
   DATENQUELLEN,
@@ -113,6 +114,7 @@ export function FormularAufbau({
           <button type="button" className={`zv-fa-unterabschnitt-titel${ausrichtungKlasse(b)}${gewaehlt?.schluessel === b.schluessel ? " zv-fa-gewaehlt" : ""}`} onClick={() => setGewaehlt(b.schluessel)}>
             {b.beschriftung}
             {b.sichtbarWenn && <span className="zv-pill">sichtbar, wenn {bedingungText(b.sichtbarWenn, def)}</span>}
+            {!beschriftungSichtbar(b) && <span className="zv-pill">Überschrift ausgeblendet</span>}
           </button>
           <div className="zv-fa-raster">{b.kinder.map(feld)}</div>
         </div>
@@ -142,6 +144,7 @@ export function FormularAufbau({
           {pflicht === true && <span aria-label="Pflicht"> *</span>}
           {zeigeMarkierung && stand !== "gleich" && <span className={`zv-pill ${stand === "neu" ? "zv-pill-ok" : "zv-pill-frist"}`}>{STAND_LABEL[stand]}</span>}
           {"intern" in b && b.intern && <span className="zv-pill">intern</span>}
+          {b.typ !== "hinweis" && !beschriftungSichtbar(b) && <span className="zv-pill">Beschriftung ausgeblendet</span>}
         </span>
         <span className="zv-fa-feld-art">{feldArt(b)}</span>
       </button>
@@ -203,6 +206,7 @@ export function FormularAufbau({
                 >
                   {g.titel.beschriftung}
                   {g.titel.sichtbarWenn && <span className="zv-pill">sichtbar, wenn {bedingungText(g.titel.sichtbarWenn, def)}</span>}
+                  {!beschriftungSichtbar(g.titel) && <span className="zv-pill">Überschrift ausgeblendet</span>}
                 </button>
               )}
               <div className="zv-fa-raster">{g.inhalt.map(feld)}</div>

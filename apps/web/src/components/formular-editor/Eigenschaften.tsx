@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   alleBausteine,
   ausrichtungVon,
+  beschriftungSichtbar,
   BAUSTEIN_AUSRICHTUNG_LABEL,
   BAUSTEIN_AUSRICHTUNGEN,
   BAUSTEIN_LABEL,
@@ -33,7 +34,7 @@ import { OptionenListe, PlaetzeListe } from "./PlaetzeOptionen";
 // Eigenschaften
 // ---------------------------------------------------------------------------
 
-type Reiter = "feld" | "logik" | "daten";
+export type Reiter = "feld" | "logik" | "daten";
 
 export function Eigenschaften({
   b,
@@ -46,7 +47,10 @@ export function Eigenschaften({
   onEntfernen,
   onVerschieben,
   onVerlegen,
+  startReiter = "feld",
 }: {
+  /** Aus dem Kontextmenue ("Nur zeigen, wenn …") direkt im Reiter Logik oeffnen. */
+  startReiter?: Reiter;
   b: Baustein;
   definition: FormularDefinition;
   /** Fassung dieses Bausteins in einer frueher veroeffentlichten Version -- dann ist der Schluessel fest. */
@@ -59,7 +63,7 @@ export function Eigenschaften({
   onVerschieben: (r: -1 | 1) => void;
   onVerlegen: (abschnitt: string) => void;
 }) {
-  const [reiter, setReiter] = useState<Reiter>("feld");
+  const [reiter, setReiter] = useState<Reiter>(startReiter);
   const alle = alleBausteine(definition);
   const andereSchluessel = new Set(alle.filter((x) => x.schluessel !== b.schluessel).map((x) => x.schluessel));
   const id = (s: string) => `zv-fe-${b.schluessel}-${s}`;
@@ -113,6 +117,28 @@ export function Eigenschaften({
               <label htmlFor={id("hilfe")}>Hilfetext</label>
               <input id={id("hilfe")} value={b.hilfetext ?? ""} placeholder="optional" onChange={(e) => onAendern({ ...b, hilfetext: e.target.value || undefined })} />
             </div>
+          )}
+
+          {b.typ !== "hinweis" && (
+            <>
+              <label className="zv-checkbox-zeile">
+                <input
+                  type="checkbox"
+                  checked={beschriftungSichtbar(b)}
+                  onChange={(e) => onAendern({ ...b, beschriftungZeigen: e.target.checked ? undefined : false })}
+                />
+                {b.typ === "abschnitt" ? "Überschrift anzeigen" : "Beschriftung anzeigen"}
+              </label>
+              {!beschriftungSichtbar(b) && (
+                <p className="zv-protokoll-hilfe zv-fe-eig-hinweis">
+                  {b.typ === "abschnitt"
+                    ? "Die Felder stehen ohne Titel da, beim Ausfüllen, in der Ansicht und im PDF. Einzelne PDF-Exporte können die Überschrift wieder zeigen."
+                    : b.typ === "ja_nein" || b.typ === "auswahl" || b.typ === "skala"
+                      ? "Achtung: Ohne Text ist für Ausfüllende kaum zu erkennen, wozu die Antwort gehört. Die Beschriftung bleibt für Fehlermeldungen und Bildschirmleser erhalten."
+                      : "Beim Ausfüllen, in der Ansicht und im PDF steht nur das Feld. Die Beschriftung bleibt für Fehlermeldungen, Auswertung und Bildschirmleser erhalten."}
+                </p>
+              )}
+            </>
           )}
 
           {/* Unterschriften stehen im eigenen Raster (Anordnung unten), eine Ausrichtung haette dort keine Wirkung. */}

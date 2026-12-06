@@ -103,8 +103,13 @@ const gestaltungSchema: z.ZodType<PdfGestaltung, unknown> = z.object({
   farbe: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Farbe bitte als #rrggbb.").nullable(),
   feldstil: z.enum(["liste", "kaesten", "kompakt"] as [PdfFeldstil, ...PdfFeldstil[]]),
   leereFelder: z.enum(["ausblenden", "strich", "platz"] as [PdfLeereFelder, ...PdfLeereFelder[]]),
-  ueberschriften: z.enum(["farbig", "schwarz", "balken"] as [PdfUeberschriften, ...PdfUeberschriften[]]),
+  ueberschriften: z.enum(["farbig", "schwarz", "balken", "keine"] as [PdfUeberschriften, ...PdfUeberschriften[]]),
   jaNein: z.enum(["wort", "kreuz"]),
+  // Feldschluessel -> zeigen ja/nein. Begrenzt wie die Feldauswahl, damit niemand die Version aufblaeht.
+  beschriftungen: z
+    .record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.boolean())
+    .refine((r) => Object.keys(r).length <= 500, "Zu viele Abweichungen bei den Beschriftungen.")
+    .default({}),
   frei: freiSchema,
 });
 

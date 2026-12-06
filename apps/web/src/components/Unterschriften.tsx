@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import {
+  beschriftungSichtbar,
   platzBeschriftung,
   unterschriftZeilen,
   type ProtokollUnterschriftDto,
@@ -42,7 +43,7 @@ function Raster<T extends { neueZeile?: boolean }>({
 export function UnterschriftenVorschau({ b }: { b: UnterschriftenBaustein }) {
   return (
     <section className="zv-us" aria-label={b.beschriftung || "Unterschriften"}>
-      {b.beschriftung && <h4 className="zv-us-titel">{b.beschriftung}</h4>}
+      {b.beschriftung && <h4 className={beschriftungSichtbar(b) ? "zv-us-titel" : "zv-sr-only"}>{b.beschriftung}</h4>}
       <Raster
         b={b}
         plaetze={b.plaetze}
@@ -77,7 +78,7 @@ export function UnterschriftenAnzeige({
   if (plaetze.length === 0) return null;
   return (
     <section className="zv-us" aria-label={b.beschriftung || "Unterschriften"}>
-      {b.beschriftung && <h4 className="zv-us-titel">{b.beschriftung}</h4>}
+      {b.beschriftung && <h4 className={beschriftungSichtbar(b) ? "zv-us-titel" : "zv-sr-only"}>{b.beschriftung}</h4>}
       <Raster
         b={b}
         plaetze={plaetze}

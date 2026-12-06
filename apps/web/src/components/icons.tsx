@@ -168,6 +168,8 @@ import {
   House,
   Camera,
   CalendarRange,
+  Scissors,
+  ClipboardPaste,
 } from "lucide-react";
 import type { ComponentType } from "react";
 
@@ -465,3 +467,6 @@ export const IUmbuchung = baue(ArrowRightLeft);
 export const IHauskonto = baue(House);
 export const IBelegFoto = baue(Camera);
 export const IAuszahlungsregel = baue(CalendarRange);
+/* Kontextmenue im Formular-Editor und PDF-Designer (Konzept formular-editor-neu, Abschnitt 3.5) */
+export const IAusschneiden = baue(Scissors);
+export const IEinfuegen = baue(ClipboardPaste);
