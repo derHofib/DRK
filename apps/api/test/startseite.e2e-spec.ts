@@ -274,6 +274,194 @@ describe("Startseite: Widgets je Konto, Rechte und Standort-Sicht", () => {
     });
   });
 
+  describe("Diagramme (Stufe 2)", () => {
+    const diagramm = (id: string, d: Record<string, unknown>, einstellungen: Record<string, unknown> = {}) =>
+      widget({
+        id,
+        typ: "diagramm",
+        groesse: "M",
+        w: 4,
+        h: 7,
+        einstellungen: {
+          diagramm: d,
+          ...einstellungen,
+        } as unknown as StartseiteWidget["einstellungen"],
+      });
+
+    it("Auslastung als Verlauf: zwoelf Monate, der letzte Wert ist der Stand von heute", async () => {
+      const res = await speichern(tokenLeitung, [
+        diagramm(
+          "verlauf",
+          {
+            kennzahl: "auslastung",
+            art: "linie",
+            zeitraum: "12m",
+            aufteilung: "keine",
+          },
+          { standort: { modus: "alle" } },
+        ),
+        diagramm("stand", { kennzahl: "auslastung", art: "ring", aufteilung: "keine" }, { standort: { modus: "alle" } }),
+      ]);
+      expect(res.status).toBe(200);
+      const d = (await daten(tokenLeitung)).body.widgets;
+      expect(d.verlauf.diagramm.form).toBe("verlauf");
+      expect(d.verlauf.diagramm.kategorien).toHaveLength(12);
+      expect(d.verlauf.diagramm.reihen).toHaveLength(1);
+      // Zwei von drei Plaetzen belegt.
+      expect(d.verlauf.diagramm.reihen[0].werte.at(-1)).toBe(66.7);
+      expect(d.stand.diagramm.reihen.map((r: { werte: number[] }) => r.werte[0])).toEqual([2, 1]);
+      expect(d.stand.diagramm.gesamt).toEqual([3]);
+    });
+
+    it("30 Tage haben 30 Schritte, der letzte endet heute", async () => {
+      await speichern(tokenLeitung, [
+        diagramm("t", {
+          kennzahl: "tagesberichte",
+          art: "saeulen",
+          zeitraum: "30t",
+          aufteilung: "keine",
+        }),
+      ]);
+      const d = (await daten(tokenLeitung)).body.widgets.t.diagramm;
+      expect(d.kategorien).toHaveLength(30);
+      expect(d.schritt).toBe("tag");
+      // Der Bericht von vor vier Tagen steht genau im viertletzten Schritt.
+      expect(d.reihen[0].werte.reduce((a: number, b: number) => a + b, 0)).toBe(1);
+      expect(d.reihen[0].werte.at(-5)).toBe(1);
+    });
+
+    it.each([
+      ["ohne Kennzahl", { titel: "x" }],
+      ["Art, die nicht zur Kennzahl passt (Ein- und Auszuege als Ring)", { diagramm: { kennzahl: "einAuszuege", art: "ring" } }],
+      [
+        "Aufteilung, die es nicht gibt (Kasse je Person)",
+        {
+          diagramm: {
+            kennzahl: "kassenstand",
+            art: "linie",
+            aufteilung: "person",
+          },
+        },
+      ],
+      [
+        "Zeitraum bei einem Stand",
+        {
+          diagramm: {
+            kennzahl: "aufgabenOffen",
+            art: "balken",
+            zeitraum: "12m",
+          },
+        },
+      ],
+      [
+        "Vorjahr mit Aufteilung",
+        {
+          diagramm: {
+            kennzahl: "auslastung",
+            art: "linie",
+            aufteilung: "haus",
+            vorjahr: true,
+          },
+        },
+      ],
+      ["unbekannte Kennzahl", { diagramm: { kennzahl: "klientenNamen", art: "tabelle" } }],
+      ["fremdes Feld im Diagramm", { diagramm: { kennzahl: "auslastung", art: "linie", sql: "SELECT 1" } }],
+    ])("lehnt ab: %s", async (_name, einstellungen) => {
+      const res = await speichern(tokenLeitung, [
+        widget({
+          id: "d",
+          typ: "diagramm",
+          einstellungen: einstellungen as StartseiteWidget["einstellungen"],
+        }),
+      ]);
+      expect(res.status).toBe(400);
+    });
+
+    it("eine Kennzahl ohne Recht fehlt in der Auswahl und laesst sich nicht speichern (Gegenprobe: mit Recht geht es)", async () => {
+      const ku = [
+        diagramm("ku", {
+          kennzahl: "kostenuebernahmenAmt",
+          art: "ring",
+          aufteilung: "amt",
+        }),
+      ];
+      const ohne = await lesen(tokenBetreuer);
+      expect(ohne.body.kennzahlen).not.toContain("kostenuebernahmenAmt");
+      expect(ohne.body.kennzahlen).toContain("auslastung");
+      expect((await speichern(tokenBetreuer, ku)).status).toBe(403);
+      expect((await lesen(tokenS1)).body.kennzahlen).toContain("kostenuebernahmenAmt");
+      expect((await speichern(tokenS1, ku)).status).toBe(200);
+      const d = (await daten(tokenS1)).body.widgets.ku.diagramm;
+      expect(d.kategorien).toEqual(["Amt"]);
+      expect(d.reihen[0].werte).toEqual([1]);
+    });
+
+    it("ein gespeichertes Diagramm, dessen Recht spaeter fehlt, liefert keine Daten", async () => {
+      const betreuerId = (await admin.query("SELECT id FROM benutzer WHERE mandant_id = $1 AND name = 'MA'", [mandantId])).rows[0].id;
+      // Unabhaengig von den Tests davor: die Zeile anlegen oder ersetzen.
+      await admin.query(
+        `INSERT INTO startseite (benutzer_id, mandant_id, widgets) VALUES ($1, $3, $2)
+         ON CONFLICT (benutzer_id) DO UPDATE SET widgets = EXCLUDED.widgets`,
+        [
+          betreuerId,
+          JSON.stringify([
+            diagramm("ku", {
+              kennzahl: "kostenuebernahmenRest",
+              art: "balken",
+              aufteilung: "keine",
+            }),
+          ]),
+          mandantId,
+        ],
+      );
+      const res = await daten(tokenBetreuer);
+      expect(res.status).toBe(200);
+      expect(res.body.widgets.ku).toBeUndefined();
+      expect((await lesen(tokenBetreuer)).body.widgets).toEqual([]);
+    });
+
+    it("'je Person' braucht 'Aufgaben koordinieren' (Gegenprobe: die Einrichtungsleitung darf es)", async () => {
+      const person = [
+        diagramm("p", {
+          kennzahl: "aufgabenOffen",
+          art: "balken",
+          aufteilung: "person",
+        }),
+      ];
+      expect((await lesen(tokenBetreuer)).body.jePerson).toBe(false);
+      expect((await speichern(tokenBetreuer, person)).status).toBe(403);
+      expect((await lesen(tokenS1)).body.jePerson).toBe(true);
+      expect((await speichern(tokenS1, person)).status).toBe(200);
+    });
+
+    it("je Haus zeigt nur Haeuser der Standort-Sicht, auch bei 'Alle meine'", async () => {
+      const jeHaus = (id: string) => diagramm(id, { kennzahl: "auslastung", art: "anteile", aufteilung: "haus" }, { standort: { modus: "alle" } });
+      await speichern(tokenS1, [jeHaus("h")]);
+      await speichern(tokenLeitung, [jeHaus("h")]);
+      expect((await daten(tokenS1)).body.widgets.h.diagramm.kategorien).toEqual(["Haus 1"]);
+      expect((await daten(tokenLeitung)).body.widgets.h.diagramm.kategorien).toEqual(["Haus 1", "Haus 2"]);
+    });
+
+    it("ein Verlauf je Haus gibt dem Haus ausserhalb der Sicht keine Reihe", async () => {
+      await speichern(tokenS1, [
+        diagramm(
+          "v",
+          {
+            kennzahl: "auslastung",
+            art: "linie",
+            zeitraum: "3m",
+            aufteilung: "haus",
+          },
+          { standort: { modus: "auswahl", ids: [standort1, standort2] } },
+        ),
+      ]);
+      const d = (await daten(tokenS1)).body.widgets.v.diagramm;
+      expect(d.kategorien).toHaveLength(13);
+      expect(d.reihen.map((r: { name: string }) => r.name)).toEqual(["Haus 1"]);
+      expect(d.reihen[0].werte.at(-1)).toBe(50);
+    });
+  });
+
   describe("Zeilenschutz", () => {
     it("eine andere Person liest die Zeile nicht, auch nicht im selben Traeger", async () => {
       const app = new Client({ connectionString: process.env.APP_DATABASE_URL });

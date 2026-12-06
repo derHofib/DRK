@@ -31,14 +31,14 @@ const WIEDERHOLUNG_INTERVALL: Record<AufgabeWiederholung, string> = {
  * brauchen -- erwartet die Aliase a (aufgabe), r (standort_raum), z (zimmer),
  * kb (Wohnort der Klient:in, siehe ORT_JOINS_SQL).
  */
-const ORT_STANDORT_SQL = "COALESCE(a.standort_id, r.standort_id, z.standort_id, kb.standort_id)";
+export const ORT_STANDORT_SQL = "COALESCE(a.standort_id, r.standort_id, z.standort_id, kb.standort_id)";
 /**
  * Bei einer Aufgabe zur Klient:in ist der Ort das Haus, in dem sie wohnt --
  * sonst das, in dem sie zuletzt gewohnt hat (Nachbetreuung, Auszug). Nur
  * fuer Anzeige, Filter und Zaehlung je Haus; wer die Aufgabe SEHEN darf,
  * entscheidet die Akte (sichtbarkeitSql).
  */
-const ORT_JOINS_SQL = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
+export const ORT_JOINS_SQL = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
       LEFT JOIN standort_raum r ON r.id = a.raum_id
       LEFT JOIN LATERAL (
         SELECT kbz.standort_id FROM belegung kbb JOIN zimmer kbz ON kbz.id = kbb.zimmer_id

@@ -6410,19 +6410,21 @@ export type StartseiteWidgetTyp =
   | "hzl"
   | "rechnungen"
   | "stornoantraege"
-  | "mitarbeitende";
+  | "mitarbeitende"
+  | "diagramm";
 
 /** Klein zeigt eine Zahl, mittel die wichtigsten Zeilen, gross die Liste mit Einzelheiten. */
 export type WidgetGroesse = "S" | "M" | "L";
 export const WIDGET_GROESSE_LABEL: Record<WidgetGroesse, string> = { S: "Klein", M: "Mittel", L: "Groß" };
 
-export type WidgetGruppe = "arbeit" | "klienten" | "haus" | "geld" | "team" | "gestaltung";
+export type WidgetGruppe = "arbeit" | "klienten" | "haus" | "geld" | "team" | "auswertung" | "gestaltung";
 export const WIDGET_GRUPPE_LABEL: Record<WidgetGruppe, string> = {
   arbeit: "Arbeit",
   klienten: "Klient:innen",
   haus: "Haus",
   geld: "Geld",
   team: "Team",
+  auswertung: "Auswertung",
   gestaltung: "Gestaltung",
 };
 
@@ -6480,6 +6482,8 @@ export interface WidgetEinstellungen {
   zeitraum?: TerminZeitraum;
   /** Hoechstens so viele Zeilen; fehlt = so viele, wie der Platz und die Daten hergeben. */
   zeilen?: number;
+  /** Nur beim Widget "Diagramm" (Stufe 2). */
+  diagramm?: DiagrammEinstellung;
 }
 
 export type WidgetEinstellungSchluessel = keyof WidgetEinstellungen;
@@ -6505,11 +6509,15 @@ export interface StartseiteDto {
   angepasst: boolean;
   /** Typen, fuer die das Konto die Rechte hat -- nur die zeigt die Galerie. */
   verfuegbar: StartseiteWidgetTyp[];
+  /** Kennzahlen fuer Diagramme, fuer die das Konto die Rechte hat. */
+  kennzahlen: DiagrammKennzahl[];
+  /** Darf "je Person" aufteilen (Aufgaben koordinieren). */
+  jePerson: boolean;
 }
 
 /** Daten je Widget-Instanz: nur die Teile, die dieses Widget braucht. */
 export interface StartseiteDatenDto {
-  widgets: Record<string, Partial<DashboardDto>>;
+  widgets: Record<string, Partial<DashboardDto> & { diagramm?: DiagrammDatenDto }>;
 }
 
 export interface WidgetBeschreibung {
@@ -6673,6 +6681,15 @@ export const WIDGETS: Record<StartseiteWidgetTyp, WidgetBeschreibung> = {
     groessen: { S: { w: 2, h: 4 } },
     einstellungen: ["titel", "standort"],
   },
+  diagramm: {
+    label: "Diagramm",
+    beschreibung: "Eine Kennzahl als Linie, Säulen, Balken, Ring oder Tabelle – zum Beispiel die Auslastung der letzten 12 Monate.",
+    gruppe: "auswertung",
+    // Jede Kennzahl hat ihr eigenes Recht (KENNZAHLEN); ohne eine einzige fehlt das Widget.
+    recht: null,
+    groessen: { S: { w: 3, h: 4 }, M: { w: 4, h: 7 }, L: { w: 8, h: 8 } },
+    einstellungen: ["titel", "standort", "diagramm"],
+  },
   mitarbeitende: {
     label: "Mitarbeitende",
     beschreibung: "Aktive Konten und offene Passwort-Anfragen.",
@@ -6781,8 +6798,234 @@ export function widgetEinstellungText(
   }
   // "Heute" ist die Vorgabe und steht schon im Inhalt ("Heute keine Termine").
   if (w.typ === "termine" && e.zeitraum && e.zeitraum !== "heute") teile.push(TERMIN_ZEITRAUM_LABEL[e.zeitraum]);
+  if (w.typ === "diagramm" && e.diagramm) {
+    const k = KENNZAHLEN[e.diagramm.kennzahl];
+    // Der Titel ist oft schon die Kennzahl; dann steht hier nur, was dazukommt.
+    if (e.titel?.trim()) teile.unshift(k.label);
+    if (k.form(e.diagramm.art) === "verlauf") teile.push(DIAGRAMM_ZEITRAUM_LABEL[e.diagramm.zeitraum ?? "12m"].split(",")[0]);
+    const auf = e.diagramm.aufteilung ?? k.aufteilungen[0];
+    if (auf !== "keine" && auf !== "amt") teile.push(DIAGRAMM_AUFTEILUNG_LABEL[auf].toLocaleLowerCase("de"));
+    if (e.diagramm.vorjahr) teile.push("mit Vorjahr");
+  }
   if (w.typ === "zuErledigen" && e.quellen && e.quellen.length < ZU_ERLEDIGEN_QUELLEN.length) {
     teile.push(e.quellen.length === 0 ? "keine Quelle gewählt" : e.quellen.map((q) => ZU_ERLEDIGEN_QUELLE_LABEL[q]).join(", "));
   }
   return teile.join(" · ");
+}
+
+// ---------------------------------------------------------------------------
+// Diagramme auf der Startseite (Konzept Dashboard, Stufe 2, 06.12.2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fester Katalog statt freier Abfrage (Entscheidung Dennis, 06.12.2026):
+ * jede Kennzahl ist einmal geprueft, hat ihr Recht und ihre Standort-Sicht.
+ * Alle Kennzahlen sind Summen -- eine Aufteilung "je Klient:in" gibt es
+ * nicht, auch nicht bei der Kasse. Verlaeufe rechnet der Server aus den
+ * vorhandenen Daten (Belegung, Kassenbuch, Erledigt-Datum), es gibt keine
+ * zweite Tabelle mit Tageswerten.
+ */
+export type DiagrammKennzahl =
+  | "auslastung"
+  | "einAuszuege"
+  | "kassenstand"
+  | "kasseBewegung"
+  | "aufgabenOffen"
+  | "aufgabenErledigt"
+  | "tagesberichte"
+  | "kostenuebernahmenAmt"
+  | "kostenuebernahmenRest";
+
+export type DiagrammArt = "zahl" | "linie" | "flaeche" | "saeulen" | "balken" | "anteile" | "ring" | "tacho" | "tabelle";
+export const DIAGRAMM_ART_LABEL: Record<DiagrammArt, string> = {
+  zahl: "Zahl mit Verlauf",
+  linie: "Linie",
+  flaeche: "Fläche",
+  saeulen: "Säulen",
+  balken: "Balken",
+  anteile: "Anteile",
+  ring: "Ring",
+  tacho: "Tacho",
+  tabelle: "Tabelle",
+};
+export const DIAGRAMM_ARTEN: DiagrammArt[] = ["zahl", "linie", "flaeche", "saeulen", "balken", "anteile", "ring", "tacho", "tabelle"];
+
+/** Schritte folgen dem Zeitraum: 30 Tage je Tag, 3 Monate je Woche, sonst je Monat. */
+export type DiagrammZeitraum = "30t" | "3m" | "12m" | "jahr";
+export const DIAGRAMM_ZEITRAUM_LABEL: Record<DiagrammZeitraum, string> = {
+  "30t": "30 Tage, je Tag",
+  "3m": "3 Monate, je Woche",
+  "12m": "12 Monate, je Monat",
+  jahr: "Dieses Jahr, je Monat",
+};
+export type DiagrammSchritt = "tag" | "woche" | "monat";
+export const DIAGRAMM_SCHRITT: Record<DiagrammZeitraum, DiagrammSchritt> = { "30t": "tag", "3m": "woche", "12m": "monat", jahr: "monat" };
+
+export type DiagrammAufteilung = "keine" | "haus" | "person" | "amt";
+export const DIAGRAMM_AUFTEILUNG_LABEL: Record<DiagrammAufteilung, string> = {
+  keine: "Nicht aufteilen",
+  haus: "Je Haus",
+  person: "Je Person",
+  amt: "Je Amt",
+};
+
+export type DiagrammEinheit = "prozent" | "anzahl" | "cent";
+
+/** "verlauf": Werte je Schritt ueber die Zeit. "stand": wie es heute aussieht, aufgeteilt. */
+export type DiagrammForm = "verlauf" | "stand";
+
+export interface DiagrammEinstellung {
+  kennzahl: DiagrammKennzahl;
+  art: DiagrammArt;
+  zeitraum?: DiagrammZeitraum;
+  aufteilung?: DiagrammAufteilung;
+  /** Gestrichelt dasselbe ein Jahr frueher; nur bei Verlaeufen ohne Aufteilung. */
+  vorjahr?: boolean;
+  /** Werte am Ende der Linie bzw. am Balken. */
+  beschriftung?: boolean;
+}
+
+export interface KennzahlBeschreibung {
+  label: string;
+  beschreibung: string;
+  einheit: DiagrammEinheit;
+  recht: { modul: string; aktion: string };
+  /** Arten, die zu den Daten passen; die erste ist die Vorgabe. */
+  arten: DiagrammArt[];
+  aufteilungen: DiagrammAufteilung[];
+  /** Ob die Art einen Verlauf zeigt (sonst den Stand von heute). */
+  form: (art: DiagrammArt) => DiagrammForm;
+  /** Warum eine Art nicht passt -- steht in der Auswahl neben der gestrichelten Art. */
+  warumNicht?: string;
+}
+
+const VERLAUF_ARTEN: DiagrammArt[] = ["zahl", "linie", "flaeche", "saeulen", "tabelle"];
+const immer = (f: DiagrammForm) => () => f;
+
+export const KENNZAHLEN: Record<DiagrammKennzahl, KennzahlBeschreibung> = {
+  auslastung: {
+    label: "Auslastung",
+    beschreibung: "Belegte Plätze im Verhältnis zu allen. Als Verlauf in Prozent, als Anteile, Ring oder Tacho der Stand von heute.",
+    einheit: "prozent",
+    recht: { modul: "zimmer", aktion: "ansehen" },
+    arten: ["zahl", "linie", "flaeche", "saeulen", "anteile", "ring", "tacho", "tabelle"],
+    aufteilungen: ["keine", "haus"],
+    form: (a) => (a === "anteile" || a === "ring" || a === "tacho" ? "stand" : "verlauf"),
+  },
+  einAuszuege: {
+    label: "Ein- und Auszüge",
+    beschreibung: "Wie viele Menschen je Schritt eingezogen und ausgezogen sind.",
+    einheit: "anzahl",
+    recht: { modul: "zimmer", aktion: "ansehen" },
+    arten: ["saeulen", "linie", "tabelle"],
+    aufteilungen: ["keine"],
+    form: immer("verlauf"),
+    warumNicht: "Zwei Reihen über die Zeit passen nicht in ein Ganzes.",
+  },
+  kassenstand: {
+    label: "Kassenstand Haus-Kasse",
+    beschreibung: "Stand der Haus-Kasse am Ende jedes Schritts. Klientengelder zählen nicht mit.",
+    einheit: "cent",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    arten: ["flaeche", "zahl", "linie", "tabelle"],
+    aufteilungen: ["keine", "haus"],
+    form: immer("verlauf"),
+    warumNicht: "Ein Kassenstand ist kein Teil eines Ganzen.",
+  },
+  kasseBewegung: {
+    label: "Einnahmen und Ausgaben",
+    beschreibung: "Summe der Einnahmen und Ausgaben der Haus-Kasse je Schritt, ohne stornierte Buchungen.",
+    einheit: "cent",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    arten: ["saeulen", "linie", "tabelle"],
+    aufteilungen: ["keine"],
+    form: immer("verlauf"),
+    warumNicht: "Einnahmen und Ausgaben über die Zeit sind kein Ganzes.",
+  },
+  aufgabenOffen: {
+    label: "Offene Aufgaben",
+    beschreibung: "Offene Aufgaben mit Ort, davon überfällig. Je Haus oder, mit „Aufgaben koordinieren“, je Person.",
+    einheit: "anzahl",
+    recht: { modul: "aufgaben", aktion: "ansehen" },
+    arten: ["balken", "zahl", "ring", "tabelle"],
+    aufteilungen: ["haus", "person", "keine"],
+    form: immer("stand"),
+    warumNicht: "Der Stand von heute hat keinen Verlauf.",
+  },
+  aufgabenErledigt: {
+    label: "Erledigte Aufgaben",
+    beschreibung: "Wie viele Aufgaben mit Ort je Schritt erledigt wurden.",
+    einheit: "anzahl",
+    recht: { modul: "aufgaben", aktion: "ansehen" },
+    arten: VERLAUF_ARTEN,
+    aufteilungen: ["keine", "haus"],
+    form: immer("verlauf"),
+    warumNicht: "Ein Verlauf über die Zeit ist kein Teil eines Ganzen.",
+  },
+  tagesberichte: {
+    label: "Geschriebene Tagesberichte",
+    beschreibung: "Wie viele Tagesberichte je Schritt geschrieben wurden.",
+    einheit: "anzahl",
+    recht: { modul: "tagesberichte", aktion: "ansehen" },
+    arten: VERLAUF_ARTEN,
+    aufteilungen: ["keine", "haus"],
+    form: immer("verlauf"),
+    warumNicht: "Ein Verlauf über die Zeit ist kein Teil eines Ganzen.",
+  },
+  kostenuebernahmenAmt: {
+    label: "Kostenübernahmen nach Amt",
+    beschreibung: "Laufende Kostenübernahmen der Bewohner:innen, nach Amt gezählt.",
+    einheit: "anzahl",
+    recht: { modul: "kostenuebernahmen", aktion: "ansehen" },
+    arten: ["ring", "balken", "tabelle"],
+    aufteilungen: ["amt"],
+    form: immer("stand"),
+    warumNicht: "Eine Aufteilung nach Amt hat keinen Verlauf.",
+  },
+  kostenuebernahmenRest: {
+    label: "Kostenübernahmen nach Restlaufzeit",
+    beschreibung: "Laufende Kostenübernahmen der Bewohner:innen, nach verbleibender Zeit gruppiert.",
+    einheit: "anzahl",
+    recht: { modul: "kostenuebernahmen", aktion: "ansehen" },
+    arten: ["balken", "ring", "tabelle"],
+    aufteilungen: ["keine"],
+    form: immer("stand"),
+    warumNicht: "Eine Gruppierung nach Restlaufzeit hat keinen Verlauf.",
+  },
+};
+export const DIAGRAMM_KENNZAHLEN = Object.keys(KENNZAHLEN) as DiagrammKennzahl[];
+
+/** Ring nur bis fuenf Teile (Konzept, Entscheidung 11): darueber sind Balken genauer. */
+export const RING_HOECHSTENS = 5;
+/** Hoechstens vier Reihen; der Rest wird zu "Übrige". */
+export const DIAGRAMM_REIHEN_HOECHSTENS = 4;
+
+export function diagrammVorgabe(kennzahl: DiagrammKennzahl): DiagrammEinstellung {
+  const k = KENNZAHLEN[kennzahl];
+  // Ein Stand von heute hat keinen Zeitraum; der Server lehnt ihn dort ab.
+  const verlauf = k.form(k.arten[0]) === "verlauf";
+  return { kennzahl, art: k.arten[0], ...(verlauf ? { zeitraum: "12m" as const } : {}), aufteilung: k.aufteilungen[0] };
+}
+
+export interface DiagrammReihe {
+  name: string;
+  werte: number[];
+  /** Sammelreihe aus allem jenseits der vierten: grau statt Reihenfarbe. */
+  uebrige?: boolean;
+}
+
+export interface DiagrammDatenDto {
+  kennzahl: DiagrammKennzahl;
+  einheit: DiagrammEinheit;
+  form: DiagrammForm;
+  schritt: DiagrammSchritt | null;
+  /** Verlauf: Beginn jedes Schritts als ISO-Datum. Stand: Namen der Teile (Haus, Person, Amt). */
+  kategorien: string[];
+  reihen: DiagrammReihe[];
+  /** Dasselbe ein Jahr frueher, an denselben Kategorien. */
+  vorjahr: number[] | null;
+  /** Bei Anteilen und Tacho: das Ganze je Kategorie bzw. insgesamt (Plaetze). */
+  gesamt: number[] | null;
+  /** Kein Recht fuer die Kennzahl: das Widget zeigt einen Hinweis statt Zahlen. */
+  ohneRecht?: boolean;
 }
