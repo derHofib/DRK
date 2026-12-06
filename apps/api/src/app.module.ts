@@ -18,6 +18,7 @@ import { KostenuebernahmeModule } from "./kostenuebernahmen/kostenuebernahme.mod
 import { RechnungModule } from "./rechnungen/rechnung.module";
 import { TagesberichtModule } from "./tagesberichte/tagesbericht.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { StartseiteModule } from "./startseite/startseite.module";
 import { AufgabeModule } from "./aufgaben/aufgabe.module";
 import { FreigabeModule } from "./freigaben/freigabe.module";
 import { AnwaerterModule } from "./anwaerter/anwaerter.module";
@@ -74,6 +75,7 @@ import { KlientExportModule } from "./klient-export/klient-export.module";
     RechnungModule,
     TagesberichtModule,
     DashboardModule,
+    StartseiteModule,
     AufgabeModule,
     FreigabeModule,
     AnwaerterModule,

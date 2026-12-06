@@ -6094,3 +6094,411 @@ export const KLIENT_EXPORT_FORMAT_LABEL: Record<KlientExportFormat, string> = {
   zip: "ZIP-Ordner",
   pdf: "Eine PDF-Datei",
 };
+
+// ---------------------------------------------------------------------------
+// Startseite "Heute": Widgets je Konto (Konzept Dashboard, 06.12.2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * Jede Kachel auf "Heute" ist eine Instanz eines dieser Typen. Ein Typ darf
+ * mehrfach auf der Seite stehen (z. B. Hauskasse je Haus einmal), deshalb
+ * traegt jede Instanz eine eigene id und eigene Einstellungen.
+ *
+ * Die Liste ist bewusst eine Code-Registry wie rechte/registry.ts: ein Widget
+ * kann nur zeigen, was hier mit seinem Recht steht. Einen freien
+ * Abfrage-Baukasten gibt es nicht (Entscheidung Dennis, 06.12.2026).
+ */
+export type StartseiteWidgetTyp =
+  | "ueberschrift"
+  | "auslastung"
+  | "freigaben"
+  | "meineAufgaben"
+  | "zuErledigen"
+  | "termine"
+  | "ohneTagesbericht"
+  | "kostenuebernahmen"
+  | "aufgabenImHaus"
+  | "aufgabenOhneZustaendige"
+  | "freieZimmer"
+  | "zimmerliste"
+  | "klientenliste"
+  | "hauskasse"
+  | "letzteBuchungen"
+  | "hzl"
+  | "rechnungen"
+  | "stornoantraege"
+  | "mitarbeitende";
+
+/** Klein zeigt eine Zahl, mittel die wichtigsten Zeilen, gross die Liste mit Einzelheiten. */
+export type WidgetGroesse = "S" | "M" | "L";
+export const WIDGET_GROESSE_LABEL: Record<WidgetGroesse, string> = { S: "Klein", M: "Mittel", L: "Groß" };
+
+export type WidgetGruppe = "arbeit" | "klienten" | "haus" | "geld" | "team" | "gestaltung";
+export const WIDGET_GRUPPE_LABEL: Record<WidgetGruppe, string> = {
+  arbeit: "Arbeit",
+  klienten: "Klient:innen",
+  haus: "Haus",
+  geld: "Geld",
+  team: "Team",
+  gestaltung: "Gestaltung",
+};
+
+/** Woher "Zu erledigen" seine Zeilen nimmt. Jede Quelle prueft ihr eigenes Recht. */
+export type ZuErledigenQuelle = "meineAufgaben" | "ohneZustaendige" | "freigaben" | "hzl" | "tagesberichte" | "kostenuebernahmen";
+export const ZU_ERLEDIGEN_QUELLEN: ZuErledigenQuelle[] = ["meineAufgaben", "ohneZustaendige", "freigaben", "hzl", "tagesberichte", "kostenuebernahmen"];
+export const ZU_ERLEDIGEN_QUELLE_LABEL: Record<ZuErledigenQuelle, string> = {
+  meineAufgaben: "Meine Aufgaben",
+  ohneZustaendige: "Aufgaben ohne Zuständige",
+  freigaben: "Freigaben, die ich entscheide",
+  hzl: "HZL-Auszahlungen der Woche",
+  tagesberichte: "Fehlende Tagesberichte",
+  kostenuebernahmen: "Kostenübernahmen, die bald enden",
+};
+
+/**
+ * "seite": folgt dem Standort-Filter oben auf Heute (Vorgabe).
+ * "alle": jedes Haus, das die Person sehen darf.
+ * "auswahl": feste Haeuser -- der Server schneidet sie mit der Standort-Sicht,
+ * eine Einstellung kann also nie mehr zeigen als erlaubt.
+ */
+export type WidgetStandortModus = "seite" | "alle" | "auswahl";
+export const WIDGET_STANDORT_MODUS_LABEL: Record<WidgetStandortModus, string> = {
+  seite: "Wie die Seite",
+  alle: "Alle meine",
+  auswahl: "Auswahl",
+};
+
+export type KuZeigen = "bald" | "ohne" | "laufend";
+export const KU_ZEIGEN_LABEL: Record<KuZeigen, string> = {
+  bald: "Endet bald",
+  ohne: "Bewohner:innen ohne Kostenübernahme",
+  laufend: "Alle laufenden",
+};
+
+export type TerminZeitraum = "heute" | "morgen" | "woche";
+export const TERMIN_ZEITRAUM_LABEL: Record<TerminZeitraum, string> = {
+  heute: "Heute",
+  morgen: "Heute und morgen",
+  woche: "Nächste 7 Tage",
+};
+
+/**
+ * Was an einem Widget einstellbar ist. Nur Kennungen und Zahlen, nie
+ * Klientendaten -- die Einstellungen liegen in der Datenbank am Konto und
+ * waeren sonst eine zweite, ungeschuetzte Kopie.
+ */
+export interface WidgetEinstellungen {
+  titel?: string;
+  standort?: { modus: WidgetStandortModus; ids?: string[] };
+  /** Ohne Tagesbericht: seit so vielen Tagen. Kostenübernahmen: endet in hoechstens so vielen Tagen. */
+  schwelleTage?: number;
+  zeigen?: KuZeigen[];
+  quellen?: ZuErledigenQuelle[];
+  zeitraum?: TerminZeitraum;
+  /** Hoechstens so viele Zeilen; fehlt = so viele, wie der Platz und die Daten hergeben. */
+  zeilen?: number;
+}
+
+export type WidgetEinstellungSchluessel = keyof WidgetEinstellungen;
+
+export interface StartseiteWidget {
+  id: string;
+  typ: StartseiteWidgetTyp;
+  /** Raster: x/w in Spalten (12), y/h in Zeilen (40px), halbe Zeilen erlaubt. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** null nur bei der Ueberschrift (hat keine Ausbaustufen). */
+  groesse: WidgetGroesse | null;
+  /** Reihenfolge auf dem Handy -- eigenstaendig, damit Umbauen am Rechner das Handy nicht durcheinanderbringt. */
+  handy: number;
+  einstellungen: WidgetEinstellungen;
+}
+
+export interface StartseiteDto {
+  widgets: StartseiteWidget[];
+  /** false = es gilt die Vorgabe, die Person hat noch nichts gespeichert. */
+  angepasst: boolean;
+  /** Typen, fuer die das Konto die Rechte hat -- nur die zeigt die Galerie. */
+  verfuegbar: StartseiteWidgetTyp[];
+}
+
+/** Daten je Widget-Instanz: nur die Teile, die dieses Widget braucht. */
+export interface StartseiteDatenDto {
+  widgets: Record<string, Partial<DashboardDto>>;
+}
+
+export interface WidgetBeschreibung {
+  label: string;
+  beschreibung: string;
+  gruppe: WidgetGruppe;
+  /** null = jede:r darf (eigene Aufgaben, eigene Termine, Gestaltung). */
+  recht: { modul: string; aktion: string } | null;
+  /** Rastermasse je Ausbaustufe; leer = keine Stufen (Ueberschrift). */
+  groessen: Partial<Record<WidgetGroesse, { w: number; h: number }>>;
+  einstellungen: WidgetEinstellungSchluessel[];
+}
+
+export const STARTSEITE_HOECHSTENS = 24;
+export const SCHWELLE_TAGESBERICHT = [1, 2, 3, 7, 14] as const;
+export const SCHWELLE_KOSTENUEBERNAHME = [30, 60, 90, 180] as const;
+export const WIDGET_ZEILEN = [3, 5, 8, 12, 20] as const;
+
+export const WIDGETS: Record<StartseiteWidgetTyp, WidgetBeschreibung> = {
+  ueberschrift: {
+    label: "Überschrift",
+    beschreibung: "Gliedert die Seite, zum Beispiel „Überblick“ oder „Kasse“.",
+    gruppe: "gestaltung",
+    recht: null,
+    groessen: {},
+    einstellungen: ["titel"],
+  },
+  auslastung: {
+    label: "Auslastung",
+    beschreibung: "Belegte und freie Plätze, klein als Zahl, mittel als Tacho.",
+    gruppe: "haus",
+    recht: { modul: "zimmer", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 4 } },
+    einstellungen: ["titel", "standort"],
+  },
+  freigaben: {
+    label: "Freigaben",
+    beschreibung: "Was auf deine Entscheidung wartet: Storno, Spartopf, Vertretung und mehr.",
+    gruppe: "arbeit",
+    recht: null,
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 7 }, L: { w: 8, h: 8 } },
+    einstellungen: ["titel", "zeilen"],
+  },
+  meineAufgaben: {
+    label: "Meine Aufgaben",
+    beschreibung: "Was bei dir liegt, nach Fristen.",
+    gruppe: "arbeit",
+    recht: null,
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 7 }, L: { w: 6, h: 10 } },
+    einstellungen: ["titel", "zeilen"],
+  },
+  zuErledigen: {
+    label: "Zu erledigen",
+    beschreibung: "Aufgaben, Freigaben und Fristen in einer Liste.",
+    gruppe: "arbeit",
+    recht: null,
+    groessen: { M: { w: 6, h: 12 }, L: { w: 8, h: 15 } },
+    einstellungen: ["titel", "standort", "quellen"],
+  },
+  termine: {
+    label: "Termine",
+    beschreibung: "Deine Termine heute, morgen oder in der Woche.",
+    gruppe: "arbeit",
+    recht: null,
+    groessen: { S: { w: 3, h: 3 }, M: { w: 4, h: 5 }, L: { w: 6, h: 8 } },
+    einstellungen: ["titel", "zeitraum", "zeilen"],
+  },
+  ohneTagesbericht: {
+    label: "Ohne Tagesbericht",
+    beschreibung: "Bei wem seit einigen Tagen kein Bericht geschrieben wurde.",
+    gruppe: "klienten",
+    recht: { modul: "tagesberichte", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 7 }, L: { w: 6, h: 8 } },
+    einstellungen: ["titel", "standort", "schwelleTage", "zeilen"],
+  },
+  kostenuebernahmen: {
+    label: "Kostenübernahmen",
+    beschreibung: "Was bald ausläuft und wer gar keine hat.",
+    gruppe: "klienten",
+    recht: { modul: "kostenuebernahmen", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 8 }, L: { w: 8, h: 8 } },
+    einstellungen: ["titel", "standort", "zeigen", "schwelleTage", "zeilen"],
+  },
+  aufgabenImHaus: {
+    label: "Aufgaben im Haus",
+    beschreibung: "Offene und überfällige Aufgaben je Haus und Person.",
+    gruppe: "team",
+    recht: { modul: "aufgaben", aktion: "koordinieren" },
+    groessen: { M: { w: 4, h: 6 }, L: { w: 12, h: 6 } },
+    einstellungen: ["titel", "standort"],
+  },
+  aufgabenOhneZustaendige: {
+    label: "Aufgaben ohne Zuständige",
+    beschreibung: "Offene Aufgaben an Haus, Raum oder Zimmer, die noch niemand hat.",
+    gruppe: "haus",
+    recht: { modul: "aufgaben", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 7 } },
+    einstellungen: ["titel", "standort", "zeilen"],
+  },
+  freieZimmer: {
+    label: "Freie Zimmer",
+    beschreibung: "Wo gerade ein Platz frei ist.",
+    gruppe: "haus",
+    recht: { modul: "zimmer", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 8 } },
+    einstellungen: ["titel", "standort", "zeilen"],
+  },
+  zimmerliste: {
+    label: "Zimmerliste",
+    beschreibung: "Wer in welchem Zimmer wohnt.",
+    gruppe: "haus",
+    recht: { modul: "zimmer", aktion: "ansehen" },
+    groessen: { M: { w: 6, h: 8 }, L: { w: 8, h: 8 } },
+    einstellungen: ["titel", "standort"],
+  },
+  klientenliste: {
+    label: "Klient:innen-Liste",
+    beschreibung: "Schneller Sprung in die Akte.",
+    gruppe: "klienten",
+    recht: { modul: "klienten", aktion: "ansehen" },
+    groessen: { M: { w: 6, h: 8 }, L: { w: 12, h: 8 } },
+    einstellungen: ["titel", "standort"],
+  },
+  hauskasse: {
+    label: "Hauskasse",
+    beschreibung: "Stand der Haus- und Klientengelder.",
+    gruppe: "geld",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 6 } },
+    einstellungen: ["titel", "standort"],
+  },
+  letzteBuchungen: {
+    label: "Letzte Buchungen",
+    beschreibung: "Die jüngsten Buchungen im Kassenbuch.",
+    gruppe: "geld",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    groessen: { M: { w: 6, h: 6 }, L: { w: 8, h: 6 } },
+    einstellungen: ["titel", "standort", "zeilen"],
+  },
+  hzl: {
+    label: "HZL diese Woche",
+    beschreibung: "Wie viele HZL-Auszahlungen der Woche erledigt sind.",
+    gruppe: "geld",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 } },
+    einstellungen: ["titel", "standort"],
+  },
+  rechnungen: {
+    label: "Offene Rechnungen",
+    beschreibung: "Anzahl und Summe der offenen Rechnungen.",
+    gruppe: "geld",
+    recht: { modul: "rechnungen", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 } },
+    einstellungen: ["titel", "standort"],
+  },
+  stornoantraege: {
+    label: "Storno-Anträge",
+    beschreibung: "Wie viele Storno-Anträge auf eine Entscheidung warten.",
+    gruppe: "geld",
+    recht: { modul: "kassenbuch", aktion: "ansehen" },
+    groessen: { S: { w: 2, h: 4 } },
+    einstellungen: ["titel", "standort"],
+  },
+  mitarbeitende: {
+    label: "Mitarbeitende",
+    beschreibung: "Aktive Konten und offene Passwort-Anfragen.",
+    gruppe: "team",
+    recht: { modul: "mitarbeitende", aktion: "ansehen" },
+    groessen: { S: { w: 4, h: 3 } },
+    einstellungen: ["titel", "standort"],
+  },
+};
+
+export const WIDGET_TYPEN = Object.keys(WIDGETS) as StartseiteWidgetTyp[];
+
+/** Kleinste erlaubte Masse: die kleinste Ausbaustufe (Ueberschrift: 2 Spalten, halbe Kennzahl hoch). */
+export function widgetMindestmass(typ: StartseiteWidgetTyp): { w: number; h: number } {
+  const stufen = Object.values(WIDGETS[typ].groessen);
+  if (stufen.length === 0) return { w: 2, h: 1.5 };
+  return { w: Math.min(...stufen.map((s) => s.w)), h: Math.min(...stufen.map((s) => s.h)) };
+}
+
+/**
+ * Ausbaustufe zu einer frei gezogenen Breite: die groesste Stufe, die in die
+ * Breite passt. So rastet ein Widget beim Ziehen an der Ecke auf der Stufe
+ * ein, deren Inhalt auch Platz hat.
+ */
+export function groesseZuBreite(typ: StartseiteWidgetTyp, w: number): WidgetGroesse | null {
+  const stufen = (["S", "M", "L"] as WidgetGroesse[]).filter((g) => WIDGETS[typ].groessen[g]);
+  if (stufen.length === 0) return null;
+  const passend = stufen.filter((g) => WIDGETS[typ].groessen[g]!.w <= w);
+  return passend.length > 0 ? passend[passend.length - 1] : stufen[0];
+}
+
+/** Die erste Ausbaustufe eines Typs, die es gibt -- fuer neu hinzugefuegte Widgets die mittlere, wenn vorhanden. */
+export function standardGroesse(typ: StartseiteWidgetTyp): WidgetGroesse | null {
+  const g = WIDGETS[typ].groessen;
+  return g.M ? "M" : g.S ? "S" : g.L ? "L" : null;
+}
+
+const W = (
+  id: string,
+  typ: StartseiteWidgetTyp,
+  groesse: WidgetGroesse | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  handy: number,
+  einstellungen: WidgetEinstellungen = {},
+): StartseiteWidget => ({ id, typ, groesse, x, y, w, h, handy, einstellungen });
+
+/**
+ * Die Vorgabe fuer alle, die noch nichts angepasst haben. Aufbau wie das
+ * fruehere feste Heute (Kennzahlen -- heutige Arbeit -- Belegung -- Kasse),
+ * mit zwei Aenderungen aus dem Konzept: "Plaetze belegt" und der Tacho sind
+ * ein Widget (Auslastung), und die freie Stelle traegt die Freigaben.
+ * Vorlagen je Rang kommen in Stufe 4; bis dahin gilt diese fuer alle.
+ */
+export const STANDARD_STARTSEITE: StartseiteWidget[] = [
+  W("std-ueberblick", "ueberschrift", null, 0, 0, 12, 1.5, 0, { titel: "Überblick" }),
+  W("std-auslastung", "auslastung", "M", 0, 1.5, 4, 4, 1),
+  W("std-freigaben", "freigaben", "S", 4, 1.5, 2, 4, 2),
+  W("std-hzl", "hzl", "S", 6, 1.5, 2, 4, 3),
+  W("std-rechnungen", "rechnungen", "S", 8, 1.5, 2, 4, 4),
+  W("std-storno", "stornoantraege", "S", 10, 1.5, 2, 4, 5),
+  W("std-heute", "ueberschrift", null, 0, 5.5, 12, 1.5, 6, { titel: "Heute" }),
+  W("std-zu-erledigen", "zuErledigen", "L", 0, 7, 8, 15, 8),
+  W("std-meine-aufgaben", "meineAufgaben", "M", 8, 7, 4, 7, 7),
+  W("std-termine", "termine", "M", 8, 14, 4, 5, 9),
+  W("std-mitarbeitende", "mitarbeitende", "S", 8, 19, 4, 3, 10),
+  W("std-im-haus", "aufgabenImHaus", "L", 0, 22, 12, 6, 11),
+  W("std-belegung", "ueberschrift", null, 0, 28, 12, 1.5, 12, { titel: "Belegung" }),
+  W("std-freie-zimmer", "freieZimmer", "M", 0, 29.5, 4, 8, 13),
+  W("std-zimmerliste", "zimmerliste", "L", 4, 29.5, 8, 8, 14),
+  W("std-klientenliste", "klientenliste", "L", 0, 37.5, 12, 8, 15),
+  W("std-kasse", "ueberschrift", null, 0, 45.5, 12, 1.5, 16, { titel: "Kasse" }),
+  W("std-hauskasse", "hauskasse", "M", 0, 47, 4, 6, 17),
+  W("std-buchungen", "letzteBuchungen", "L", 4, 47, 8, 6, 18),
+];
+
+/** Kurzbeschreibung der aktuellen Einstellungen fuer die leise Zeile unter dem Titel. */
+export function widgetEinstellungText(
+  w: Pick<StartseiteWidget, "typ" | "einstellungen">,
+  standortName: (id: string) => string | undefined,
+): string {
+  const e = w.einstellungen;
+  const def = WIDGETS[w.typ];
+  const teile: string[] = [];
+  if (def.einstellungen.includes("standort")) {
+    const s = e.standort ?? { modus: "seite" as const };
+    if (s.modus === "alle") teile.push("Alle meine Häuser");
+    else if (s.modus === "auswahl") {
+      const namen = (s.ids ?? []).map(standortName).filter((n): n is string => !!n);
+      teile.push(namen.length === 0 ? "Kein Haus gewählt" : namen.length <= 2 ? namen.join(", ") : `${namen.length} Häuser`);
+    }
+  }
+  if (w.typ === "ohneTagesbericht") {
+    const t = e.schwelleTage ?? 7;
+    teile.push(`älter als ${t} ${t === 1 ? "Tag" : "Tage"}`);
+  }
+  if (w.typ === "kostenuebernahmen") {
+    const z = e.zeigen ?? ["bald", "ohne", "laufend"];
+    if (!z.includes("laufend")) {
+      const t = e.schwelleTage ?? 90;
+      const was = [z.includes("bald") ? `endet in ${t} Tagen` : null, z.includes("ohne") ? "fehlt" : null].filter(Boolean);
+      if (was.length) teile.push(was.join(" oder "));
+    }
+  }
+  if (w.typ === "termine") teile.push(TERMIN_ZEITRAUM_LABEL[e.zeitraum ?? "heute"]);
+  if (w.typ === "zuErledigen" && e.quellen && e.quellen.length < ZU_ERLEDIGEN_QUELLEN.length) {
+    teile.push(e.quellen.length === 0 ? "keine Quelle gewählt" : e.quellen.map((q) => ZU_ERLEDIGEN_QUELLE_LABEL[q]).join(", "));
+  }
+  return teile.join(" · ");
+}
