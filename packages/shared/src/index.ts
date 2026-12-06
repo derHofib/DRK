@@ -6496,7 +6496,8 @@ export function widgetEinstellungText(
       if (was.length) teile.push(was.join(" oder "));
     }
   }
-  if (w.typ === "termine") teile.push(TERMIN_ZEITRAUM_LABEL[e.zeitraum ?? "heute"]);
+  // "Heute" ist die Vorgabe und steht schon im Inhalt ("Heute keine Termine").
+  if (w.typ === "termine" && e.zeitraum && e.zeitraum !== "heute") teile.push(TERMIN_ZEITRAUM_LABEL[e.zeitraum]);
   if (w.typ === "zuErledigen" && e.quellen && e.quellen.length < ZU_ERLEDIGEN_QUELLEN.length) {
     teile.push(e.quellen.length === 0 ? "keine Quelle gewählt" : e.quellen.map((q) => ZU_ERLEDIGEN_QUELLE_LABEL[q]).join(", "));
   }

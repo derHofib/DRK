@@ -107,6 +107,9 @@ import type {
   BelegungsverlaufEintragDto,
   BenutzerListEintragDto,
   DashboardDto,
+  StartseiteDto,
+  StartseiteDatenDto,
+  StartseiteWidget,
   DelegationDto,
   StandortSichtVorschauDto,
   HilfeplanDto,
@@ -621,6 +624,15 @@ export function abonniereChatEreignisse(onEreignis: (e: ChatEreignis) => void): 
 
 export const api = {
   dashboard: (standortId?: string) => request<DashboardDto>(`/dashboard${standortId ? `?standortId=${standortId}` : ""}`),
+
+  // Startseite "Heute" am Konto (Migration 0099). Die Daten kommen in einem
+  // Aufruf fuer alle Widgets: die Drossel zaehlt 100 Anfragen je Minute.
+  startseite: () => request<StartseiteDto>("/startseite"),
+  startseiteSpeichern: (widgets: StartseiteWidget[]) =>
+    request<StartseiteDto>("/startseite", { method: "PUT", body: JSON.stringify({ widgets }) }),
+  startseiteZuruecksetzen: () => request<StartseiteDto>("/startseite", { method: "DELETE" }),
+  startseiteDaten: (standortId?: string) =>
+    request<StartseiteDatenDto>(`/startseite/daten${standortId ? `?standortId=${standortId}` : ""}`),
 
   login: (payload: LoginRequest) =>
     request<LoginResponse>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),

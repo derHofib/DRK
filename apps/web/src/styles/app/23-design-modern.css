@@ -103,7 +103,8 @@
 [data-design="modern"] .zv-kb-konten,
 [data-design="modern"] .zv-kb-hauskasse,
 [data-design="modern"] .zv-team-karte,
-[data-design="modern"] .zv-regel-karte {
+[data-design="modern"] .zv-regel-karte,
+[data-design="modern"] .zv-handy-eintrag {
   border-color: transparent;
   box-shadow: var(--zv-shadow-1);
 }
