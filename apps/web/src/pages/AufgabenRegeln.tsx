@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AufgabeAusloeser,
+  AufgabeAusloeserArt,
+  AufgabeNachfassenAn,
   AufgabePrioritaet,
   AufgabeRegelDto,
   AufgabeRegelEingabe,
@@ -8,11 +10,13 @@ import type {
   AufgabeRegelProbeDto,
   AufgabeRegelVorlageDto,
   BenutzerListEintragDto,
+  FormularVerwaltungDto,
   StandortDto,
 } from "@zimmerakte/shared";
 import {
   AUFGABE_ABSTAND_EINHEIT_LABEL,
   AUFGABE_AUSLOESER,
+  AUFGABE_AUSLOESER_ART_LABEL,
   AUFGABE_PLATZHALTER,
   AUFGABE_PRIORITAET_LABEL,
   AUFGABE_REGEL_EMPFAENGER_LABEL,
@@ -45,9 +49,46 @@ const LEERE_REGEL: AufgabeRegelEingabe = {
   faelligBezug: "anlage",
   faelligTage: 7,
   nachholen: true,
+  formularId: null,
+  zeitplanAb: null,
+  nachfassenTage: null,
+  nachfassenAn: null,
 };
 
-const ROLLEN: AufgabeRegelEmpfaenger[] = ["bezugsbetreuung", "einrichtungsleitung", "bereichsleitung", "team", "person"];
+const ROLLEN: AufgabeRegelEmpfaenger[] = ["bezugsbetreuung", "beteiligt", "einrichtungsleitung", "bereichsleitung", "team", "person"];
+
+const ARTEN: AufgabeAusloeserArt[] = ["frist", "ereignis", "ueberwachung", "zeitplan"];
+
+/** Erster Tag des nächsten Monats -- Startwert für Zeitpläne (Vorlage Rauchmelder). */
+function ersterNaechsterMonat(): string {
+  const d = new Date();
+  const n = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+/**
+ * Was zu einem Auslöser nicht passt, fällt beim Wechsel weg -- dieselbe
+ * Regel wie normalisiere() im Server, damit Editor und Gespeichertes nie
+ * auseinanderlaufen. Nur Frist kennt "vor", Nachholen und den Stichtag als
+ * Fälligkeit; Überwachung und Zeitplan brauchen einen Abstand ab 1.
+ */
+export function passeAnAusloeser(r: AufgabeRegelEingabe): AufgabeRegelEingabe {
+  const info = AUFGABE_AUSLOESER[r.ausloeser];
+  const n = { ...r };
+  if (info.art !== "frist") {
+    n.richtung = "nach";
+    n.nachholen = false;
+    n.faelligBezug = "anlage";
+    n.faelligTage = Math.abs(n.faelligTage);
+  }
+  if ((info.art === "ueberwachung" || info.art === "zeitplan") && n.abstandWert < 1) n.abstandWert = 1;
+  n.zeitplanAb = info.art === "zeitplan" ? (n.zeitplanAb ?? ersterNaechsterMonat()) : null;
+  if (!info.formular) n.formularId = null;
+  let empf = n.empfaenger.filter((x) => (x !== "beteiligt" || info.beteiligt) && (x !== "bezugsbetreuung" || info.klient));
+  if (empf.length === 0) empf = [info.klient ? "bezugsbetreuung" : "einrichtungsleitung"];
+  n.empfaenger = empf;
+  return n;
+}
 
 function grossAnfang(t: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
@@ -61,14 +102,23 @@ const PLATZHALTER_LABEL = Object.fromEntries(AUFGABE_PLATZHALTER.map((p) => [p.s
  * Editor und Übersicht nie verschieden formulieren.
  */
 export function regelSatz(r: AufgabeRegelEingabe, personName: string | null): string {
-  const wann = grossAnfang(aufgabeRegelAbstandText(r));
+  const art = AUFGABE_AUSLOESER[r.ausloeser].art;
+  // Ereignis und Überwachung beginnen mit einem Nebensatz ("Sobald …
+  // angelegt wurde, bekommt …") -- der braucht das Komma.
+  const komma = art === "ereignis" || art === "ueberwachung" ? "," : "";
+  const wann = grossAnfang(aufgabeRegelAbstandText(r)) + komma;
   const titel = fuellePlatzhalter(r.titel || "…", PLATZHALTER_LABEL);
   const faellig = `Sie ist ${aufgabeRegelFaelligText(r)} fällig.`;
-  if (r.empfaenger.includes("team")) return `${wann} entsteht die Aufgabe „${titel}“ für das Team der Einrichtung. ${faellig}`;
-  const wer = aufgabeRegelEmpfaengerText(r.empfaenger, personName);
+  const nachfassen =
+    r.nachfassenTage && r.nachfassenAn
+      ? ` Ist sie ${r.nachfassenTage} ${r.nachfassenTage === 1 ? "Tag" : "Tage"} überfällig, kommt die ${AUFGABE_REGEL_EMPFAENGER_LABEL[r.nachfassenAn]} dazu.`
+      : "";
+  const ende = art === "ueberwachung" ? " Ist die Ursache behoben, erledigt sie sich von selbst." : "";
+  if (r.empfaenger.includes("team")) return `${wann} entsteht die Aufgabe „${titel}“ für das Team der Einrichtung. ${faellig}${nachfassen}${ende}`;
+  const wer = aufgabeRegelEmpfaengerText(r.empfaenger, personName, r.ausloeser);
   const mehrere = r.empfaenger.length > 1;
   const wie = mehrere ? (r.jePerson ? " je eine eigene Aufgabe" : " gemeinsam die Aufgabe") : " die Aufgabe";
-  return `${wann} ${mehrere ? "bekommen" : "bekommt"} ${wer}${wie} „${titel}“. ${faellig}`;
+  return `${wann} ${mehrere ? "bekommen" : "bekommt"} ${wer}${wie} „${titel}“. ${faellig}${nachfassen}${ende}`;
 }
 
 /**
@@ -193,7 +243,7 @@ export function AufgabenRegeln() {
           <ul className="zv-regel-vorlagen">
             {vorlagen.map((v) => (
               <li key={v.schluessel}>
-                <button type="button" className="zv-regel-vorlage" onClick={() => setEditor({ regel: null, eingabe: v.eingabe, vorlage: v.schluessel })}>
+                <button type="button" className="zv-regel-vorlage" onClick={() => setEditor({ regel: null, eingabe: passeAnAusloeser({ ...v.eingabe, zeitplanAb: null }), vorlage: v.schluessel })}>
                   <strong>{v.name}</strong>
                   <span>{v.kurz}</span>
                   {genutzteVorlagen.has(v.schluessel) && <span className="zv-pill zv-pill-vergeben">schon übernommen</span>}
@@ -205,6 +255,19 @@ export function AufgabenRegeln() {
       )}
     </div>
   );
+}
+
+const LEER_PROBE: Record<AufgabeAusloeserArt, string> = {
+  frist: "Im Moment auf niemanden. Die Regel greift, sobald ein passendes Datum eingetragen ist.",
+  ereignis: "In der letzten Woche ist das nicht passiert. Die Regel greift beim nächsten Mal.",
+  ueberwachung: "Im Moment fehlt nichts. Die Regel greift, sobald etwas liegen bleibt.",
+  zeitplan: "Für die gewählten Einrichtungen steht kein Termin an.",
+};
+
+const TREFFER_DATUM: Record<AufgabeAusloeserArt, string> = { frist: "Datum", ereignis: "am", ueberwachung: "seit", zeitplan: "Termin" };
+
+function trefferName(f: AufgabeRegelProbeDto["faelle"][number]): string {
+  return f.klientName ?? f.personName ?? (f.zimmerNummer ? `Zimmer ${f.zimmerNummer}` : null) ?? f.standortName ?? "Ohne Bezug";
 }
 
 function RegelEditor({
@@ -225,6 +288,7 @@ function RegelEditor({
   const [gespeichert, setGespeichert] = useState<AufgabeRegelDto | null>(regel);
   const [standorte, setStandorte] = useState<StandortDto[]>([]);
   const [personen, setPersonen] = useState<BenutzerListEintragDto[]>([]);
+  const [formulare, setFormulare] = useState<FormularVerwaltungDto[]>([]);
   const [probe, setProbe] = useState<AufgabeRegelProbeDto | null>(null);
   const [probeFehler, setProbeFehler] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
@@ -237,6 +301,8 @@ function RegelEditor({
   useEffect(() => {
     api.standorteListe().then((l) => setStandorte(l.filter((s) => s.aktiv !== false))).catch(() => setStandorte([]));
     api.benutzerListe().then((l) => setPersonen([...l].sort((a, b) => a.name.localeCompare(b.name, "de")))).catch(() => setPersonen([]));
+    // Ohne Recht auf die Formularverwaltung bleibt nur "Alle Formulare".
+    api.formulare().then((l) => setFormulare(l.filter((f) => f.status !== "in_entwicklung"))).catch(() => setFormulare([]));
   }, []);
 
   const setze = <K extends keyof AufgabeRegelEingabe>(k: K, v: AufgabeRegelEingabe[K]) => setE((alt) => ({ ...alt, [k]: v }));
@@ -261,7 +327,7 @@ function RegelEditor({
   const personName = personen.find((p) => p.id === e.empfaengerBenutzerId)?.name ?? null;
   const beispielFall = probe?.faelle[0] ?? null;
   const beispielWerte = beispielFall
-    ? { klient: beispielFall.klientName, datum: beispielFall.stichtag, einrichtung: beispielFall.standortName }
+    ? { klient: beispielFall.klientName, datum: beispielFall.stichtag, einrichtung: beispielFall.standortName, person: beispielFall.personName }
     : PLATZHALTER_LABEL;
 
   function platzhalterEinfuegen(schluessel: string) {
@@ -324,14 +390,32 @@ function RegelEditor({
   }
 
   const faelligArt = e.faelligBezug === "anlage" ? "anlage" : e.faelligTage >= 0 ? "vor" : "nach";
-  const bezugKurz = AUFGABE_AUSLOESER[e.ausloeser].bezugText;
-  const ausloeserNachBereich = useMemo(() => {
-    const gruppen = new Map<string, AufgabeAusloeser[]>();
-    for (const [k, v] of Object.entries(AUFGABE_AUSLOESER) as [AufgabeAusloeser, (typeof AUFGABE_AUSLOESER)[AufgabeAusloeser]][]) {
-      gruppen.set(v.bereich, [...(gruppen.get(v.bereich) ?? []), k]);
-    }
-    return [...gruppen.entries()];
-  }, []);
+  const info = AUFGABE_AUSLOESER[e.ausloeser];
+  const bezugKurz = info.bezugText;
+  // Gruppen nach Art (Frist, Ereignis, Überwachung, Zeitplan), darin nach
+  // Bereich sortiert -- die Art entscheidet, wie die Satzzeile aussieht.
+  const ausloeserNachArt = useMemo(
+    () =>
+      ARTEN.map((art) => [
+        art,
+        (Object.keys(AUFGABE_AUSLOESER) as AufgabeAusloeser[])
+          .filter((k) => AUFGABE_AUSLOESER[k].art === art)
+          .sort((a, b) => AUFGABE_AUSLOESER[a].bereich.localeCompare(AUFGABE_AUSLOESER[b].bereich, "de")),
+      ] as const),
+    []
+  );
+  const einheitWahl = (form: "zaehl" | "dativ") => (
+    <select value={e.abstandEinheit} aria-label="Einheit" onChange={(x) => setze("abstandEinheit", x.target.value as AufgabeRegelEingabe["abstandEinheit"])}>
+      {(Object.keys(AUFGABE_ABSTAND_EINHEIT_LABEL) as AufgabeRegelEingabe["abstandEinheit"][]).map((k) => (
+        <option key={k} value={k}>
+          {e.abstandWert === 1 ? AUFGABE_ABSTAND_EINHEIT_LABEL[k].eins : form === "dativ" ? AUFGABE_ABSTAND_EINHEIT_LABEL[k].dativ : AUFGABE_ABSTAND_EINHEIT_LABEL[k].mehr}
+        </option>
+      ))}
+    </select>
+  );
+  const abstandFeld = (min: number) => (
+    <input type="number" min={min} max={365} value={e.abstandWert} aria-label="Abstand" onChange={(x) => setze("abstandWert", Math.max(min, Math.min(365, Number(x.target.value) || 0)))} />
+  );
   const mehrere = e.empfaenger.length > 1 && !e.empfaenger.includes("team");
 
   return (
@@ -381,37 +465,77 @@ function RegelEditor({
             <h4 id="regel-f1"><span className="zv-regel-nr">1</span>Wann soll die Aufgabe entstehen?</h4>
             <div className="zv-field">
               <label htmlFor="regel-ausloeser">Auslöser</label>
-              <select id="regel-ausloeser" value={e.ausloeser} onChange={(x) => setze("ausloeser", x.target.value as AufgabeAusloeser)}>
-                {ausloeserNachBereich.map(([bereich, liste]) => (
-                  <optgroup key={bereich} label={bereich}>
+              <select id="regel-ausloeser" value={e.ausloeser} onChange={(x) => setE((a) => passeAnAusloeser({ ...a, ausloeser: x.target.value as AufgabeAusloeser }))}>
+                {ausloeserNachArt.map(([art, liste]) => (
+                  <optgroup key={art} label={AUFGABE_AUSLOESER_ART_LABEL[art].label}>
                     {liste.map((a) => (
                       <option key={a} value={a}>
-                        {AUFGABE_AUSLOESER[a].label}
+                        {AUFGABE_AUSLOESER[a].bereich}: {AUFGABE_AUSLOESER[a].label}
                       </option>
                     ))}
                   </optgroup>
                 ))}
               </select>
+              <span className="zv-sub-inline">
+                {AUFGABE_AUSLOESER_ART_LABEL[info.art].label}. {AUFGABE_AUSLOESER_ART_LABEL[info.art].kurz}
+              </span>
             </div>
-            <div className="zv-field zv-regel-satzzeile">
-              <input type="number" min={0} max={365} value={e.abstandWert} aria-label="Abstand" onChange={(x) => setze("abstandWert", Math.max(0, Math.min(365, Number(x.target.value) || 0)))} />
-              <select value={e.abstandEinheit} aria-label="Einheit" onChange={(x) => setze("abstandEinheit", x.target.value as AufgabeRegelEingabe["abstandEinheit"])}>
-                {(Object.keys(AUFGABE_ABSTAND_EINHEIT_LABEL) as AufgabeRegelEingabe["abstandEinheit"][]).map((k) => (
-                  <option key={k} value={k}>
-                    {e.abstandWert === 1 ? AUFGABE_ABSTAND_EINHEIT_LABEL[k].eins : AUFGABE_ABSTAND_EINHEIT_LABEL[k].mehr}
-                  </option>
-                ))}
-              </select>
-              <select value={e.richtung} aria-label="vor oder nach" onChange={(x) => setze("richtung", x.target.value as "vor" | "nach")}>
-                <option value="vor">vor</option>
-                <option value="nach">nach</option>
-              </select>
-              <span>{bezugKurz}</span>
-            </div>
-            <label className="zv-checkbox-zeile">
-              <input type="checkbox" checked={e.nachholen} onChange={(x) => setze("nachholen", x.target.checked)} />
-              Nachholen, wenn das Datum kurzfristiger eingetragen wird. Die Aufgabe entsteht dann sofort.
-            </label>
+            {info.formular && (
+              <div className="zv-field">
+                <label htmlFor="regel-formular">Formular</label>
+                <select id="regel-formular" value={e.formularId ?? ""} onChange={(x) => setze("formularId", x.target.value || null)}>
+                  <option value="">Alle Formulare</option>
+                  {formulare.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {info.art === "frist" && (
+              <div className="zv-field zv-regel-satzzeile">
+                {abstandFeld(0)}
+                {einheitWahl("zaehl")}
+                <select value={e.richtung} aria-label="vor oder nach" onChange={(x) => setze("richtung", x.target.value as "vor" | "nach")}>
+                  <option value="vor">vor</option>
+                  <option value="nach">nach</option>
+                </select>
+                <span>{bezugKurz}</span>
+              </div>
+            )}
+            {info.art === "ereignis" && (
+              <div className="zv-field zv-regel-satzzeile">
+                {abstandFeld(0)}
+                {einheitWahl("zaehl")}
+                <span>{`nachdem ${bezugKurz}${e.abstandWert === 0 ? " (also sofort)" : ""}`}</span>
+              </div>
+            )}
+            {info.art === "ueberwachung" && (
+              <div className="zv-field zv-regel-satzzeile">
+                <span>Wenn seit</span>
+                {abstandFeld(1)}
+                {einheitWahl("dativ")}
+                <span>{bezugKurz}</span>
+              </div>
+            )}
+            {info.art === "zeitplan" && (
+              <div className="zv-field zv-regel-satzzeile">
+                <span>Alle</span>
+                {abstandFeld(1)}
+                {einheitWahl("zaehl")}
+                <span>ab dem</span>
+                <input type="date" aria-label="Erster Termin" value={e.zeitplanAb ?? ""} onChange={(x) => setze("zeitplanAb", x.target.value || null)} />
+              </div>
+            )}
+            {info.art === "frist" && (
+              <label className="zv-checkbox-zeile">
+                <input type="checkbox" checked={e.nachholen} onChange={(x) => setze("nachholen", x.target.checked)} />
+                Nachholen, wenn das Datum kurzfristiger eingetragen wird. Die Aufgabe entsteht dann sofort.
+              </label>
+            )}
+            {info.art === "ereignis" && <p className="zv-sub-inline">Es zählt nur, was nach dem Einschalten passiert, höchstens eine Woche zurück.</p>}
+            {info.art === "zeitplan" && <p className="zv-sub-inline">Für jede gewählte Einrichtung entsteht zum Termin eine eigene Aufgabe.</p>}
           </section>
 
           <section className="zv-regel-frage" aria-labelledby="regel-f2">
@@ -450,7 +574,7 @@ function RegelEditor({
             </div>
             <div className="zv-regel-platzhalter">
               <span className="zv-sub-inline">Platzhalter einfügen:</span>
-              {AUFGABE_PLATZHALTER.map((p) => (
+              {AUFGABE_PLATZHALTER.filter((p) => (p.schluessel !== "person" || info.beteiligt) && (p.schluessel !== "klient" || info.klient)).map((p) => (
                 <button key={p.schluessel} type="button" className="zv-regel-chip zv-regel-chip-klein" onMouseDown={(x) => x.preventDefault()} onClick={() => platzhalterEinfuegen(p.schluessel)}>
                   {p.label}
                 </button>
@@ -476,10 +600,10 @@ function RegelEditor({
           <section className="zv-regel-frage" aria-labelledby="regel-f4">
             <h4 id="regel-f4"><span className="zv-regel-nr">4</span>Wer bekommt sie?</h4>
             <div className="zv-regel-chips" role="group" aria-labelledby="regel-f4">
-              {ROLLEN.filter((r) => AUFGABE_AUSLOESER[e.ausloeser].klient || r !== "bezugsbetreuung").map((r) => (
+              {ROLLEN.filter((r) => (info.klient || r !== "bezugsbetreuung") && (info.beteiligt || r !== "beteiligt")).map((r) => (
                 <button key={r} type="button" className="zv-regel-chip" aria-pressed={e.empfaenger.includes(r)} onClick={() => rolleUmschalten(r)}>
                   {e.empfaenger.includes(r) && <IBestaetigen aria-hidden="true" />}
-                  {AUFGABE_REGEL_EMPFAENGER_LABEL[r]}
+                  {r === "beteiligt" && info.beteiligt ? grossAnfang(info.beteiligt.replace(/^die /, "")) : AUFGABE_REGEL_EMPFAENGER_LABEL[r]}
                 </button>
               ))}
             </div>
@@ -542,11 +666,40 @@ function RegelEditor({
                 }}
               >
                 <option value="anlage">Tage nach dem Anlegen</option>
-                <option value="vor">Tage vor {bezugKurz}</option>
-                <option value="nach">Tage nach {bezugKurz}</option>
+                {info.art === "frist" && <option value="vor">Tage vor {bezugKurz}</option>}
+                {info.art === "frist" && <option value="nach">Tage nach {bezugKurz}</option>}
               </select>
             </div>
             {e.faelligBezug === "stichtag" && <p className="zv-sub-inline">Wird das Datum verschoben, wandert die Frist offener Aufgaben mit.</p>}
+            <label className="zv-checkbox-zeile">
+              <input
+                type="checkbox"
+                checked={e.nachfassenTage !== null}
+                onChange={(x) => setE((a) => ({ ...a, nachfassenTage: x.target.checked ? 3 : null, nachfassenAn: x.target.checked ? "einrichtungsleitung" : null }))}
+              />
+              Nachfassen, wenn die Aufgabe liegen bleibt
+            </label>
+            {e.nachfassenTage !== null && (
+              <div className="zv-field zv-regel-satzzeile">
+                <span>Ist sie</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  aria-label="Tage überfällig"
+                  value={e.nachfassenTage}
+                  onChange={(x) => setze("nachfassenTage", Math.max(1, Math.min(90, Number(x.target.value) || 1)))}
+                />
+                <span>{e.nachfassenTage === 1 ? "Tag" : "Tage"} überfällig, kommt dazu:</span>
+                <select aria-label="Wer dazukommt" value={e.nachfassenAn ?? "einrichtungsleitung"} onChange={(x) => setze("nachfassenAn", x.target.value as AufgabeNachfassenAn)}>
+                  <option value="einrichtungsleitung">die Einrichtungsleitung</option>
+                  <option value="bereichsleitung">die Bereichsleitung</option>
+                </select>
+              </div>
+            )}
+            {e.nachfassenTage !== null && (
+              <p className="zv-sub-inline">Einmal je Aufgabe. Fehlt die Einrichtungsleitung, kommt die Bereichsleitung dazu. Wer schon zuständig ist, bleibt es.</p>
+            )}
           </section>
         </div>
 
@@ -584,18 +737,19 @@ function RegelEditor({
             </h4>
             {probeFehler && <p className="zv-feld-fehler">{probeFehler}</p>}
             {!probe ? (
-              <p className="zv-sub">Rechnet…</p>
+              // Bei einem Fehler steht die Meldung darüber; "Rechnet…" darunter hieße, es käme noch etwas.
+              !probeFehler && <p className="zv-sub">Rechnet…</p>
             ) : probe.faelle.length === 0 ? (
-              <p className="zv-sub">Im Moment auf niemanden. Die Regel greift, sobald ein passendes Datum eingetragen ist.</p>
+              <p className="zv-sub">{LEER_PROBE[info.art]}</p>
             ) : (
               <ul className="zv-regel-treffer">
                 {probe.faelle.map((f, i) => (
                   <li key={i}>
                     <div>
-                      <strong>{f.klientName ?? f.standortName}</strong>
+                      <strong>{trefferName(f)}</strong>
                       <span className="zv-sub-inline">
-                        {AUFGABE_AUSLOESER[e.ausloeser].label.replace(/ \(.*\)$/, "")} {formatDatum(f.stichtag)}
-                        {f.klientName && f.standortName ? ` · ${f.standortName}` : ""}
+                        {TREFFER_DATUM[info.art]} {formatDatum(f.stichtag)}
+                        {(f.klientName || f.personName || f.zimmerNummer) && f.standortName ? ` · ${f.standortName}` : ""}
                         {f.empfaengerNamen.length > 0 ? ` · ${f.empfaengerNamen.join(" + ")}` : " · Team"}
                       </span>
                     </div>

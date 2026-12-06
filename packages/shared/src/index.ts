@@ -1776,8 +1776,12 @@ export interface AufgabeDto {
   /** Gesetzt bei Aufgaben, die eine Aufgabenregel angelegt hat. */
   regelId: string | null;
   regelName: string | null;
+  /** Art des Auslösers der Regel: bei "ueberwachung" heißt entfallen "Ursache behoben". */
+  regelArt: AufgabeAusloeserArt | null;
   /** Von selbst entfallen (Auszug zurückgenommen o. Ä.); erledigtAm ist dann auch gesetzt. */
   entfallenAm: string | null;
+  /** Nachfassen (0098): wann die Leitung dazugeholt wurde, weil die Aufgabe liegen blieb. */
+  nachgefasstAm: string | null;
   schritte: AufgabeSchrittDto[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
@@ -1855,16 +1859,24 @@ export const AUFGABE_PLATZHALTER = [
   { schluessel: "klient", label: "Klient:in" },
   { schluessel: "datum", label: "Stichtag" },
   { schluessel: "einrichtung", label: "Einrichtung" },
+  { schluessel: "person", label: "Beteiligte Person" },
 ] as const;
 
 export type AufgabePlatzhalter = (typeof AUFGABE_PLATZHALTER)[number]["schluessel"];
 
+const PLATZHALTER_ERSATZ: Record<AufgabePlatzhalter, string> = {
+  klient: "Klient:in",
+  datum: "Stichtag",
+  einrichtung: "Einrichtung",
+  person: "Person",
+};
+
 /** Fehlt ein Wert, bleibt eine lesbare Lücke statt "{klient}" stehen. */
 export function fuellePlatzhalter(text: string, werte: Partial<Record<AufgabePlatzhalter, string | null>>): string {
   if (!text.includes("{")) return text;
-  return text.replace(/\{(klient|datum|einrichtung)\}/g, (_, k: AufgabePlatzhalter) => {
+  return text.replace(/\{(klient|datum|einrichtung|person)\}/g, (_, k: AufgabePlatzhalter) => {
     const wert = werte[k];
-    if (!wert) return k === "klient" ? "Klient:in" : k === "datum" ? "Stichtag" : "Einrichtung";
+    if (!wert) return PLATZHALTER_ERSATZ[k];
     if (k === "datum" && /^\d{4}-\d{2}-\d{2}/.test(wert)) {
       const [j, m, t] = wert.slice(0, 10).split("-");
       return `${t}.${m}.${j}`;
@@ -1874,9 +1886,14 @@ export function fuellePlatzhalter(text: string, werte: Partial<Record<AufgabePla
 }
 
 /**
- * Feste Liste der Auslöser (0097, aufgabe_ausloeser_faelle). Bewusst keine
- * freien Formeln: jeder Auslöser liest Daten vieler Menschen und ist deshalb
- * einzeln programmiert und geprüft.
+ * Feste Liste der Auslöser (0097, 0098: aufgabe_ausloeser_faelle). Bewusst
+ * keine freien Formeln: jeder Auslöser liest Daten vieler Menschen und ist
+ * deshalb einzeln programmiert und geprüft.
+ *
+ * Vier Arten (Konzept): Frist (vor/nach einem Datum), Ereignis (sobald etwas
+ * passiert ist), Überwachung (solange etwas fehlt; die Aufgabe erledigt sich
+ * von selbst, wenn die Ursache weg ist) und Zeitplan (regelmäßig je
+ * Einrichtung).
  */
 export type AufgabeAusloeser =
   | "auszug_geplant"
@@ -1886,23 +1903,73 @@ export type AufgabeAusloeser =
   | "hilfeplan_gespraech"
   | "hilfeplan_ziel"
   | "geburtstag"
-  | "vereinbarung_ende";
+  | "vereinbarung_ende"
+  | "auszahlungsregel_ende"
+  | "vertretung_ende"
+  | "anwaerter_angenommen"
+  | "formular_abgeschlossen"
+  | "konto_neu"
+  | "konto_deaktiviert"
+  | "kein_tagesbericht"
+  | "keine_kostenuebernahme"
+  | "keine_bezugsbetreuung"
+  | "beleg_fehlt"
+  | "entwurf_liegt"
+  | "zimmer_leer"
+  | "arbeitszeit_offen"
+  | "zeitplan";
 
-export const AUFGABE_AUSLOESER: Record<
-  AufgabeAusloeser,
-  { label: string; bereich: string; /** "vor dem …" / "nach dem …" */ bezugText: string; klient: boolean; amTag: string }
-> = {
-  auszug_geplant: { label: "Auszug (geplantes Datum)", bereich: "Klient:in", bezugText: "dem geplanten Auszug", klient: true, amTag: "am Tag des geplanten Auszugs" },
-  einzug: { label: "Einzug", bereich: "Klient:in", bezugText: "dem Einzug", klient: true, amTag: "am Tag des Einzugs" },
-  kostenuebernahme_ende: { label: "Kostenübernahme endet", bereich: "Klient:in", bezugText: "dem Ende der Kostenübernahme", klient: true, amTag: "am letzten Tag der Kostenübernahme" },
-  hilfeplan_ende: { label: "Hilfeplan endet", bereich: "Klient:in", bezugText: "dem Ende des Hilfeplans", klient: true, amTag: "am letzten Tag des Hilfeplans" },
-  hilfeplan_gespraech: { label: "Nächstes Hilfeplangespräch", bereich: "Klient:in", bezugText: "dem Hilfeplangespräch", klient: true, amTag: "am Tag des Hilfeplangesprächs" },
-  hilfeplan_ziel: { label: "Ziel im Hilfeplan fällig", bereich: "Klient:in", bezugText: "der Fälligkeit des Ziels", klient: true, amTag: "am Tag, an dem das Ziel fällig ist" },
-  geburtstag: { label: "Geburtstag", bereich: "Klient:in", bezugText: "dem Geburtstag", klient: true, amTag: "am Geburtstag" },
-  vereinbarung_ende: { label: "Vereinbarung der Einrichtung endet", bereich: "Einrichtung", bezugText: "dem Ende der Vereinbarung", klient: false, amTag: "am letzten Tag der Vereinbarung" },
+export type AufgabeAusloeserArt = "frist" | "ereignis" | "ueberwachung" | "zeitplan";
+
+export const AUFGABE_AUSLOESER_ART_LABEL: Record<AufgabeAusloeserArt, { label: string; kurz: string }> = {
+  frist: { label: "Frist", kurz: "Eine Zeit vor oder nach einem Datum, das in hecaso steht." },
+  ereignis: { label: "Ereignis", kurz: "Sobald etwas passiert ist." },
+  ueberwachung: { label: "Überwachung", kurz: "Wenn etwas fehlt oder liegen bleibt. Die Aufgabe erledigt sich von selbst, sobald die Ursache weg ist." },
+  zeitplan: { label: "Zeitplan", kurz: "Regelmäßig, für jede Einrichtung einzeln." },
 };
 
-export type AufgabeRegelEmpfaenger = "bezugsbetreuung" | "einrichtungsleitung" | "bereichsleitung" | "person" | "team";
+export interface AufgabeAusloeserInfo {
+  label: string;
+  art: AufgabeAusloeserArt;
+  bereich: "Klient:innen" | "Kassenbuch" | "Dokumentation" | "Einrichtung" | "Personal";
+  /** Frist: "dem geplanten Auszug" (nach "vor"/"nach"). Ereignis: "ein Konto angelegt wurde". Überwachung: "kein Tagesbericht geschrieben wurde". */
+  bezugText: string;
+  /** Satz bei Abstand 0 (Frist). */
+  amTag: string;
+  /** Fall gehört zu einer Klient:in (Bezugsbetreuung möglich, Name als {klient}). */
+  klient: boolean;
+  /** Wer "Beteiligte Person" ist, falls es eine gibt -- z. B. "die buchende Person" (Nominalgruppe, sie steht im Satz als Subjekt). */
+  beteiligt: string | null;
+  /** Auswahl eines Formulars möglich. */
+  formular: boolean;
+}
+
+export const AUFGABE_AUSLOESER: Record<AufgabeAusloeser, AufgabeAusloeserInfo> = {
+  auszug_geplant: { label: "Auszug (geplantes Datum)", art: "frist", bereich: "Klient:innen", bezugText: "dem geplanten Auszug", amTag: "am Tag des geplanten Auszugs", klient: true, beteiligt: null, formular: false },
+  einzug: { label: "Einzug", art: "frist", bereich: "Klient:innen", bezugText: "dem Einzug", amTag: "am Tag des Einzugs", klient: true, beteiligt: null, formular: false },
+  kostenuebernahme_ende: { label: "Kostenübernahme endet", art: "frist", bereich: "Klient:innen", bezugText: "dem Ende der Kostenübernahme", amTag: "am letzten Tag der Kostenübernahme", klient: true, beteiligt: null, formular: false },
+  hilfeplan_ende: { label: "Hilfeplan endet", art: "frist", bereich: "Klient:innen", bezugText: "dem Ende des Hilfeplans", amTag: "am letzten Tag des Hilfeplans", klient: true, beteiligt: null, formular: false },
+  hilfeplan_gespraech: { label: "Nächstes Hilfeplangespräch", art: "frist", bereich: "Klient:innen", bezugText: "dem Hilfeplangespräch", amTag: "am Tag des Hilfeplangesprächs", klient: true, beteiligt: null, formular: false },
+  hilfeplan_ziel: { label: "Ziel im Hilfeplan fällig", art: "frist", bereich: "Klient:innen", bezugText: "der Fälligkeit des Ziels", amTag: "am Tag, an dem das Ziel fällig ist", klient: true, beteiligt: null, formular: false },
+  geburtstag: { label: "Geburtstag", art: "frist", bereich: "Klient:innen", bezugText: "dem Geburtstag", amTag: "am Geburtstag", klient: true, beteiligt: null, formular: false },
+  auszahlungsregel_ende: { label: "Auszahlungsregel endet", art: "frist", bereich: "Kassenbuch", bezugText: "dem Ende der Auszahlungsregel", amTag: "am letzten Tag der Auszahlungsregel", klient: true, beteiligt: null, formular: false },
+  vereinbarung_ende: { label: "Vereinbarung der Einrichtung endet", art: "frist", bereich: "Einrichtung", bezugText: "dem Ende der Vereinbarung", amTag: "am letzten Tag der Vereinbarung", klient: false, beteiligt: null, formular: false },
+  vertretung_ende: { label: "Vertretung endet", art: "frist", bereich: "Personal", bezugText: "dem Ende der Vertretung", amTag: "am letzten Tag der Vertretung", klient: false, beteiligt: "die vertretene Person", formular: false },
+  anwaerter_angenommen: { label: "Anwärter:in angenommen", art: "ereignis", bereich: "Klient:innen", bezugText: "eine Anwärter:in angenommen wurde", amTag: "", klient: true, beteiligt: "die annehmende Person", formular: false },
+  formular_abgeschlossen: { label: "Formular abgeschlossen (z. B. Vorfallmeldung)", art: "ereignis", bereich: "Dokumentation", bezugText: "ein Formular abgeschlossen wurde", amTag: "", klient: true, beteiligt: "die ausfüllende Person", formular: true },
+  konto_neu: { label: "Neues Konto angelegt (Einarbeitung)", art: "ereignis", bereich: "Personal", bezugText: "ein neues Konto angelegt wurde", amTag: "", klient: false, beteiligt: "die neue Person", formular: false },
+  konto_deaktiviert: { label: "Konto deaktiviert", art: "ereignis", bereich: "Personal", bezugText: "ein Konto deaktiviert wurde", amTag: "", klient: false, beteiligt: null, formular: false },
+  kein_tagesbericht: { label: "Kein Tagesbericht seit einigen Tagen", art: "ueberwachung", bereich: "Klient:innen", bezugText: "kein Tagesbericht geschrieben wurde", amTag: "", klient: true, beteiligt: null, formular: false },
+  keine_kostenuebernahme: { label: "Keine gültige Kostenübernahme", art: "ueberwachung", bereich: "Klient:innen", bezugText: "keine gültige Kostenübernahme vorliegt", amTag: "", klient: true, beteiligt: null, formular: false },
+  keine_bezugsbetreuung: { label: "Keine Bezugsbetreuung eingetragen", art: "ueberwachung", bereich: "Klient:innen", bezugText: "keine Bezugsbetreuung eingetragen ist", amTag: "", klient: true, beteiligt: null, formular: false },
+  beleg_fehlt: { label: "Beleg fehlt an einer Buchung", art: "ueberwachung", bereich: "Kassenbuch", bezugText: "an einer Buchung der Beleg fehlt", amTag: "", klient: false, beteiligt: "die buchende Person", formular: false },
+  entwurf_liegt: { label: "Formular liegt als Entwurf", art: "ueberwachung", bereich: "Dokumentation", bezugText: "ein Formular als Entwurf liegt", amTag: "", klient: true, beteiligt: "die Person mit dem Entwurf", formular: true },
+  zimmer_leer: { label: "Zimmer steht leer", art: "ueberwachung", bereich: "Einrichtung", bezugText: "ein Zimmer leer steht", amTag: "", klient: false, beteiligt: null, formular: false },
+  arbeitszeit_offen: { label: "Arbeitszeit-Monat nicht abgezeichnet", art: "ueberwachung", bereich: "Personal", bezugText: "ein Arbeitszeit-Monat nicht abgezeichnet ist", amTag: "", klient: false, beteiligt: "die Mitarbeiter:in", formular: false },
+  zeitplan: { label: "Regelmäßig je Einrichtung (z. B. Rauchmelder)", art: "zeitplan", bereich: "Einrichtung", bezugText: "", amTag: "", klient: false, beteiligt: null, formular: false },
+};
+
+export type AufgabeRegelEmpfaenger = "bezugsbetreuung" | "einrichtungsleitung" | "bereichsleitung" | "person" | "team" | "beteiligt";
 
 export const AUFGABE_REGEL_EMPFAENGER_LABEL: Record<AufgabeRegelEmpfaenger, string> = {
   bezugsbetreuung: "Bezugsbetreuer:in",
@@ -1910,15 +1977,18 @@ export const AUFGABE_REGEL_EMPFAENGER_LABEL: Record<AufgabeRegelEmpfaenger, stri
   bereichsleitung: "Bereichsleitung",
   person: "Bestimmte Person",
   team: "Team der Einrichtung",
+  beteiligt: "Beteiligte Person",
 };
 
 export type AufgabeAbstandEinheit = "tage" | "wochen" | "monate";
 
-export const AUFGABE_ABSTAND_EINHEIT_LABEL: Record<AufgabeAbstandEinheit, { eins: string; mehr: string }> = {
-  tage: { eins: "Tag", mehr: "Tage" },
-  wochen: { eins: "Woche", mehr: "Wochen" },
-  monate: { eins: "Monat", mehr: "Monate" },
+export const AUFGABE_ABSTAND_EINHEIT_LABEL: Record<AufgabeAbstandEinheit, { eins: string; mehr: string; dativ: string; jede: string }> = {
+  tage: { eins: "Tag", mehr: "Tage", dativ: "Tagen", jede: "jeden Tag" },
+  wochen: { eins: "Woche", mehr: "Wochen", dativ: "Wochen", jede: "jede Woche" },
+  monate: { eins: "Monat", mehr: "Monate", dativ: "Monaten", jede: "jeden Monat" },
 };
+
+export type AufgabeNachfassenAn = "einrichtungsleitung" | "bereichsleitung";
 
 /** Was der Editor schickt -- ohne Schalter, der hat einen eigenen Weg. */
 export interface AufgabeRegelEingabe {
@@ -1940,6 +2010,13 @@ export interface AufgabeRegelEingabe {
   /** anlage: n Tage nach dem Anlegen; stichtag: n Tage vor dem Stichtag (negativ = danach). */
   faelligTage: number;
   nachholen: boolean;
+  /** Nur "Formular abgeschlossen" / "Entwurf liegt": welches Formular, leer = alle. */
+  formularId: string | null;
+  /** Nur Zeitplan: erster Termin; Abstand ist dann der Takt. */
+  zeitplanAb: string | null;
+  /** Nachfassen: n Tage überfällig -> Leitung dazuholen. Beide leer = aus. */
+  nachfassenTage: number | null;
+  nachfassenAn: AufgabeNachfassenAn | null;
 }
 
 export interface AufgabeRegelDto extends AufgabeRegelEingabe {
@@ -1948,6 +2025,7 @@ export interface AufgabeRegelDto extends AufgabeRegelEingabe {
   aktivSeit: string | null;
   vorlage: string | null;
   empfaengerBenutzerName: string | null;
+  formularName: string | null;
   standortNamen: string[];
   /** Zaehler fuer die Liste: wie viel diese Regel bisher angelegt hat. */
   faelle: number;
@@ -1961,6 +2039,8 @@ export type AufgabeRegelProbeStatus = "angelegt" | "heute" | "spaeter";
 export interface AufgabeRegelProbeFallDto {
   klientName: string | null;
   standortName: string | null;
+  zimmerNummer: string | null;
+  personName: string | null;
   stichtag: string;
   /** Tag, an dem die Aufgabe entsteht. */
   ausloese: string;
@@ -2002,17 +2082,53 @@ export interface AufgabeRegelVorlageDto {
   eingabe: AufgabeRegelEingabe;
 }
 
-/** "1 Monat vor dem geplanten Auszug" */
-export function aufgabeRegelAbstandText(r: Pick<AufgabeRegelEingabe, "abstandWert" | "abstandEinheit" | "richtung" | "ausloeser">): string {
-  const bezug = AUFGABE_AUSLOESER[r.ausloeser].bezugText;
-  if (r.abstandWert === 0) return AUFGABE_AUSLOESER[r.ausloeser].amTag;
+export function aufgabeAusloeserArt(a: AufgabeAusloeser): AufgabeAusloeserArt {
+  return AUFGABE_AUSLOESER[a].art;
+}
+
+function datumKurz(iso: string): string {
+  const [j, m, t] = iso.slice(0, 10).split("-");
+  return `${t}.${m}.${j}`;
+}
+
+/**
+ * Wann eine Regel greift, als Wortgruppe am Satzanfang:
+ * Frist "1 Monat vor dem geplanten Auszug", Ereignis "sobald ein neues Konto
+ * angelegt wurde", Überwachung "wenn seit 3 Tagen kein Tagesbericht
+ * geschrieben wurde", Zeitplan "jeden Monat ab dem 01.12.2026".
+ */
+export function aufgabeRegelAbstandText(
+  r: Pick<AufgabeRegelEingabe, "abstandWert" | "abstandEinheit" | "richtung" | "ausloeser"> & { zeitplanAb?: string | null }
+): string {
+  const info = AUFGABE_AUSLOESER[r.ausloeser];
   const einheit = AUFGABE_ABSTAND_EINHEIT_LABEL[r.abstandEinheit];
-  return `${r.abstandWert} ${r.abstandWert === 1 ? einheit.eins : einheit.mehr} ${r.richtung} ${bezug}`;
+  const n = r.abstandWert;
+  const menge = `${n} ${n === 1 ? einheit.eins : einheit.mehr}`;
+  switch (info.art) {
+    case "ereignis":
+      return n === 0 ? `sobald ${info.bezugText}` : `${menge} nachdem ${info.bezugText}`;
+    case "ueberwachung":
+      return `wenn seit ${n} ${n === 1 ? einheit.eins : einheit.dativ} ${info.bezugText}`;
+    case "zeitplan": {
+      const takt = n <= 1 ? einheit.jede : `alle ${n} ${einheit.mehr}`;
+      return r.zeitplanAb ? `${takt} ab dem ${datumKurz(r.zeitplanAb)}` : takt;
+    }
+    default:
+      if (n === 0) return info.amTag;
+      return `${menge} ${r.richtung} ${info.bezugText}`;
+  }
 }
 
 /** Empfaenger als Wortgruppe: "Bezugsbetreuer:in und Einrichtungsleitung" */
-export function aufgabeRegelEmpfaengerText(empfaenger: AufgabeRegelEmpfaenger[], personName: string | null): string {
-  const teile = empfaenger.map((e) => (e === "person" ? personName ?? "eine bestimmte Person" : AUFGABE_REGEL_EMPFAENGER_LABEL[e]));
+export function aufgabeRegelEmpfaengerText(
+  empfaenger: AufgabeRegelEmpfaenger[],
+  personName: string | null,
+  ausloeser?: AufgabeAusloeser
+): string {
+  const beteiligt = ausloeser ? AUFGABE_AUSLOESER[ausloeser].beteiligt : null;
+  const teile = empfaenger.map((e) =>
+    e === "person" ? personName ?? "eine bestimmte Person" : e === "beteiligt" ? beteiligt ?? "die beteiligte Person" : AUFGABE_REGEL_EMPFAENGER_LABEL[e]
+  );
   if (teile.length <= 1) return teile[0] ?? "niemand";
   return `${teile.slice(0, -1).join(", ")} und ${teile[teile.length - 1]}`;
 }
@@ -2021,7 +2137,9 @@ export function aufgabeRegelEmpfaengerText(empfaenger: AufgabeRegelEmpfaenger[],
 export function aufgabeRegelFaelligText(r: Pick<AufgabeRegelEingabe, "faelligBezug" | "faelligTage" | "ausloeser">): string {
   const n = Math.abs(r.faelligTage);
   const tage = `${n} ${n === 1 ? "Tag" : "Tage"}`;
-  if (r.faelligBezug === "anlage") return r.faelligTage === 0 ? "am Tag des Anlegens" : `${tage} nach dem Anlegen`;
+  if (r.faelligBezug === "anlage" || AUFGABE_AUSLOESER[r.ausloeser].art !== "frist") {
+    return r.faelligTage === 0 ? "am Tag des Anlegens" : `${tage} nach dem Anlegen`;
+  }
   const bezug = AUFGABE_AUSLOESER[r.ausloeser].bezugText;
   if (r.faelligTage === 0) return AUFGABE_AUSLOESER[r.ausloeser].amTag;
   return `${tage} ${r.faelligTage > 0 ? "vor" : "nach"} ${bezug}`;
@@ -2047,6 +2165,10 @@ const VORLAGE_GRUND: Omit<AufgabeRegelEingabe, "name" | "ausloeser" | "titel"> =
   faelligBezug: "anlage",
   faelligTage: 7,
   nachholen: true,
+  formularId: null,
+  zeitplanAb: null,
+  nachfassenTage: null,
+  nachfassenAn: null,
 };
 
 export const AUFGABE_REGEL_VORLAGEN: AufgabeRegelVorlageDto[] = [
@@ -2083,6 +2205,8 @@ export const AUFGABE_REGEL_VORLAGEN: AufgabeRegelVorlageDto[] = [
       empfaenger: ["bezugsbetreuung", "einrichtungsleitung"],
       faelligBezug: "stichtag",
       faelligTage: 14,
+      nachfassenTage: 3,
+      nachfassenAn: "bereichsleitung",
     },
   },
   {
@@ -2133,23 +2257,116 @@ export const AUFGABE_REGEL_VORLAGEN: AufgabeRegelVorlageDto[] = [
       faelligTage: 3,
     },
   },
+  // Keine Vorlage "Vereinbarung läuft aus" mehr: seit Migration 0098 hat
+  // jeder Träger diese Erinnerung als eingeschaltete Regel; eine Vorlage
+  // gleichen Namens daneben legte nur eine doppelte an.
   {
-    schluessel: "vereinbarung",
-    name: "Vereinbarung der Einrichtung läuft aus",
-    kurz: "3 Monate vor dem Ende einer Vereinbarung an die Einrichtungsleitung.",
+    schluessel: "kein-tagesbericht",
+    name: "Kein Tagesbericht",
+    kurz: "Wenn seit 3 Tagen kein Tagesbericht geschrieben wurde, an die Bezugsbetreuung. Erledigt sich mit dem nächsten Bericht.",
     eingabe: {
       ...VORLAGE_GRUND,
-      name: "Vereinbarung der Einrichtung läuft aus",
-      ausloeser: "vereinbarung_ende",
+      name: "Kein Tagesbericht",
+      ausloeser: "kein_tagesbericht",
       abstandWert: 3,
-      abstandEinheit: "monate",
-      titel: "Vereinbarung für {einrichtung} verlängern",
-      beschreibung: "Eine Vereinbarung für {einrichtung} endet am {datum}.",
+      richtung: "nach",
+      titel: "Tagesbericht für {klient} schreiben",
+      beschreibung: "Der letzte Tagesbericht ist vom {datum}.",
+      faelligTage: 1,
+      nachholen: false,
+    },
+  },
+  {
+    schluessel: "vorfallmeldung",
+    name: "Formular abgeschlossen",
+    kurz: "Sobald ein Formular (z. B. eine Vorfallmeldung) abgeschlossen ist, an die Einrichtungsleitung zum Nachsehen.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Formular abgeschlossen: nachsehen",
+      ausloeser: "formular_abgeschlossen",
+      richtung: "nach",
+      titel: "Formular zu {klient} nachsehen",
+      beschreibung: "{person} hat am {datum} ein Formular abgeschlossen ({einrichtung}). Bitte nachsehen und besprechen.",
+      prioritaet: "hoch",
       empfaenger: ["einrichtungsleitung"],
-      faelligTage: 30,
+      faelligTage: 2,
+      nachholen: false,
+    },
+  },
+  {
+    schluessel: "einarbeitung",
+    name: "Einarbeitung",
+    kurz: "Sobald ein neues Konto angelegt ist, gemeinsam für die neue Person und die Einrichtungsleitung, mit Schritten.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Einarbeitung",
+      ausloeser: "konto_neu",
+      richtung: "nach",
+      titel: "Einarbeitung von {person}",
+      beschreibung: "{person} ist seit dem {datum} dabei.",
+      schritte: ["Schlüssel übergeben", "Datenschutz-Unterweisung", "Notfallplan gezeigt", "Erstes Gespräch nach zwei Wochen"],
+      empfaenger: ["beteiligt", "einrichtungsleitung"],
+      faelligTage: 14,
+      nachholen: false,
+    },
+  },
+  {
+    schluessel: "beleg-fehlt",
+    name: "Beleg fehlt",
+    kurz: "Fehlt an einer Buchung seit 3 Tagen der Beleg, an die Person, die gebucht hat. Erledigt sich, sobald der Beleg hochgeladen ist.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Beleg fehlt",
+      ausloeser: "beleg_fehlt",
+      abstandWert: 3,
+      richtung: "nach",
+      titel: "Beleg nachreichen ({einrichtung})",
+      beschreibung: "Zur Buchung vom {datum} fehlt der Beleg. Bitte im Kassenbuch hochladen.",
+      empfaenger: ["beteiligt"],
+      faelligTage: 3,
+      nachholen: false,
+      nachfassenTage: 7,
+      nachfassenAn: "einrichtungsleitung",
+    },
+  },
+  {
+    schluessel: "rauchmelder",
+    name: "Rauchmelder prüfen",
+    kurz: "Jeden Monat je Einrichtung eine Aufgabe für das Team.",
+    eingabe: {
+      ...VORLAGE_GRUND,
+      name: "Rauchmelder prüfen",
+      ausloeser: "zeitplan",
+      abstandWert: 1,
+      abstandEinheit: "monate",
+      richtung: "nach",
+      titel: "{einrichtung}: Rauchmelder prüfen",
+      beschreibung: null,
+      schritte: ["Alle Rauchmelder ausgelöst", "Batterien geprüft"],
+      empfaenger: ["team"],
+      faelligTage: 7,
+      nachholen: false,
+      zeitplanAb: "2027-01-01",
+      nachfassenTage: 7,
+      nachfassenAn: "einrichtungsleitung",
     },
   },
 ];
+
+/**
+ * Kachel "Aufgaben im Haus" (Konzept): je Einrichtung offene und überfällige
+ * Aufgaben mit Bezug, nach Person und "ohne Zuweisung". Persönliche Aufgaben
+ * zählen nicht, die bleiben privat.
+ */
+export interface AufgabenImHausDto {
+  standorte: {
+    standortId: string;
+    standortName: string;
+    offen: number;
+    ueberfaellig: number;
+    personen: { benutzerId: string | null; name: string; offen: number; ueberfaellig: number }[];
+  }[];
+}
 
 /** Zahl am Menuepunkt "Aufgaben": offene eigene Aufgaben plus Freigaben. */
 export interface AufgabenZaehlerDto {

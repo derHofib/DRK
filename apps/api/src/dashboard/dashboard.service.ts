@@ -506,6 +506,7 @@ const AUFGABE_ORT_SPALTEN = `a.id, a.titel, a.prioritaet, a.faellig_am, to_char(
        a.wiederholung, z.nummer AS zimmer_nummer, r.name AS raum_name, s.name AS standort_name,
        a.klient_id, k.vorname AS klient_vorname, k.nachname AS klient_nachname,
        (SELECT rf.stichtag FROM aufgabe_regel_fall rf WHERE rf.id = a.regel_fall_id) AS regel_stichtag,
+       (SELECT pf.name FROM aufgabe_regel_fall rf JOIN benutzer pf ON pf.id = rf.person_id WHERE rf.id = a.regel_fall_id) AS regel_person_name,
        ARRAY(SELECT zb.name FROM aufgabe_zustaendig az2 JOIN benutzer zb ON zb.id = az2.benutzer_id
              WHERE az2.aufgabe_id = a.id ORDER BY zb.name) AS zustaendige_namen,
        CASE WHEN a.zimmer_id IS NOT NULL THEN 'zimmer' WHEN a.raum_id IS NOT NULL THEN 'raum'
@@ -530,7 +531,12 @@ async function zuDashboardAufgaben(client: PoolClient, rows: any[]): Promise<Das
     out.push({
       id: r.id,
       // Platzhalter wie in aufgabe.service.ts (0097) beim Lesen fuellen.
-      titel: fuellePlatzhalter(r.titel, { klient: klientName, datum: r.regel_stichtag, einrichtung: r.standort_name }),
+      titel: fuellePlatzhalter(r.titel, {
+        klient: klientName,
+        datum: r.regel_stichtag,
+        einrichtung: r.standort_name,
+        person: r.regel_person_name,
+      }),
       bezug: r.bezug as AufgabeBezug,
       standortName: r.standort_name,
       zimmerNummer: r.zimmer_nummer,

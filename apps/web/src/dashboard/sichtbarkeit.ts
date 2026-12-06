@@ -21,6 +21,10 @@ export type WidgetId =
   // "Zu erledigen" und eine eigene Kachel mit den eigenen Aufgaben.
   | "freigaben"
   | "aufgabenKachel"
+  // Stufe 3 (06.12.2026): offene und ueberfaellige Aufgaben je Haus und
+  // Person. Erscheint nur, wenn der Server sie liefert (Recht "Aufgaben
+  // koordinieren"); fuer alle anderen faellt sie still weg.
+  | "aufgabenImHaus"
   | "kostenuebernahmen"
   | "kostenuebersicht"
   | "tagesberichte"
@@ -43,6 +47,7 @@ export const WIDGET_REIHENFOLGE: WidgetId[] = [
   "meineAufgaben",
   "freigaben",
   "aufgabenKachel",
+  "aufgabenImHaus",
   "kostenuebernahmen",
   "kostenuebersicht",
   "tagesberichte",
@@ -65,6 +70,7 @@ export const WIDGET_LABEL: Record<WidgetId, string> = {
   meineAufgaben: "Meine Aufgaben (in „Zu erledigen“)",
   freigaben: "Freigaben, die ich entscheiden darf (in „Zu erledigen“)",
   aufgabenKachel: "Meine Aufgaben (eigene Kachel)",
+  aufgabenImHaus: "Aufgaben im Haus (für Leitungen)",
   kostenuebernahmen: "Kostenübernahmen laufen bald aus (in „Zu erledigen“)",
   kostenuebersicht: "Kostenübernahmen (eigene Kachel)",
   tagesberichte: "Klienten ohne aktuellen Tagesbericht",

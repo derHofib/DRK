@@ -481,3 +481,52 @@
     gap: var(--zv-space-1);
   }
 }
+
+/* Kachel "Aufgaben im Haus" (Stufe 3): Einrichtungen nebeneinander, so
+   viele wie in die Kachelbreite passen; schmal untereinander. */
+.zv-im-haus {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--zv-space-3) var(--zv-space-4);
+}
+.zv-im-haus-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--zv-space-1) var(--zv-space-2);
+  padding-bottom: var(--zv-space-1);
+}
+.zv-im-haus-kopf .zv-stat-achtung,
+.zv-im-haus-zahl .zv-stat-achtung {
+  color: var(--zv-achtung-text);
+}
+.zv-im-haus-personen {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.zv-im-haus-personen li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  padding: var(--zv-space-1) 0;
+  border-top: 1px solid var(--zv-border);
+  font-size: var(--zv-text-s);
+}
+.zv-im-haus-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* "Ohne Zuweisung" ist genau das, was liegen bleibt -- deshalb kursiv
+   abgesetzt statt als weitere Person zwischen den Namen. */
+.zv-im-haus-personen li[data-ohne] .zv-im-haus-name {
+  font-style: italic;
+  color: var(--zv-text-muted);
+}
+.zv-im-haus-zahl {
+  color: var(--zv-text-muted);
+  white-space: nowrap;
+}

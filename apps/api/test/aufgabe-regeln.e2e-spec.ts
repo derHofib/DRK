@@ -204,7 +204,8 @@ describe("Aufgaben nach Regeln", () => {
     // Gegenprobe: dieselbe Anfrage mit Leitung geht durch.
     const res = await als(tokenLeitung).get("/aufgaben-regeln");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
+    // Seit Migration 0098 hat jeder Träger die beiden festen Erinnerungen als Regeln.
+    expect(res.body.map((r: { vorlage: string }) => r.vorlage).sort()).toEqual(["kostenuebernahme-erinnerung", "vereinbarung-erinnerung"]);
   });
 
   it("Vorlagen starten ausgeschaltet; Eingaben werden geprüft", async () => {
@@ -248,7 +249,7 @@ describe("Aufgaben nach Regeln", () => {
     expect(await regelAufgaben(regelId)).toHaveLength(1);
 
     const liste = await als(tokenLeitung).get("/aufgaben-regeln");
-    expect(liste.body[0]).toMatchObject({ id: regelId, faelle: 1, offeneAufgaben: 1, erledigteAufgaben: 0 });
+    expect(liste.body.find((r: { id: string }) => r.id === regelId)).toMatchObject({ id: regelId, faelle: 1, offeneAufgaben: 1, erledigteAufgaben: 0 });
   });
 
   it("Platzhalter beim Lesen: Name, Datum und Einrichtung, gespeichert bleibt der Platzhalter", async () => {
@@ -407,7 +408,9 @@ describe("Aufgaben nach Regeln", () => {
   it("Mandantentrennung: fremder Träger sieht keine Regel, fremde Person oder Einrichtung wird abgelehnt", async () => {
     const fremd = await als(tokenFremd).get("/aufgaben-regeln");
     expect(fremd.status).toBe(200);
-    expect(fremd.body).toEqual([]);
+    // Nur die eigenen beiden Standardregeln, keine Regel aus Träger A.
+    expect(fremd.body).toHaveLength(2);
+    expect(fremd.body.some((r: { id: string }) => r.id === regelId)).toBe(false);
     expect((await als(tokenFremd).get(`/aufgaben-regeln/${regelId}`)).status).toBe(404);
     expect((await als(tokenFremd).patch(`/aufgaben-regeln/${regelId}/aktiv`, { aktiv: true })).status).toBe(404);
     // Gegenprobe: im eigenen Traeger gibt es die Regel.
