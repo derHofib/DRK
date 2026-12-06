@@ -43,4 +43,7 @@
 @import "./app/29-kassenbuch.css";
 @import "./app/30-klienten-export.css";
 @import "./app/31-aufgaben-regeln.css";
-@import "./app/32-startseite.css";
+@import "./app/32-formular-kontextmenue.css";
+@import "./app/33-formular-breite.css";
+@import "./app/34-formular-editor-ziehen.css";
+@import "./app/35-startseite.css";

@@ -2,6 +2,10 @@ import { useMemo, type CSSProperties, type ReactElement } from "react";
 import {
   alleBausteine,
   ausrichtungVon,
+  beschriftungSichtbar,
+  BAUSTEIN_BREITE_SECHSTEL,
+  breiteVon,
+  inZeilen,
   istEingabe,
   PROTOKOLL_QUELLE_LABEL,
   werteAus,
@@ -20,6 +24,15 @@ import { IAbbrechen, IInfo } from "./icons";
 import { Datumsfeld } from "./Datumsfeld";
 
 /**
+ * Ausgeblendete Beschriftung: nur fuer Bildschirmleser. Der Text bleibt im
+ * DOM, damit das Eingabefeld einen Namen hat -- sonst waere es fuer blinde
+ * Mitarbeitende nicht bedienbar. Pflichtstern und Merkmale bleiben sichtbar.
+ */
+function Beschriftung({ b }: { b: Baustein }) {
+  return beschriftungSichtbar(b) ? <>{b.beschriftung}</> : <span className="zv-sr-only">{b.beschriftung}</span>;
+}
+
+/**
  * CSS-Klasse zur Ausrichtung eines Bausteins (leer bei "links"). Nur an das
  * Element des Bausteins selbst haengen, bei Abschnitten nur an Ueberschrift
  * und Hilfetext: text-align erbt, ein mittiger Abschnitt wuerde sonst jedes
@@ -28,6 +41,35 @@ import { Datumsfeld } from "./Datumsfeld";
 export function ausrichtungKlasse(b: Baustein): string {
   const a = ausrichtungVon(b);
   return a === "links" ? "" : ` zv-ausgerichtet-${a}`;
+}
+
+/**
+ * Geschwister in Zeilen legen (Breite Halb/Drittel, Konzept formular-editor-neu
+ * 3.4). Gruppiert wird nach dem, was SICHTBAR ist: ein ausgeblendetes Feld
+ * dazwischen soll kein Loch in die Zeile reissen. Ganze Bausteine bleiben ohne
+ * Huelle, damit sich an bestehenden Formularen im DOM nichts aendert.
+ */
+export function inReihen(liste: Baustein[], sichtbar: (b: Baustein) => boolean, zeichnen: (b: Baustein) => ReactElement | null): ReactElement[] {
+  const out: ReactElement[] = [];
+  for (const zeile of inZeilen(liste.filter(sichtbar))) {
+    if (zeile.length === 1 && breiteVon(zeile[0]) === "ganz") {
+      const el = zeichnen(zeile[0]);
+      if (el) out.push(el);
+      continue;
+    }
+    out.push(
+      <div key={`reihe-${zeile[0].schluessel}`} className="zv-protokoll-reihe">
+        <div className="zv-protokoll-reihe-innen">
+          {zeile.map((b) => (
+            <div key={b.schluessel} className="zv-protokoll-reihe-zelle" style={{ "--zv-sechstel": BAUSTEIN_BREITE_SECHSTEL[breiteVon(b)] } as CSSProperties}>
+              {zeichnen(b)}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return out;
 }
 
 export interface PersonAuswahl {
@@ -115,15 +157,16 @@ export function ProtokollEingabe({
     return n;
   }, [personen, auswahlPersonen]);
 
-  const baustein = (b: Baustein) => {
-    if (!auswertung.sichtbar.has(b.schluessel)) return null;
+  const sichtbar = (b: Baustein) => auswertung.sichtbar.has(b.schluessel);
+  const baustein = (b: Baustein): ReactElement | null => {
+    if (!sichtbar(b)) return null;
     switch (b.typ) {
       case "abschnitt":
         return (
           <fieldset key={b.schluessel} className="zv-protokoll-abschnitt">
-            <legend className={ausrichtungKlasse(b).trim() || undefined}>{b.beschriftung}</legend>
+            <legend className={beschriftungSichtbar(b) ? ausrichtungKlasse(b).trim() || undefined : "zv-sr-only"}>{b.beschriftung}</legend>
             {b.hilfetext && <p className={`zv-protokoll-hilfe${ausrichtungKlasse(b)}`}>{b.hilfetext}</p>}
-            {b.kinder.map(baustein)}
+            {inReihen(b.kinder, sichtbar, baustein)}
           </fieldset>
         );
       case "hinweis":
@@ -136,7 +179,9 @@ export function ProtokollEingabe({
       case "anzeige":
         return (
           <div key={b.schluessel} className={`zv-protokoll-anzeige${ausrichtungKlasse(b)}`}>
-            <span className="zv-protokoll-label">{b.beschriftung}</span>
+            <span className="zv-protokoll-label">
+              <Beschriftung b={b} />
+            </span>
             <span>{anzeige[b.schluessel] ? (b.quelle === "klient.geburtsdatum" ? formatDatum(anzeige[b.schluessel]!) : anzeige[b.schluessel]) : "–"}</span>
           </div>
         );
@@ -145,7 +190,9 @@ export function ProtokollEingabe({
       case "berechnung":
         return (
           <div key={b.schluessel} className={`zv-field${ausrichtungKlasse(b)}`}>
-            <label>{b.beschriftung}</label>
+            <label>
+              <Beschriftung b={b} />
+            </label>
             <div className="zv-protokoll-nurlesen">
               {wertAlsText(b, auswertung.werte[b.schluessel], namen)} <span className="zv-pill">berechnet</span>
             </div>
@@ -169,7 +216,7 @@ export function ProtokollEingabe({
     }
   };
 
-  return <div className="zv-protokoll">{definition.bausteine.map(baustein)}</div>;
+  return <div className="zv-protokoll">{inReihen(definition.bausteine, sichtbar, baustein)}</div>;
 }
 
 function EingabeFeld({
@@ -197,7 +244,7 @@ function EingabeFeld({
   const fest = b.vorausfuellen?.art === "festgehalten";
   const kopf = (
     <label htmlFor={id}>
-      {b.beschriftung}
+      <Beschriftung b={b} />
       {pflicht && <span aria-hidden="true"> *</span>}
       {b.intern && <span className="zv-pill zv-protokoll-pill">intern</span>}
       {quelle === "vorschlag" && <span className="zv-pill zv-protokoll-pill">vorausgefüllt</span>}
@@ -454,13 +501,15 @@ export function ProtokollAnsicht({
   onUnterschreiben?: (e: ProtokollUnterschriftDto) => void;
 }) {
   const auswertung = useMemo(() => werteAus(definition, werte), [definition, werte]);
+  // Hinweise erscheinen in der Ansicht nicht: sie zaehlen auch beim Bilden der Zeilen nicht mit.
+  const sichtbar = (b: Baustein) => b.typ !== "hinweis" && auswertung.sichtbar.has(b.schluessel);
   const zeile = (b: Baustein): ReactElement | null => {
-    if (!auswertung.sichtbar.has(b.schluessel)) return null;
+    if (!sichtbar(b)) return null;
     if (b.typ === "abschnitt") {
       return (
         <section key={b.schluessel} className="zv-protokoll-abschnitt">
-          <h4 className={ausrichtungKlasse(b).trim() || undefined}>{b.beschriftung}</h4>
-          {b.kinder.map(zeile)}
+          <h4 className={beschriftungSichtbar(b) ? ausrichtungKlasse(b).trim() || undefined : "zv-sr-only"}>{b.beschriftung}</h4>
+          {inReihen(b.kinder, sichtbar, zeile)}
         </section>
       );
     }
@@ -476,8 +525,10 @@ export function ProtokollAnsicht({
       const w = anzeige[b.schluessel];
       const datum = b.quelle === "klient.geburtsdatum";
       return (
-        <div key={b.schluessel} className={`zv-protokoll-zeile${ausrichtungKlasse(b) ? ` zv-protokoll-zeile-voll${ausrichtungKlasse(b)}` : ""}`}>
-          <span className="zv-protokoll-label">{b.beschriftung}</span>
+        <div key={b.schluessel} className={`zv-protokoll-zeile${ausrichtungKlasse(b) || breiteVon(b) !== "ganz" ? ` zv-protokoll-zeile-voll${ausrichtungKlasse(b)}` : ""}`}>
+          <span className="zv-protokoll-label">
+            <Beschriftung b={b} />
+          </span>
           <span className="zv-protokoll-wertzelle">
             <span className={`zv-protokoll-wert${datum ? " zv-protokoll-wert-einzeilig" : ""}`}>{w ? (datum ? formatDatum(w) : w) : "–"}</span>
           </span>
@@ -488,11 +539,13 @@ export function ProtokollAnsicht({
     const q = quellen?.[b.schluessel];
     // Fliesstext in einer 60-%-Spalte liest sich schlecht: Langtext immer ueber die volle Breite.
     // Ausgerichtet ebenfalls gestapelt: neben einer Beschriftungsspalte haette "mittig" keine erkennbare Mitte.
-    const voll = b.typ === "langtext" || ausrichtungKlasse(b) !== "";
+    // Ohne sichtbare Beschriftung ebenso: eine leere Beschriftungsspalte waere nur ein Loch.
+    // Halb oder gedrittelt ist die Spalte zu schmal fuer Beschriftung UND Wert nebeneinander.
+    const voll = b.typ === "langtext" || ausrichtungKlasse(b) !== "" || !beschriftungSichtbar(b) || breiteVon(b) !== "ganz";
     return (
       <div key={b.schluessel} className={`zv-protokoll-zeile${voll ? " zv-protokoll-zeile-voll" : ""}${ausrichtungKlasse(b)}`}>
         <span className="zv-protokoll-label">
-          {b.beschriftung}
+          <Beschriftung b={b} />
           {"intern" in b && b.intern && <span className="zv-pill zv-protokoll-pill">intern</span>}
         </span>
         <span className="zv-protokoll-wertzelle">
@@ -502,5 +555,5 @@ export function ProtokollAnsicht({
       </div>
     );
   };
-  return <div className="zv-protokoll zv-protokoll-lesen">{definition.bausteine.map(zeile)}</div>;
+  return <div className="zv-protokoll zv-protokoll-lesen">{inReihen(definition.bausteine, sichtbar, zeile)}</div>;
 }

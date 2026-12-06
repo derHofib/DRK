@@ -1,0 +1,153 @@
+/* ==================================================================
+   Kontextmenue (Rechtsklick, "⋯", langes Druecken) und ausgeblendete
+   Beschriftungen im Formular-Editor -- Konzept formular-editor-neu,
+   Stufe 1. Ein Menue fuer Formular-Editor und PDF-Designer.
+   ================================================================== */
+.zv-kontextmenue {
+  position: fixed;
+  /* Ueber dem PDF-Designer (z-index 60), der selbst ein Overlay ist. */
+  z-index: 80;
+  min-width: 232px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--zv-space-1);
+  background: var(--zv-surface);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  box-shadow: var(--zv-shadow-3);
+  display: flex;
+  flex-direction: column;
+}
+.zv-kontextmenue-unter {
+  min-width: 180px;
+  z-index: 81;
+}
+.zv-kontextmenue-eintrag {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--zv-space-1) var(--zv-space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--zv-radius-s);
+  color: var(--zv-text);
+  font: inherit;
+  font-size: var(--zv-text-m);
+  text-align: left;
+  cursor: pointer;
+}
+.zv-kontextmenue-eintrag:hover,
+.zv-kontextmenue-eintrag:focus-visible,
+.zv-kontextmenue-offen {
+  background: var(--zv-accent-soft);
+  color: var(--zv-accent-strong);
+  outline: none;
+}
+.zv-kontextmenue-eintrag[aria-disabled="true"] {
+  color: var(--zv-text-faint);
+  cursor: not-allowed;
+  background: none;
+}
+.zv-kontextmenue-gefahr {
+  color: var(--zv-status-danger);
+}
+.zv-kontextmenue-gefahr:hover,
+.zv-kontextmenue-gefahr:focus-visible {
+  background: var(--zv-status-danger-bg);
+  color: var(--zv-status-danger);
+}
+.zv-kontextmenue-icon {
+  flex: none;
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--zv-text-muted);
+}
+.zv-kontextmenue-eintrag:hover .zv-kontextmenue-icon,
+.zv-kontextmenue-eintrag:focus-visible .zv-kontextmenue-icon,
+.zv-kontextmenue-gefahr .zv-kontextmenue-icon {
+  color: inherit;
+}
+.zv-kontextmenue-text {
+  flex: 1;
+  min-width: 0;
+}
+.zv-kontextmenue-neben {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--zv-space-3);
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+.zv-kontextmenue-trenner {
+  height: 1px;
+  margin: var(--zv-space-1) var(--zv-space-1);
+  background: var(--zv-border);
+}
+[data-design="modern"] .zv-kontextmenue {
+  border-color: transparent;
+  border-radius: var(--zv-radius-l);
+}
+
+/* "⋯" an jeder Zeile: derselbe Weg zum Menue ohne Rechtsklick (Touch, Tastatur). */
+.zv-fe-mehr {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--zv-space-6);
+  min-height: var(--zv-space-6);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--zv-radius-s);
+  background: none;
+  color: var(--zv-text-muted);
+  cursor: pointer;
+}
+.zv-fe-mehr:hover,
+.zv-fe-mehr:focus-visible {
+  color: var(--zv-text);
+  border-color: var(--zv-border-strong);
+}
+
+/* Ausgeblendete Beschriftung: im Editor grau mit Auge, damit man das Feld wiederfindet. */
+.zv-fe-zeile-versteckt .zv-fe-beschriftung {
+  color: var(--zv-text-muted);
+  font-style: italic;
+}
+.zv-fe-versteckt-zeichen {
+  display: inline-flex;
+  align-items: center;
+  color: var(--zv-text-muted);
+}
+.zv-fe-kopf-rechts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--zv-space-1);
+}
+.zv-fe-kopf-rechts .zv-fe-status {
+  margin-right: var(--zv-space-2);
+}
+.zv-fe-eig-hinweis {
+  margin-top: calc(-1 * var(--zv-space-1));
+}
+
+/* PDF-Export: Ueberschriften und Beschriftungen je Export */
+.zv-pe-beschriftung-tief {
+  padding-left: var(--zv-space-5);
+}
+.zv-pe-beschriftung-abschnitt {
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-pe-beschriftung .zv-pill {
+  margin-left: auto;
+}
+
+/* Ausgeblendete Abschnittsueberschrift: <legend> bringt eigenes Padding mit, das .zv-sr-only nicht erreicht. */
+.zv-protokoll legend.zv-sr-only {
+  padding: 0;
+  border: 0;
+}

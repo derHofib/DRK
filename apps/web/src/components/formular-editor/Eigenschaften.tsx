@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   alleBausteine,
   ausrichtungVon,
+  beschriftungSichtbar,
   BAUSTEIN_AUSRICHTUNG_LABEL,
   BAUSTEIN_AUSRICHTUNGEN,
+  BAUSTEIN_BREITE_LABEL,
+  BAUSTEIN_BREITEN,
   BAUSTEIN_LABEL,
+  bedingungAlsSatz,
   DATENQUELLEN,
   quelleBrauchtKlient,
   zuordnungKenntKlient,
@@ -13,6 +17,7 @@ import {
   schluesselAusBeschriftung,
   type Baustein,
   type BausteinAusrichtung,
+  type BausteinBreite,
   type Datenquelle,
   type FormularDefinition,
 } from "@zimmerakte/shared";
@@ -24,6 +29,7 @@ import {
   ISperre,
   IVerschiebenHoch,
   IVerschiebenRunter,
+  IVor,
 } from "../icons";
 import { BedingungsWahl, PflichtWahl, Vergleiche } from "./Bedingungen";
 import { FormelBaukasten } from "./FormelBaukasten";
@@ -33,7 +39,7 @@ import { OptionenListe, PlaetzeListe } from "./PlaetzeOptionen";
 // Eigenschaften
 // ---------------------------------------------------------------------------
 
-type Reiter = "feld" | "logik" | "daten";
+export type Reiter = "feld" | "logik" | "daten";
 
 export function Eigenschaften({
   b,
@@ -46,7 +52,10 @@ export function Eigenschaften({
   onEntfernen,
   onVerschieben,
   onVerlegen,
+  startReiter = "feld",
 }: {
+  /** Aus dem Kontextmenue ("Nur zeigen, wenn …") direkt im Reiter Logik oeffnen. */
+  startReiter?: Reiter;
   b: Baustein;
   definition: FormularDefinition;
   /** Fassung dieses Bausteins in einer frueher veroeffentlichten Version -- dann ist der Schluessel fest. */
@@ -59,7 +68,10 @@ export function Eigenschaften({
   onVerschieben: (r: -1 | 1) => void;
   onVerlegen: (abschnitt: string) => void;
 }) {
-  const [reiter, setReiter] = useState<Reiter>("feld");
+  type Teil = "sichtbar" | "pruefungen" | "daten" | "technik" | null;
+  // "Reiter" heisst noch so, weil das Kontextmenue damit gezielt oeffnet; Logik = "Wann sichtbar".
+  const [offen, setOffen] = useState<Teil>(startReiter === "logik" ? "sichtbar" : startReiter === "daten" ? "daten" : null);
+  const umschalten = (t: Exclude<Teil, null>) => setOffen((o) => (o === t ? null : t));
   const alle = alleBausteine(definition);
   const andereSchluessel = new Set(alle.filter((x) => x.schluessel !== b.schluessel).map((x) => x.schluessel));
   const id = (s: string) => `zv-fe-${b.schluessel}-${s}`;
@@ -72,6 +84,10 @@ export function Eigenschaften({
     const schluessel = automatisch && beschriftung.trim() ? schluesselAusBeschriftung(beschriftung, andereSchluessel) : b.schluessel;
     onAendern({ ...b, beschriftung, schluessel });
   }
+
+  const wannSichtbar = b.sichtbarWenn ? `nur wenn ${bedingungAlsSatz(definition, b.sichtbarWenn)}` : "immer";
+  const pruefbar = istEingabe(b) && (b.typ === "zahl" || b.typ === "datum" || b.typ === "uhrzeit");
+  const anzahlPruefungen = istEingabe(b) && "pruefungen" in b && Array.isArray(b.pruefungen) ? b.pruefungen.length : 0;
 
   return (
     <div className="zv-fe-eig">
@@ -90,45 +106,137 @@ export function Eigenschaften({
         </span>
       </div>
 
-      <div className="zv-segmented" role="tablist" aria-label="Eigenschaften">
-        {(["feld", "logik", ...(hatDaten ? ["daten"] : [])] as Reiter[]).map((r) => (
-          <button key={r} type="button" role="tab" aria-selected={reiter === r} className={reiter === r ? "active" : ""} onClick={() => setReiter(r)}>
-            {r === "feld" ? "Feld" : r === "logik" ? "Logik" : "Daten"}
-          </button>
-        ))}
+      {/* Konzept formular-editor-neu 3.7: ein Bereich statt drei Reitern. Das
+          Haeufige steht offen, das Seltene ist je eine Zeile mit Kurzfassung --
+          so sieht man auch zugeklappt, ob dort etwas eingestellt ist. */}
+      <div className="zv-field">
+        <label htmlFor={id("beschriftung")}>{b.typ === "hinweis" ? "Text" : "Beschriftung"}</label>
+        {b.typ === "hinweis" ? (
+          <textarea id={id("beschriftung")} rows={3} value={b.beschriftung} onChange={(e) => beschriftungAendern(e.target.value)} />
+        ) : (
+          <input id={id("beschriftung")} value={b.beschriftung} onChange={(e) => beschriftungAendern(e.target.value)} />
+        )}
       </div>
 
-      {reiter === "feld" && (
+      {b.typ !== "hinweis" && (
         <>
+          <label className="zv-checkbox-zeile">
+            <input
+              type="checkbox"
+              checked={beschriftungSichtbar(b)}
+              onChange={(e) => onAendern({ ...b, beschriftungZeigen: e.target.checked ? undefined : false })}
+            />
+            {b.typ === "abschnitt" ? "Überschrift anzeigen" : "Beschriftung anzeigen"}
+          </label>
+          {!beschriftungSichtbar(b) && (
+            <p className="zv-protokoll-hilfe zv-fe-eig-hinweis">
+              {b.typ === "abschnitt"
+                ? "Die Felder stehen ohne Titel da, beim Ausfüllen, in der Ansicht und im PDF. Einzelne PDF-Exporte können die Überschrift wieder zeigen."
+                : b.typ === "ja_nein" || b.typ === "auswahl" || b.typ === "skala"
+                  ? "Achtung: Ohne Text ist für Ausfüllende kaum zu erkennen, wozu die Antwort gehört. Die Beschriftung bleibt für Fehlermeldungen und Bildschirmleser erhalten."
+                  : "Beim Ausfüllen, in der Ansicht und im PDF steht nur das Feld. Die Beschriftung bleibt für Fehlermeldungen, Auswertung und Bildschirmleser erhalten."}
+            </p>
+          )}
           <div className="zv-field">
-            <label htmlFor={id("beschriftung")}>{b.typ === "hinweis" ? "Text" : "Beschriftung"}</label>
-            {b.typ === "hinweis" ? (
-              <textarea id={id("beschriftung")} rows={3} value={b.beschriftung} onChange={(e) => beschriftungAendern(e.target.value)} />
-            ) : (
-              <input id={id("beschriftung")} value={b.beschriftung} onChange={(e) => beschriftungAendern(e.target.value)} />
-            )}
+            <label htmlFor={id("hilfe")}>Hilfetext</label>
+            <input id={id("hilfe")} value={b.hilfetext ?? ""} placeholder="optional" onChange={(e) => onAendern({ ...b, hilfetext: e.target.value || undefined })} />
           </div>
-          {b.typ !== "hinweis" && (
+        </>
+      )}
+
+      {b.typ !== "abschnitt" && b.typ !== "unterschriften" && (
+        <BreiteWahl
+          labelId={id("breite")}
+          wert={b.breite ?? "ganz"}
+          ausgerichtet={ausrichtungVon(b) !== "links"}
+          onWahl={(w) => onAendern({ ...b, breite: w === "ganz" ? undefined : w })}
+        />
+      )}
+
+      {/* Unterschriften stehen im eigenen Raster (Anordnung unten), eine Ausrichtung haette dort keine Wirkung. */}
+      {b.typ !== "unterschriften" && (
+        <AusrichtungWahl labelId={id("ausrichtung")} wert={ausrichtungVon(b)} onWahl={(a) => onAendern({ ...b, ausrichtung: a === "links" ? undefined : a })} />
+      )}
+
+      <TypEinstellungen b={b} definition={definition} gesperrt={gesperrt} id={id} onAendern={onAendern} onDefinition={onDefinition} />
+      {b.typ === "berechnung" && <FormelBaukasten b={b} definition={definition} onAendern={(ausdruck) => onAendern({ ...b, ausdruck })} />}
+
+      {istEingabe(b) && <PflichtWahl b={b} definition={definition} onAendern={(pflicht) => onAendern({ ...b, pflicht })} />}
+
+      {istEingabe(b) && (
+        <label className="zv-checkbox-zeile">
+          <input type="checkbox" checked={!!b.intern} onChange={(e) => onAendern({ ...b, intern: e.target.checked || undefined })} />
+          Intern: nie in Ausdrucke für Ämter
+        </label>
+      )}
+
+      <div className="zv-fe-eig-mehr">
+        <Aufklapper titel="Wann sichtbar" kurz={wannSichtbar} offen={offen === "sichtbar"} onUmschalten={() => umschalten("sichtbar")}>
+          <BedingungsWahl
+            titel={b.typ === "abschnitt" ? "Abschnitt zeigen" : "Zeigen"}
+            leer="immer"
+            bedingung={b.sichtbarWenn}
+            definition={definition}
+            bis={b.schluessel}
+            onAendern={(sichtbarWenn) => onAendern({ ...b, sichtbarWenn })}
+          />
+        </Aufklapper>
+
+        {pruefbar && (
+          <Aufklapper titel="Prüfungen" kurz={anzahlPruefungen ? `${anzahlPruefungen} ${anzahlPruefungen === 1 ? "Vergleich" : "Vergleiche"}` : "keine"} offen={offen === "pruefungen"} onUmschalten={() => umschalten("pruefungen")}>
+            <Vergleiche b={b} definition={definition} onAendern={(pruefungen) => onAendern({ ...b, pruefungen: pruefungen.length ? pruefungen : undefined })} />
+          </Aufklapper>
+        )}
+
+        {hatDaten && istEingabe(b) && (
+          <Aufklapper
+            titel="Vorausfüllen"
+            kurz={b.vorausfuellen ? DATENQUELLEN[b.vorausfuellen.quelle]?.label ?? b.vorausfuellen.quelle : "nichts"}
+            offen={offen === "daten"}
+            onUmschalten={() => umschalten("daten")}
+          >
             <div className="zv-field">
-              <label htmlFor={id("hilfe")}>Hilfetext</label>
-              <input id={id("hilfe")} value={b.hilfetext ?? ""} placeholder="optional" onChange={(e) => onAendern({ ...b, hilfetext: e.target.value || undefined })} />
+              <label htmlFor={id("quelle")}>Vorausfüllen aus</label>
+              <select
+                id={id("quelle")}
+                value={b.vorausfuellen?.quelle ?? ""}
+                onChange={(e) =>
+                  onAendern({
+                    ...b,
+                    vorausfuellen: e.target.value ? { quelle: e.target.value as Datenquelle, art: b.vorausfuellen?.art ?? "vorschlag" } : undefined,
+                  })
+                }
+              >
+                <option value="">nichts, leer lassen</option>
+                {(Object.keys(DATENQUELLEN) as Datenquelle[])
+                  // Identitaet (Name, Geburtsdatum ...) nur als Anzeige-Baustein, nie als gespeicherte Kopie (pruefeDefinition).
+                  .filter((q) => !DATENQUELLEN[q].identitaet)
+                  // Ohne Klient:in blieben Klientenquellen immer leer (pruefeDefinition lehnt sie ab).
+                  .filter((q) => zuordnungKenntKlient(zuordnungVon(definition)) || !quelleBrauchtKlient(q) || b.vorausfuellen?.quelle === q)
+                  .map((q) => (
+                    <option key={q} value={q}>
+                      {DATENQUELLEN[q].label}
+                    </option>
+                  ))}
+              </select>
+              {b.vorausfuellen && (
+                <div className="zv-fe-radios" role="radiogroup" aria-label="Art der Vorausfüllung">
+                  <label className="zv-checkbox-zeile">
+                    <input type="radio" checked={b.vorausfuellen.art === "vorschlag"} onChange={() => onAendern({ ...b, vorausfuellen: { ...b.vorausfuellen!, art: "vorschlag" } })} />
+                    Als Vorschlag, darf geändert werden
+                  </label>
+                  <label className="zv-checkbox-zeile">
+                    <input type="radio" checked={b.vorausfuellen.art === "festgehalten"} onChange={() => onAendern({ ...b, vorausfuellen: { ...b.vorausfuellen!, art: "festgehalten" } })} />
+                    Festgehalten: nur lesend, Stand beim Abschließen
+                  </label>
+                </div>
+              )}
+              <p className="zv-protokoll-hilfe">Name, Geburtsdatum und Aktenzeichen gibt es nur als Baustein „Vorausgefüllte Anzeige“: sie werden angezeigt, aber nie mitgespeichert.</p>
             </div>
-          )}
+          </Aufklapper>
+        )}
 
-          {/* Unterschriften stehen im eigenen Raster (Anordnung unten), eine Ausrichtung haette dort keine Wirkung. */}
-          {b.typ !== "unterschriften" && (
-            <AusrichtungWahl labelId={id("ausrichtung")} wert={ausrichtungVon(b)} onWahl={(a) => onAendern({ ...b, ausrichtung: a === "links" ? undefined : a })} />
-          )}
-
-          <TypEinstellungen b={b} definition={definition} gesperrt={gesperrt} id={id} onAendern={onAendern} onDefinition={onDefinition} />
-
-          {istEingabe(b) && (
-            <label className="zv-checkbox-zeile">
-              <input type="checkbox" checked={!!b.intern} onChange={(e) => onAendern({ ...b, intern: e.target.checked || undefined })} />
-              Intern: nie in Ausdrucke für Ämter
-            </label>
-          )}
-
+        <Aufklapper titel="Technisches" kurz={b.schluessel} offen={offen === "technik"} onUmschalten={() => umschalten("technik")}>
           {(istEingabe(b) || b.typ === "berechnung") && (
             <label className="zv-checkbox-zeile">
               <input
@@ -172,73 +280,54 @@ export function Eigenschaften({
               Unterstrich. Nach dem Veröffentlichen fest, damit alte Protokolle ihre Antworten behalten.
             </p>
           </div>
-        </>
-      )}
+        </Aufklapper>
+      </div>
+    </div>
+  );
+}
 
-      {reiter === "logik" && (
-        <>
-          <BedingungsWahl
-            titel={b.typ === "abschnitt" ? "Abschnitt zeigen" : "Zeigen"}
-            leer="immer"
-            bedingung={b.sichtbarWenn}
-            definition={definition}
-            bis={b.schluessel}
-            onAendern={(sichtbarWenn) => onAendern({ ...b, sichtbarWenn })}
-          />
-          {istEingabe(b) && (
-            <PflichtWahl
-              b={b}
-              definition={definition}
-              onAendern={(pflicht) => onAendern({ ...b, pflicht })}
-            />
-          )}
-          {istEingabe(b) && (b.typ === "zahl" || b.typ === "datum" || b.typ === "uhrzeit") && (
-            <Vergleiche b={b} definition={definition} onAendern={(pruefungen) => onAendern({ ...b, pruefungen: pruefungen.length ? pruefungen : undefined })} />
-          )}
-          {b.typ === "berechnung" && <FormelBaukasten b={b} definition={definition} onAendern={(ausdruck) => onAendern({ ...b, ausdruck })} />}
-        </>
-      )}
-
-      {reiter === "daten" && istEingabe(b) && (
-        <div className="zv-field">
-          <label htmlFor={id("quelle")}>Vorausfüllen aus</label>
-          <select
-            id={id("quelle")}
-            value={b.vorausfuellen?.quelle ?? ""}
-            onChange={(e) =>
-              onAendern({
-                ...b,
-                vorausfuellen: e.target.value ? { quelle: e.target.value as Datenquelle, art: b.vorausfuellen?.art ?? "vorschlag" } : undefined,
-              })
-            }
-          >
-            <option value="">nichts, leer lassen</option>
-            {(Object.keys(DATENQUELLEN) as Datenquelle[])
-              // Identitaet (Name, Geburtsdatum ...) nur als Anzeige-Baustein, nie als gespeicherte Kopie (pruefeDefinition).
-              .filter((q) => !DATENQUELLEN[q].identitaet)
-              // Ohne Klient:in blieben Klientenquellen immer leer (pruefeDefinition lehnt sie ab).
-              .filter((q) => zuordnungKenntKlient(zuordnungVon(definition)) || !quelleBrauchtKlient(q) || b.vorausfuellen?.quelle === q)
-              .map((q) => (
-                <option key={q} value={q}>
-                  {DATENQUELLEN[q].label}
-                </option>
-              ))}
-          </select>
-          {b.vorausfuellen && (
-            <div className="zv-fe-radios" role="radiogroup" aria-label="Art der Vorausfüllung">
-              <label className="zv-checkbox-zeile">
-                <input type="radio" checked={b.vorausfuellen.art === "vorschlag"} onChange={() => onAendern({ ...b, vorausfuellen: { ...b.vorausfuellen!, art: "vorschlag" } })} />
-                Als Vorschlag, darf geändert werden
-              </label>
-              <label className="zv-checkbox-zeile">
-                <input type="radio" checked={b.vorausfuellen.art === "festgehalten"} onChange={() => onAendern({ ...b, vorausfuellen: { ...b.vorausfuellen!, art: "festgehalten" } })} />
-                Festgehalten: nur lesend, Stand beim Abschließen
-              </label>
-            </div>
-          )}
-          <p className="zv-protokoll-hilfe">Name, Geburtsdatum und Aktenzeichen gibt es nur als Baustein „Vorausgefüllte Anzeige“: sie werden angezeigt, aber nie mitgespeichert.</p>
+/**
+ * Eine eingeklappte Zeile mit Kurzfassung ("Wann sichtbar: immer"). Kein
+ * <details>: dessen Zustand ginge beim Neuaufbau des Panels verloren, und
+ * "Nur zeigen, wenn …" im Rechtsklick-Menue muss die Zeile gezielt oeffnen.
+ */
+function Aufklapper({ titel, kurz, offen, onUmschalten, children }: { titel: string; kurz: string; offen: boolean; onUmschalten: () => void; children: ReactNode }) {
+  const inhaltId = useId();
+  return (
+    <div className={`zv-fe-aufklapper${offen ? " offen" : ""}`}>
+      <button type="button" className="zv-fe-aufklapper-kopf" aria-expanded={offen} aria-controls={inhaltId} onClick={onUmschalten}>
+        <IVor size={14} className="zv-fe-aufklapper-pfeil" />
+        <span className="zv-fe-aufklapper-titel">{titel}</span>
+        <span className="zv-fe-aufklapper-kurz">{kurz}</span>
+      </button>
+      {offen && (
+        <div id={inhaltId} className="zv-fe-aufklapper-inhalt">
+          {children}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Ganz/Halb/Drittel als Knopfreihe wie die Ausrichtung. "ganz" wird nicht gespeichert. */
+function BreiteWahl({ labelId, wert, ausgerichtet, onWahl }: { labelId: string; wert: BausteinBreite; ausgerichtet: boolean; onWahl: (w: BausteinBreite) => void }) {
+  return (
+    <div className="zv-field">
+      <span className="zv-fe-feldlabel" id={labelId}>
+        Breite
+      </span>
+      <div className="zv-segmented zv-fe-ausrichtung" role="radiogroup" aria-labelledby={labelId}>
+        {BAUSTEIN_BREITEN.map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={wert === w} className={wert === w ? "active" : ""} onClick={() => onWahl(w)}>
+            {BAUSTEIN_BREITE_LABEL[w]}
+          </button>
+        ))}
+      </div>
+      <p className="zv-protokoll-hilfe">
+        {ausgerichtet
+          ? "Mittig oder rechts ausgerichtet steht der Baustein trotzdem allein in seiner Zeile."
+          : "Halbe und gedrittelte Felder teilen sich eine Zeile. Am Handy und im PDF-Stil „Liste“ stehen sie untereinander."}
+      </p>
     </div>
   );
 }
