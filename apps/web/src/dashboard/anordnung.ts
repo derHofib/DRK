@@ -38,16 +38,21 @@ export const STANDARD_ANORDNUNG: Record<string, KachelPlatz> = {
   termine: { x: 8, y: 14, w: 4, h: 5 },
   mitarbeitende: { x: 8, y: 19, w: 4, h: 3 },
 
+  // Darunter, ueber die ganze Breite: wo im Haus Aufgaben liegen bleiben
+  // (Stufe 3, 06.12.2026). Fehlt die Kachel (kein Koordinationsrecht),
+  // zieht das Raster den Rest hoch.
+  "aufgaben-im-haus": { x: 0, y: 22, w: 12, h: 6 },
+
   // Belegung: freie Plätze neben der Zimmerliste, Klient:innen darunter.
-  "abschnitt-belegung": { x: 0, y: 22, w: 12, h: 1.5 },
-  "freie-zimmer": { x: 0, y: 23.5, w: 4, h: 8 },
-  zimmerliste: { x: 4, y: 23.5, w: 8, h: 8 },
-  klientenliste: { x: 0, y: 31.5, w: 12, h: 8 },
+  "abschnitt-belegung": { x: 0, y: 28, w: 12, h: 1.5 },
+  "freie-zimmer": { x: 0, y: 29.5, w: 4, h: 8 },
+  zimmerliste: { x: 4, y: 29.5, w: 8, h: 8 },
+  klientenliste: { x: 0, y: 37.5, w: 12, h: 8 },
 
   // Kasse: Saldo neben den letzten Buchungen.
-  "abschnitt-kasse": { x: 0, y: 39.5, w: 12, h: 1.5 },
-  hauskasse: { x: 0, y: 41, w: 4, h: 6 },
-  "letzte-buchungen": { x: 4, y: 41, w: 8, h: 6 },
+  "abschnitt-kasse": { x: 0, y: 45.5, w: 12, h: 1.5 },
+  hauskasse: { x: 0, y: 47, w: 4, h: 6 },
+  "letzte-buchungen": { x: 4, y: 47, w: 8, h: 6 },
 };
 
 /** Standardplatz einer Kachel; ohne Eintrag ganz unten (das Raster zieht sie hoch). */

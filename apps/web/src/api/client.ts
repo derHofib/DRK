@@ -100,6 +100,7 @@ import type {
   AufgabenAnzahlDto,
   AufgabenAnsicht,
   AufgabenZaehlerDto,
+  AufgabenImHausDto,
   FreigabeDto,
   AufgabePrioritaet,
   AufgabeWiederholung,
@@ -1293,6 +1294,7 @@ export const api = {
   },
   aufgabenAnzahlOffen: () => request<AufgabenAnzahlDto>("/aufgaben/anzahl-offen"),
   aufgabenZaehler: () => request<AufgabenZaehlerDto>("/aufgaben/zaehler"),
+  aufgabenImHaus: () => request<AufgabenImHausDto>("/aufgaben/im-haus"),
   freigaben: () => request<FreigabeDto[]>("/freigaben"),
   aufgabeAnlegen: (payload: {
     titel: string;

@@ -2,7 +2,7 @@ import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import type { StandortSichtDto } from "@zimmerakte/shared";
 import { SichtHinweis } from "../components/StandortSicht";
 import { aufgabeOrtText, wiederholungText } from "../components/AufgabeZeile";
-import type { AufgabenZaehlerDto, DashboardAufgabeDto, DashboardDto, FreigabeDto, StandortDto, StandortUebersichtDto, TerminDto } from "@zimmerakte/shared";
+import type { AufgabenImHausDto, AufgabenZaehlerDto, DashboardAufgabeDto, DashboardDto, FreigabeDto, StandortDto, StandortUebersichtDto, TerminDto } from "@zimmerakte/shared";
 import { FREIGABE_ART_LABEL } from "@zimmerakte/shared";
 import { FREIGABE_AKTION_LABEL, useFreigabeOeffnen } from "../components/FreigabeOeffnen";
 import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
@@ -197,6 +197,9 @@ export function Dashboard({
   const [standortTeile, setStandortTeile] = useState<StandortUebersichtDto[] | null>(null);
   const [suche, setSuche] = useState("");
   const [freigaben, setFreigaben] = useState<FreigabeDto[]>([]);
+  // null = kein Recht "Aufgaben koordinieren" (403) oder Fehler: dann fehlt
+  // nur die Kachel "Aufgaben im Haus", der Rest von Heute bleibt.
+  const [imHaus, setImHaus] = useState<AufgabenImHausDto | null>(null);
   const layoutSchluessel = `zimmerakte_heute_layout_${nutzerId}`;
   const [abschnitte, setAbschnitte] = useState<Abschnitt[]>(() => ladeAbschnitte(nutzerId, nurAltesLayout(layoutSchluessel)));
   const [neuerAbschnitt, setNeuerAbschnitt] = useState<string | null>(null);
@@ -240,6 +243,10 @@ export function Dashboard({
       .freigaben()
       .then(setFreigaben)
       .catch(() => setFreigaben([]));
+    api
+      .aufgabenImHaus()
+      .then(setImHaus)
+      .catch(() => setImHaus(null));
     const ids = standortAuswahl ? [standortAuswahl] : standorte.map((s) => s.id);
     if (ids.length === 0) {
       setStandortTeile(null);
@@ -763,6 +770,25 @@ export function Dashboard({
               } satisfies KachelDef,
             ]
           : []),
+        ...(sichtbarkeit.aufgabenImHaus && imHaus
+          ? [
+              {
+                id: "aufgaben-im-haus",
+                titel: "Aufgaben im Haus",
+                standard: standardPlatz("aufgaben-im-haus"),
+                minW: 4,
+                minH: 4,
+                inhalt: (
+                  <section className="zv-kachel-karte" aria-label="Aufgaben im Haus">
+                    {kachelKopf("Aufgaben im Haus", { label: "Im Team", ziel: () => navigation.zu("aufgaben") })}
+                    <AufgabenImHausKachel
+                      standorte={imHaus.standorte.filter((h) => !standortAuswahl || h.standortId === standortAuswahl)}
+                    />
+                  </section>
+                ),
+              } satisfies KachelDef,
+            ]
+          : []),
         ...(sichtbarkeit.termine
           ? [
               {
@@ -1050,6 +1076,52 @@ function aufgabeMeta(a: DashboardAufgabeDto): string {
   // Gemeinsame Aufgaben: wer noch dabei ist, steht mit in der Zeile.
   const mit = a.zustaendigeNamen.length > 1 ? `mit ${zustaendigeText(a.zustaendigeNamen.map((name) => ({ name })))}` : null;
   return [ort, a.faelligUm ? `${a.faelligUm} Uhr` : null, wiederholungText(a.wiederholung), mit].filter(Boolean).join(" · ");
+}
+
+/**
+ * Kachel "Aufgaben im Haus" (Konzept 05.12.2026, Stufe 3): je Einrichtung
+ * offen und ueberfaellig, darunter nach Person. "Ohne Zuweisung" steht mit
+ * drin, weil gerade das liegen bleibt. Nur Zahlen und Namen von
+ * Mitarbeitenden -- keine Klient:innen, damit die Kachel auch auf einem
+ * geteilten Bildschirm nichts preisgibt.
+ */
+function AufgabenImHausKachel({ standorte }: { standorte: AufgabenImHausDto["standorte"] }) {
+  if (standorte.length === 0) return <p className="zv-rand-leer">Im Haus liegt keine offene Aufgabe.</p>;
+  return (
+    <div className="zv-im-haus">
+      {standorte.map((h) => (
+        <div key={h.standortId} className="zv-im-haus-spalte">
+          <div className="zv-im-haus-kopf">
+            <strong>{h.standortName}</strong>
+            <span className="zv-todo-meta">
+              {h.offen} offen
+              {h.ueberfaellig > 0 && (
+                <>
+                  {" · "}
+                  <span className="zv-stat-achtung">{h.ueberfaellig} überfällig</span>
+                </>
+              )}
+            </span>
+          </div>
+          <ul className="zv-im-haus-personen">
+            {h.personen.map((p) => (
+              <li key={p.benutzerId ?? "ohne"} data-ohne={p.benutzerId === null || undefined}>
+                <span className="zv-im-haus-name">{p.name}</span>
+                <span className="zv-im-haus-zahl">
+                  <span className="zv-mono">{p.offen}</span> offen
+                  {p.ueberfaellig > 0 && (
+                    <span className="zv-stat-achtung">
+                      , <span className="zv-mono">{p.ueberfaellig}</span> überfällig
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /**

@@ -12,7 +12,7 @@ import {
 import { KlientNamen } from "../common/klient-namen";
 import { RechteService } from "../rechte/rechte.service";
 import { heuteBerlin } from "../common/heute";
-import { fuellePlatzhalter } from "@zimmerakte/shared";
+import { type AufgabeAusloeserArt, type AufgabenImHausDto, aufgabeAusloeserArt, fuellePlatzhalter } from "@zimmerakte/shared";
 
 export type AufgabePrioritaet = "niedrig" | "normal" | "hoch";
 import type { AufgabeBezug, AufgabeWiederholung } from "@zimmerakte/shared";
@@ -113,8 +113,11 @@ export interface AufgabeEintrag {
   erstelltVonName: string | null;
   regelId: string | null;
   regelName: string | null;
+  regelArt: AufgabeAusloeserArt | null;
   /** Gesetzt, wenn die Aufgabe von selbst entfallen ist (Fall gibt es nicht mehr). */
   entfallenAm: string | null;
+  /** Nachfassen (0098): wann die Leitung dazugeholt wurde. */
+  nachgefasstAm: string | null;
   schritte: AufgabeSchritt[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
@@ -183,6 +186,79 @@ export class AufgabeService {
     // Vor withTenant: hatRecht() oeffnet eine eigene Verbindung.
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant((client) => this.ladeListe(client, ctx, filter, darfKoordinieren));
+  }
+
+  /**
+   * Kachel "Aufgaben im Haus" (Konzept, Stufe 3): je Einrichtung, wie viele
+   * Aufgaben mit Bezug offen und ueberfaellig sind, nach Person und "ohne
+   * Zuweisung". So sieht die Leitung, wo etwas liegen bleibt. Nur mit dem
+   * Koordinationsrecht -- dieselbe Grenze wie der Reiter "Im Team" mit den
+   * Aufgaben der anderen. Persoenliche Aufgaben zaehlen nie (Bezug Pflicht),
+   * und die Standort-Sicht gilt wie in der Liste.
+   */
+  async imHaus(): Promise<AufgabenImHausDto> {
+    const ctx = requireTenantContext();
+    if (!(await this.rechte.hatRecht("aufgaben", "koordinieren"))) {
+      throw new ForbiddenException("Die Übersicht der Aufgaben im Haus ist für Leitungen mit dem Recht „Aufgaben koordinieren“.");
+    }
+    return this.db.withTenant(async (client) => {
+      const erlaubteStandorte = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
+      const params: unknown[] = [heuteBerlin()];
+      const bedingungen = [
+        "a.erledigt_am IS NULL",
+        "(a.zimmer_id IS NOT NULL OR a.raum_id IS NOT NULL OR a.standort_id IS NOT NULL OR a.klient_id IS NOT NULL)",
+        `${ORT_STANDORT_SQL} IS NOT NULL`,
+      ];
+      if (erlaubteStandorte) {
+        params.push(erlaubteStandorte, ctx.benutzerId);
+        bedingungen.push(sichtbarkeitSql(`$${params.length - 1}`, `$${params.length}::uuid`));
+      }
+      // Eine gemeinsame Aufgabe zaehlt bei jeder zustaendigen Person, je
+      // Einrichtung aber nur einmal (je_haus).
+      const { rows } = await client.query<{
+        standort_id: string;
+        standort_name: string;
+        benutzer_id: string | null;
+        name: string | null;
+        offen: number;
+        ueberfaellig: number;
+        haus_offen: number;
+        haus_ueberfaellig: number;
+      }>(
+        `WITH offen AS (
+           SELECT a.id, a.faellig_am, ${ORT_STANDORT_SQL} AS standort_id
+           FROM aufgabe a
+           ${ORT_JOINS_SQL}
+           WHERE ${bedingungen.join(" AND ")}
+         ), je_person AS (
+           SELECT o.standort_id, az.benutzer_id, count(*)::int AS offen,
+                  count(*) FILTER (WHERE o.faellig_am < $1::date)::int AS ueberfaellig
+           FROM offen o LEFT JOIN aufgabe_zustaendig az ON az.aufgabe_id = o.id
+           GROUP BY o.standort_id, az.benutzer_id
+         ), je_haus AS (
+           SELECT o.standort_id, count(*)::int AS offen, count(*) FILTER (WHERE o.faellig_am < $1::date)::int AS ueberfaellig
+           FROM offen o GROUP BY o.standort_id
+         )
+         SELECT h.standort_id, s.name AS standort_name, p.benutzer_id, b.name, p.offen, p.ueberfaellig,
+                h.offen AS haus_offen, h.ueberfaellig AS haus_ueberfaellig
+         FROM je_haus h
+         JOIN standort s ON s.id = h.standort_id
+         JOIN je_person p ON p.standort_id = h.standort_id
+         LEFT JOIN benutzer b ON b.id = p.benutzer_id
+         ORDER BY s.name, p.ueberfaellig DESC, p.offen DESC, b.name NULLS LAST`,
+        params
+      );
+      const standorte: AufgabenImHausDto["standorte"] = [];
+      for (const r of rows) {
+        let haus = standorte.find((x) => x.standortId === r.standort_id);
+        if (!haus) {
+          haus = { standortId: r.standort_id, standortName: r.standort_name, offen: r.haus_offen, ueberfaellig: r.haus_ueberfaellig, personen: [] };
+          standorte.push(haus);
+        }
+        haus.personen.push({ benutzerId: r.benutzer_id, name: r.name ?? "Ohne Zuweisung", offen: r.offen, ueberfaellig: r.ueberfaellig });
+      }
+      return { standorte };
+    });
   }
 
   async zaehleOffene(): Promise<AufgabenAnzahl> {
@@ -773,7 +849,8 @@ export class AufgabeService {
         ), '[]'::json) AS schritte,
         a.erstellt_von, eb.name AS erstellt_von_name,
         a.erledigt_am, ab.name AS erledigt_von_name, a.entfallen_am,
-        a.regel_id, rg.name AS regel_name, rf.stichtag AS regel_stichtag,
+        a.regel_id, rg.name AS regel_name, rg.ausloeser AS regel_ausloeser, rf.stichtag AS regel_stichtag,
+        pf.name AS regel_person_name, a.nachgefasst_am,
         a.erstellt_am
       FROM aufgabe a
       ${ORT_JOINS_SQL}
@@ -782,6 +859,7 @@ export class AufgabeService {
       LEFT JOIN benutzer eb ON eb.id = a.erstellt_von
       LEFT JOIN aufgabe_regel rg ON rg.id = a.regel_id
       LEFT JOIN aufgabe_regel_fall rf ON rf.id = a.regel_fall_id
+      LEFT JOIN benutzer pf ON pf.id = rf.person_id
       LEFT JOIN benutzer ab ON ab.id = a.erledigt_von
       ${where}
       ${orderBy}
@@ -823,7 +901,12 @@ function symmetrischeDifferenz(a: string[], b: string[]): string[] {
 function zuEintrag(r: any, zustaendige: AufgabePerson[], klientName: string | null, darfBearbeiten: boolean): AufgabeEintrag {
   // Platzhalter beim Lesen (0097): der Name folgt der Anonymisierung und den
   // Initialen, das Datum einem verschobenen Stichtag.
-  const werte = { klient: klientName, datum: r.regel_stichtag ?? null, einrichtung: r.standort_name ?? null };
+  const werte = {
+    klient: klientName,
+    datum: r.regel_stichtag ?? null,
+    einrichtung: r.standort_name ?? null,
+    person: r.regel_person_name ?? null,
+  };
   return {
     id: r.id,
     titel: fuellePlatzhalter(r.titel, werte),
@@ -855,7 +938,9 @@ function zuEintrag(r: any, zustaendige: AufgabePerson[], klientName: string | nu
     erstelltVonName: r.erstellt_von_name,
     regelId: r.regel_id,
     regelName: r.regel_name,
+    regelArt: r.regel_ausloeser ? aufgabeAusloeserArt(r.regel_ausloeser) : null,
     entfallenAm: r.entfallen_am,
+    nachgefasstAm: r.nachgefasst_am,
     schritte: r.schritte as AufgabeSchritt[],
     erledigtAm: r.erledigt_am,
     erledigtVonName: r.erledigt_von_name,

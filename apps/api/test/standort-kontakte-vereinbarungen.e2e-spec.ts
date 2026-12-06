@@ -25,13 +25,13 @@ import * as bcrypt from "bcryptjs";
 import { Client } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
-import { StandortVereinbarungErinnerungService } from "../src/standorte/standort-vereinbarung-erinnerung.service";
+import { AufgabeRegelLaufService } from "../src/aufgaben/aufgabe-regel-lauf.service";
 import { kontoMitAlterRolle } from "./support/konto-mit-rolle";
 
 describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
   let app: INestApplication;
   let admin: Client;
-  let dienst: StandortVereinbarungErinnerungService;
+  let dienst: AufgabeRegelLaufService;
   let mandantId: string;
   let fremdMandantId: string;
   let fremderStandortId: string;
@@ -88,7 +88,7 @@ describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
-    dienst = app.get(StandortVereinbarungErinnerungService);
+    dienst = app.get(AufgabeRegelLaufService);
     const login = async (email: string) =>
       (await request(app.getHttpServer()).post("/auth/login").send({ mandantSlug, email, passwort })).body.accessToken as string;
     tokenBL = await login(`bl-${suffix}@beispiel.test`);
@@ -355,13 +355,17 @@ describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
     });
   });
 
-  describe("Erinnerungen", () => {
+  // Seit 0098 eine eingeschaltete Aufgabenregel je Traeger statt des festen
+  // Laufs aus 0081: EINE Aufgabe 90 Tage vorher, an der Einrichtung.
+  describe("Erinnerungen (Regel)", () => {
     const erinnerungen = async (vId: string) =>
       (
         await admin.query(
-          `SELECT e.stufe_tage, a.titel, a.beschreibung, (SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zugewiesen_an, a.erstellt_von, a.zimmer_id, a.prioritaet
-           FROM standort_vereinbarung_erinnerung e LEFT JOIN aufgabe a ON a.id = e.aufgabe_id
-           WHERE e.vereinbarung_id = $1 ORDER BY e.stufe_tage DESC`,
+          `SELECT a.id, a.titel, a.beschreibung, a.erstellt_von, a.standort_id, a.zimmer_id, a.prioritaet,
+                  ARRAY(SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zustaendig
+           FROM aufgabe a JOIN aufgabe_regel_fall rf ON rf.id = a.regel_fall_id
+           JOIN aufgabe_regel rg ON rg.id = rf.regel_id AND rg.vorlage = 'vereinbarung-erinnerung'
+           WHERE rf.fall_schluessel = 'sv:' || $1`,
           [vId]
         )
       ).rows;
@@ -389,27 +393,25 @@ describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
       vFern = await vereinbarung(standort1Id, "sonstige", -300, 120);
     });
 
-    it("legt eine persoenliche Aufgabe fuer die abgeleitete Leitung an, ohne Verguetung im Text", async () => {
-      const ergebnis = await dienst.erzeugen();
-      expect(ergebnis.find((e) => e.mandantId === mandantId)?.aufgaben).toBeGreaterThanOrEqual(2);
+    it("legt eine Aufgabe an der Einrichtung an, fuer die abgeleitete Leitung, ohne Verguetung im Text", async () => {
+      const ergebnis = await dienst.anwenden();
+      expect(ergebnis.find((e) => e.mandantId === mandantId)?.aufgaben).toBeGreaterThanOrEqual(3);
       const e = await erinnerungen(v80);
       expect(e).toHaveLength(1);
-      expect(e[0]).toMatchObject({ stufe_tage: 90, zugewiesen_an: leitungId, erstellt_von: leitungId, zimmer_id: null, prioritaet: "normal" });
-      expect(e[0].titel).toBe("Haus 1: Leistungsvereinbarung endet in 80 Tagen");
-      expect(e[0].beschreibung).toContain("Bezirk Musterland");
+      expect(e[0]).toMatchObject({ zustaendig: [leitungId], erstellt_von: null, standort_id: standort1Id, zimmer_id: null, prioritaet: "normal" });
+      expect(e[0].titel).toBe("{einrichtung}: Vereinbarung endet am {datum}");
       expect(`${e[0].titel} ${e[0].beschreibung}`).not.toMatch(/99[,.]?99|9999/);
     });
 
-    it("legt bei spaet erfasster Vereinbarung nur die dringendste Aufgabe an", async () => {
-      const e = await erinnerungen(v20);
-      expect(e.map((x) => x.stufe_tage)).toEqual([90, 60, 30]);
-      expect(e.filter((x) => x.titel !== null)).toHaveLength(1);
-      expect(e[2]).toMatchObject({ stufe_tage: 30, prioritaet: "hoch" });
+    it("legt bei spaet erfasster Vereinbarung genau eine Aufgabe an", async () => {
+      expect(await erinnerungen(v20)).toHaveLength(1);
     });
 
-    it("weist ohne Leitung der Person zu, die die Vereinbarung erfasst hat", async () => {
+    it("ohne Leitung im Haus steht die Aufgabe an der Einrichtung, nicht bei der Leitung von Haus 1", async () => {
       const e = await erinnerungen(vOhneLeitung);
-      expect(e.find((x) => x.titel)?.zugewiesen_an).toBe(blId);
+      expect(e).toHaveLength(1);
+      expect(e[0].standort_id).toBe(standort2Id);
+      expect(e[0].zustaendig).not.toContain(leitungId);
     });
 
     it("erinnert nicht bei Folgevereinbarung, Storno, inaktivem Standort oder mehr als 90 Tagen", async () => {
@@ -420,35 +422,25 @@ describe("Standort: Kontakte vor Ort und Vereinbarungen", () => {
 
     it("ist idempotent: ein zweiter Lauf legt nichts nach", async () => {
       const vorher = (await admin.query("SELECT count(*)::int AS n FROM aufgabe WHERE mandant_id = $1", [mandantId])).rows[0].n;
-      const ergebnis = await dienst.erzeugen();
-      expect(ergebnis.find((e) => e.mandantId === mandantId)).toBeUndefined();
+      const ergebnis = await dienst.anwenden();
+      expect(ergebnis.find((e) => e.mandantId === mandantId)?.aufgaben).toBe(0);
       const nachher = (await admin.query("SELECT count(*)::int AS n FROM aufgabe WHERE mandant_id = $1", [mandantId])).rows[0].n;
       expect(nachher).toBe(vorher);
     });
 
-    it("zeigt die Aufgabe der Leitung, aber nicht den Mitarbeitenden des Hauses", async () => {
-      // Persoenliche Aufgabe: RLS laesst nur Ersteller:in und Zugewiesene sehen.
-      const c = new Client({ connectionString: process.env.APP_DATABASE_URL });
-      await c.connect();
-      try {
-        await c.query("BEGIN");
-        await c.query("SELECT set_config('app.mandant_id', $1, true)", [mandantId]);
-        await c.query("SELECT set_config('app.benutzer_id', $1, true)", [elId]);
-        const { rows } = await c.query("SELECT count(*)::int AS n FROM aufgabe WHERE titel LIKE 'Haus 1:%'");
-        expect(rows[0].n).toBe(0);
-        await c.query("SELECT set_config('app.benutzer_id', $1, true)", [leitungId]);
-        const { rows: r2 } = await c.query("SELECT count(*)::int AS n FROM aufgabe WHERE titel LIKE 'Haus 1:%'");
-        expect(r2[0].n).toBe(2);
-      } finally {
-        await c.query("ROLLBACK");
-        await c.end();
-      }
+    it("ist nicht mehr privat: die Einrichtungsleitung des Hauses sieht sie mit Namen und Datum", async () => {
+      const [e] = await erinnerungen(v80);
+      const res = await request(http()).get("/aufgaben").set(auth(tokenEL));
+      const eintrag = res.body.find((a: { id: string }) => a.id === e.id);
+      expect(eintrag?.titel).toMatch(/^Haus 1: Vereinbarung endet am \d{2}\.\d{2}\.\d{4}$/);
     });
 
-    it("sperrt die Erinnerungstabelle fuer die App-Rolle", async () => {
+    it("sperrt die Faelle fuer die App-Rolle", async () => {
       await expect(
         alsApp((c) =>
-          c.query("INSERT INTO standort_vereinbarung_erinnerung (mandant_id, vereinbarung_id, stufe_tage) VALUES ($1, $2, 90)", [mandantId, vFern])
+          c.query(
+            "INSERT INTO aufgabe_regel_fall (mandant_id, regel_id, fall_schluessel, stichtag) SELECT mandant_id, id, 'x', CURRENT_DATE FROM aufgabe_regel LIMIT 1"
+          )
         )
       ).rejects.toThrow(/permission denied/);
     });

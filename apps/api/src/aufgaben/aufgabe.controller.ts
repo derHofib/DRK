@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post,
 import type { Response } from "express";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
-import type { AufgabenZaehlerDto } from "@zimmerakte/shared";
+import type { AufgabenImHausDto, AufgabenZaehlerDto } from "@zimmerakte/shared";
 import { FreigabeService } from "../freigaben/freigabe.service";
 import { AufgabePrioritaet, AufgabeService, MAX_SCHRITTE, MAX_ZUSTAENDIGE } from "./aufgabe.service";
 
@@ -108,6 +108,11 @@ export class AufgabeController {
    * fuer die ich (mit) zustaendig bin, und Freigaben, die ich entscheiden
    * darf. Aufgaben ohne Zustaendige zaehlen nicht (Reiter "Im Team").
    */
+  @Get("aufgaben/im-haus")
+  async imHaus(): Promise<AufgabenImHausDto> {
+    return this.aufgaben.imHaus();
+  }
+
   @Get("aufgaben/zaehler")
   async zaehler(): Promise<AufgabenZaehlerDto> {
     const [a, freigaben] = await Promise.all([this.aufgaben.zaehleOffene(), this.freigaben.anzahl()]);

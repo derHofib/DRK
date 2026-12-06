@@ -50,6 +50,7 @@ import {
 } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
 import { leitungFuerStandort, sichtbarePlaetze, unterschriftenFuerAnsicht, unterschriftSpeichern, geleisteteLesen } from "./protokoll-unterschrift";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 interface WertZeile {
   feld_schluessel: string;
@@ -625,7 +626,7 @@ export class ProtokollService {
   async abschliessen(id: string, eingabe: FeldWerte): Promise<ProtokollDto> {
     await this.brauche("ausfuellen", "Keine Berechtigung, Protokolle auszufüllen.");
     const { mandantId, benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const kopf = await this.eigenerEntwurf(client, id, benutzerId);
       await schreibbarerBezug(client, benutzerId, kopf);
       const alt = await ladeWerte(client, id);
@@ -648,6 +649,8 @@ export class ProtokollService {
       );
       return ladeDetail(client, id, { benutzerId, darfFremde: false, darfAusfuellen: true });
     });
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**

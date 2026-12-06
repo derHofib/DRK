@@ -1,19 +1,18 @@
 /**
- * Erinnerungen vor Ablauf einer Kostenuebernahme (migrations/0071).
+ * Erinnerung vor Ablauf einer Kostenuebernahme -- seit 0098 eine ganz
+ * normale, eingeschaltete Aufgabenregel je Traeger (vorher fester Lauf aus
+ * 0071 mit drei Stufen).
  *
  * Kernaussagen:
- *   1. In den 90 Tagen vor "bis" entsteht je Zeitraum genau eine Zimmer-Aufgabe
- *      pro Stufe (90/60/30), der Bezugsbetreuung zugewiesen, ohne Klientenname.
- *   2. Der Lauf ist idempotent: ein zweiter Lauf legt nichts nach.
- *   3. Wer erst bei 20 Tagen erfasst wird, bekommt nur EINE Aufgabe (die
- *      dringendste), nicht drei.
- *   4. Keine Aufgabe bei Folge-Zeitraum, ohne Belegung, zu weit entfernt,
- *      anonymisierten oder archivierten Klient:innen.
- *   5. Der naechste Schwellenuebergang loest die naechste Aufgabe aus.
- *   6. Mandanten bleiben getrennt; die App-Rolle kann die Erinnerungstabelle
- *      nicht beschreiben.
- *
- * Seed-Daten mit der Admin-Rolle, damit "bis" relativ zu heute gesetzt werden kann.
+ *   1. Jeder Traeger hat die Regel, eingeschaltet, auch ein neu angelegter.
+ *   2. 90 Tage vor "bis" entsteht je Zeitraum EINE Aufgabe an der Akte,
+ *      der Bezugsbetreuung zugewiesen; der Name steht nicht im gespeicherten
+ *      Text (Platzhalter, beim Lesen gefuellt).
+ *   3. Der Lauf ist idempotent, auch nach dem Erledigen.
+ *   4. Keine Aufgabe bei Folge-Zeitraum, zu weit entfernt, anonymisierten
+ *      oder archivierten Klient:innen.
+ *   5. Schliesst ein Folge-Zeitraum an, entfaellt die offene Aufgabe von selbst.
+ *   6. Mandanten bleiben getrennt; die App-Rolle kann keine Faelle schreiben.
  */
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
@@ -23,13 +22,13 @@ import * as bcrypt from "bcryptjs";
 import { Client } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
-import { KostenuebernahmeErinnerungService } from "../src/kostenuebernahmen/kostenuebernahme-erinnerung.service";
+import { AufgabeRegelLaufService } from "../src/aufgaben/aufgabe-regel-lauf.service";
 import { kontoMitAlterRolle, raeumeKontoMitRolleAuf } from "./support/konto-mit-rolle";
 
-describe("Kostenübernahme-Erinnerungen", () => {
+describe("Kostenübernahme-Erinnerung als Regel", () => {
   let app: INestApplication;
   let admin: Client;
-  let dienst: KostenuebernahmeErinnerungService;
+  let dienst: AufgabeRegelLaufService;
 
   const suffix = randomUUID().slice(0, 8);
   const passwort = "correct horse battery staple";
@@ -50,13 +49,16 @@ describe("Kostenübernahme-Erinnerungen", () => {
   let kuK90: string;
   const alleKlienten: string[] = [];
 
-  const aufgabenFuer = async (kuId: string) =>
+  const aufgabenFuer = async (klientId: string) =>
     (
       await admin.query(
-        `SELECT e.stufe_tage, a.id AS aufgabe_id, a.titel, a.beschreibung, a.prioritaet, (SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zugewiesen_an, a.zimmer_id
-         FROM kostenuebernahme_erinnerung e LEFT JOIN aufgabe a ON a.id = e.aufgabe_id
-         WHERE e.kostenuebernahme_id = $1 ORDER BY e.stufe_tage DESC`,
-        [kuId]
+        `SELECT a.id AS aufgabe_id, a.titel, a.beschreibung, a.prioritaet, a.faellig_am, a.klient_id, a.zimmer_id,
+                a.erledigt_am, a.entfallen_am, rf.stichtag,
+                ARRAY(SELECT az.benutzer_id FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id) AS zustaendig
+         FROM aufgabe a JOIN aufgabe_regel_fall rf ON rf.id = a.regel_fall_id
+         JOIN aufgabe_regel rg ON rg.id = a.regel_id AND rg.vorlage = 'kostenuebernahme-erinnerung'
+         WHERE a.klient_id = $1 ORDER BY a.erstellt_am`,
+        [klientId]
       )
     ).rows;
 
@@ -131,7 +133,7 @@ describe("Kostenübernahme-Erinnerungen", () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
-    dienst = app.get(KostenuebernahmeErinnerungService);
+    dienst = app.get(AufgabeRegelLaufService);
 
     const res = await request(app.getHttpServer()).post("/auth/login").send({ mandantSlug: `test-erinnerung-a-${suffix}`, email: `betreuer-${suffix}@beispiel.test`, passwort });
     tokenBetreuerA = res.body.accessToken;
@@ -140,8 +142,8 @@ describe("Kostenübernahme-Erinnerungen", () => {
   afterAll(async () => {
     try {
       for (const m of [mandantAId, mandantBId]) {
-        await admin.query("DELETE FROM kostenuebernahme_erinnerung WHERE mandant_id = $1", [m]);
         await admin.query("DELETE FROM aufgabe WHERE mandant_id = $1", [m]);
+        await admin.query("DELETE FROM aufgabe_regel_fall WHERE mandant_id = $1", [m]);
         await raeumeKontoMitRolleAuf(admin, m);
         await admin.query("DELETE FROM kostenuebernahme WHERE mandant_id = $1", [m]);
         await admin.query("DELETE FROM belegung WHERE mandant_id = $1", [m]);
@@ -159,61 +161,76 @@ describe("Kostenübernahme-Erinnerungen", () => {
     }
   });
 
-  it("legt je Zeitraum eine Zimmer-Aufgabe an, zugewiesen an die Bezugsbetreuung, ohne Klientennamen", async () => {
-    const ergebnis = await dienst.erzeugen();
-    expect(ergebnis.find((e) => e.mandantId === mandantAId)?.aufgaben).toBe(2); // k90 + k30
+  it("jeder Träger hat die Regel eingeschaltet, auch ein neu angelegter", async () => {
+    const { rows } = await admin.query(
+      `SELECT mandant_id, aktiv, ausloeser, abstand_wert, nachfassen_tage, nachfassen_an
+       FROM aufgabe_regel WHERE vorlage = 'kostenuebernahme-erinnerung' AND mandant_id = ANY($1::uuid[])`,
+      [[mandantAId, mandantBId]]
+    );
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r).toMatchObject({ aktiv: true, ausloeser: "kostenuebernahme_ende", abstand_wert: 90, nachfassen_tage: 7, nachfassen_an: "einrichtungsleitung" });
+    }
+  });
+
+  it("legt je Zeitraum eine Aufgabe an der Akte an, zugewiesen an die Bezugsbetreuung, ohne Namen im gespeicherten Text", async () => {
+    const ergebnis = await dienst.anwenden();
+    // k90, k30 und kOhneZimmer (die Akte ist aktiv, auch ohne Zimmer)
+    expect(ergebnis.find((e) => e.mandantId === mandantAId)?.aufgaben).toBe(3);
     expect(ergebnis.find((e) => e.mandantId === mandantBId)?.aufgaben).toBe(1);
 
-    const zeilen = await aufgabenFuer(kuK90);
+    const zeilen = await aufgabenFuer(k90);
     expect(zeilen).toHaveLength(1);
-    expect(zeilen[0].stufe_tage).toBe(90);
-    expect(zeilen[0].zugewiesen_an).toBe(betreuerId);
-    expect(zeilen[0].zimmer_id).toBe(zimmerAId);
+    expect(zeilen[0].zustaendig).toEqual([betreuerId]);
+    expect(zeilen[0].klient_id).toBe(k90);
     expect(zeilen[0].prioritaet).toBe("normal");
-    expect(zeilen[0].titel).toContain("80 Tagen");
-    expect(`${zeilen[0].titel} ${zeilen[0].beschreibung}`).not.toMatch(/K90|Erinnerung/);
+    expect(`${zeilen[0].titel} ${zeilen[0].beschreibung}`).not.toMatch(/K90/);
+    expect(zeilen[0].titel).toContain("{klient}");
 
-    // Die Betreuerin sieht die Aufgabe über die normale API.
+    // Die Betreuerin sieht die Aufgabe über die normale API, mit Namen und Datum.
     const liste = await request(app.getHttpServer()).get("/aufgaben").set("Authorization", `Bearer ${tokenBetreuerA}`);
-    expect(JSON.stringify(liste.body)).toContain(zeilen[0].aufgabe_id);
+    const eintrag = liste.body.find((a: { id: string }) => a.id === zeilen[0].aufgabe_id);
+    expect(eintrag.titel).toMatch(/^Kostenübernahme von K90 Erinnerung endet am \d{2}\.\d{2}\.\d{4}$/);
+    expect(eintrag.regelArt).toBe("frist");
   });
 
-  it("legt bei spät erfasstem Zeitraum nur die dringendste Aufgabe an und vermerkt die übersprungenen Stufen", async () => {
-    const kuId = (await admin.query("SELECT id FROM kostenuebernahme WHERE klient_id = $1", [k30])).rows[0].id;
-    const zeilen = await aufgabenFuer(kuId);
-    expect(zeilen.map((z) => z.stufe_tage)).toEqual([90, 60, 30]);
-    expect(zeilen.filter((z) => z.aufgabe_id)).toHaveLength(1);
-    expect(zeilen[2].aufgabe_id).not.toBeNull();
-    expect(zeilen[2].prioritaet).toBe("hoch");
-    expect(zeilen[2].zugewiesen_an).toBeNull(); // keine Bezugsbetreuung -> offener Posten
+  it("legt bei spät erfasstem Zeitraum genau eine Aufgabe an, ohne Bezugsbetreuung für das Team", async () => {
+    const zeilen = await aufgabenFuer(k30);
+    expect(zeilen).toHaveLength(1);
+    // Keine Bezugsbetreuung, keine Leitung im Organigramm: niemand fest, das Team übernimmt.
+    expect(zeilen[0].zustaendig).toEqual([]);
   });
 
-  it("legt nichts an bei Folge-Zeitraum, ohne Belegung, zu fern, anonymisiert oder archiviert", async () => {
-    for (const k of [kFolge, kFern, kOhneZimmer, kAnonym, kArchiv]) {
-      const { rows } = await admin.query("SELECT count(*)::int AS n FROM kostenuebernahme_erinnerung e JOIN kostenuebernahme ko ON ko.id = e.kostenuebernahme_id WHERE ko.klient_id = $1", [k]);
-      expect(rows[0].n).toBe(0);
+  it("legt nichts an bei Folge-Zeitraum, zu fern, anonymisiert oder archiviert", async () => {
+    for (const k of [kFolge, kFern, kAnonym, kArchiv]) {
+      expect(await aufgabenFuer(k)).toHaveLength(0);
     }
   });
 
   it("ist idempotent: ein zweiter Lauf legt nichts nach, auch nicht nach Erledigen der Aufgabe", async () => {
     const vorher = (await admin.query("SELECT count(*)::int AS n FROM aufgabe WHERE mandant_id = $1", [mandantAId])).rows[0].n;
-    await admin.query("UPDATE aufgabe SET erledigt_am = now(), erledigt_von = $2 WHERE mandant_id = $1", [mandantAId, betreuerId]);
-    const ergebnis = await dienst.erzeugen();
-    expect(ergebnis.find((e) => e.mandantId === mandantAId)).toBeUndefined();
+    await admin.query("UPDATE aufgabe SET erledigt_am = now(), erledigt_von = $2 WHERE klient_id = $1", [k30, betreuerId]);
+    const ergebnis = await dienst.anwenden();
+    expect(ergebnis.find((e) => e.mandantId === mandantAId)?.aufgaben).toBe(0);
     const nachher = (await admin.query("SELECT count(*)::int AS n FROM aufgabe WHERE mandant_id = $1", [mandantAId])).rows[0].n;
     expect(nachher).toBe(vorher);
   });
 
-  it("löst beim Übergang zur nächsten Stufe die nächste Aufgabe aus", async () => {
-    await admin.query("UPDATE kostenuebernahme SET bis = CURRENT_DATE + 20 WHERE id = $1", [kuK90]);
-    await dienst.erzeugen();
-    const zeilen = await aufgabenFuer(kuK90);
-    expect(zeilen.map((z) => z.stufe_tage)).toEqual([90, 60, 30]);
-    expect(zeilen.filter((z) => z.aufgabe_id)).toHaveLength(2);
-    expect(zeilen[2].prioritaet).toBe("hoch");
+  it("verschiebt die Frist mit dem Ende und lässt die Aufgabe entfallen, sobald ein Folge-Zeitraum anschließt", async () => {
+    await admin.query("UPDATE kostenuebernahme SET bis = CURRENT_DATE + 40 WHERE id = $1", [kuK90]);
+    await dienst.anwenden();
+    let [zeile] = await aufgabenFuer(k90);
+    const { rows: soll } = await admin.query("SELECT (CURRENT_DATE + 40 - 30)::text AS d");
+    expect(zeile.faellig_am).toBe(soll[0].d);
+    expect(zeile.erledigt_am).toBeNull();
+
+    await admin.query("INSERT INTO kostenuebernahme (mandant_id, klient_id, amt, von, bis) VALUES ($1, $2, 'Folge', CURRENT_DATE + 40, NULL)", [mandantAId, k90]);
+    await dienst.anwenden();
+    [zeile] = await aufgabenFuer(k90);
+    expect(zeile.entfallen_am).not.toBeNull();
   });
 
-  it("hält Mandanten getrennt und sperrt Schreiben für die App-Rolle", async () => {
+  it("hält Mandanten getrennt und sperrt Schreiben in die Fälle für die App-Rolle", async () => {
     const liste = await request(app.getHttpServer()).get("/aufgaben").set("Authorization", `Bearer ${tokenBetreuerA}`);
     const bAufgaben = (await admin.query("SELECT id FROM aufgabe WHERE mandant_id = $1", [mandantBId])).rows;
     expect(bAufgaben).toHaveLength(1);
@@ -223,7 +240,9 @@ describe("Kostenübernahme-Erinnerungen", () => {
     await appClient.connect();
     try {
       await expect(
-        appClient.query("INSERT INTO kostenuebernahme_erinnerung (mandant_id, kostenuebernahme_id, stufe_tage) VALUES ($1, $2, 30)", [mandantAId, kuK90])
+        appClient.query(
+          "INSERT INTO aufgabe_regel_fall (mandant_id, regel_id, fall_schluessel, stichtag) SELECT mandant_id, id, 'x', CURRENT_DATE FROM aufgabe_regel LIMIT 1"
+        )
       ).rejects.toThrow(/permission denied/);
     } finally {
       await appClient.end();

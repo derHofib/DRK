@@ -92,10 +92,13 @@ function WiederholungHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
 /** "Angelegt von der Regel …": wer die Aufgabe nicht selbst kennt, sieht, woher sie kommt. */
 function RegelHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
   if (!aufgabe.regelName) return null;
+  // Nachgefasst (Stufe 3): die Leitung soll sehen, warum sie jetzt mit
+  // zuständig ist -- und die anderen, dass es aufgefallen ist.
+  const nachgefasst = aufgabe.nachgefasstAm ? ` Nachgefasst am ${formatDatum(lokalesDatum(new Date(aufgabe.nachgefasstAm)))}, weil sie überfällig war.` : "";
   return (
-    <span className="zv-aufgabe-regel" title={`Von selbst angelegt durch die Regel „${aufgabe.regelName}“`}>
+    <span className="zv-aufgabe-regel" title={`Von selbst angelegt durch die Regel „${aufgabe.regelName}“.${nachgefasst}`}>
       <IRegel aria-hidden="true" />
-      Regel
+      {aufgabe.nachgefasstAm ? "Regel · nachgefasst" : "Regel"}
     </span>
   );
 }
@@ -103,7 +106,9 @@ function RegelHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
 /** Wer und wann; "von selbst entfallen" hat keine Person (0097). */
 function ErledigtText({ aufgabe }: { aufgabe: AufgabeDto }) {
   const am = formatDatum(lokalesDatum(new Date(aufgabe.erledigtAm!)));
-  if (aufgabe.entfallenAm) return <>von selbst entfallen am {am}</>;
+  // Überwachung: "entfallen" heißt hier, die Ursache ist behoben (z. B. der
+  // Tagesbericht ist geschrieben) -- das ist eine Erledigung, kein Wegfall.
+  if (aufgabe.entfallenAm) return aufgabe.regelArt === "ueberwachung" ? <>von selbst erledigt am {am} (Ursache behoben)</> : <>von selbst entfallen am {am}</>;
   return (
     <>
       erledigt von {aufgabe.erledigtVonName} am {am}

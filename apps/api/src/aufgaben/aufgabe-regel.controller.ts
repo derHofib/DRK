@@ -6,7 +6,7 @@ import { AufgabeRegelService } from "./aufgabe-regel.service";
 
 const ausloeserWerte = Object.keys(AUFGABE_AUSLOESER) as [AufgabeAusloeser, ...AufgabeAusloeser[]];
 
-// Dieselben Grenzen wie die CHECKs in 0097 -- hier, damit es ein 400 mit
+// Dieselben Grenzen wie die CHECKs in 0097/0098 -- hier, damit es ein 400 mit
 // verstaendlichem Text wird statt eines 500 aus der Datenbank.
 const eingabeSchema = z.object({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(120),
@@ -21,15 +21,19 @@ const eingabeSchema = z.object({
   prioritaet: z.enum(["niedrig", "normal", "hoch"]),
   schritte: z.array(z.string().trim().max(200, "Ein Schritt hat höchstens 200 Zeichen.")).max(AUFGABE_MAX_SCHRITTE),
   empfaenger: z
-    .array(z.enum(["bezugsbetreuung", "einrichtungsleitung", "bereichsleitung", "person", "team"]))
+    .array(z.enum(["bezugsbetreuung", "einrichtungsleitung", "bereichsleitung", "person", "team", "beteiligt"]))
     .min(1, "Bitte auswählen, wer die Aufgabe bekommt.")
-    .max(5)
+    .max(6)
     .refine((l) => new Set(l).size === l.length, "Jede Rolle nur einmal."),
   empfaengerBenutzerId: z.uuid().nullable(),
   jePerson: z.boolean(),
   faelligBezug: z.enum(["anlage", "stichtag"]),
   faelligTage: z.number().int().min(-365).max(365),
   nachholen: z.boolean(),
+  formularId: z.uuid().nullable(),
+  zeitplanAb: z.iso.date("Bitte ein gültiges Datum für den ersten Termin angeben.").nullable(),
+  nachfassenTage: z.number().int().min(1, "Nachfassen frühestens nach einem Tag.").max(90).nullable(),
+  nachfassenAn: z.enum(["einrichtungsleitung", "bereichsleitung"]).nullable(),
 });
 
 const anlegenSchema = eingabeSchema.extend({

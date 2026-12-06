@@ -11,6 +11,7 @@ import type { MitarbeiterZustaendigKurzDto, MitarbeiterZustaendigkeitDto, Stando
 import { ladeZustaendigKurz, ladeZustaendigkeit } from "./zustaendigkeit";
 import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 // 30 Minuten: lang genug, um den Link auf einem beliebigen Weg (Teams,
 // muendlich, ...) weiterzugeben, kurz genug, dass ein liegengelassener,
@@ -181,7 +182,7 @@ export class BenutzerService {
 
     const passwortHash = await bcrypt.hash(input.passwort, 10);
     try {
-      return await this.db.withTenant(async (client) => {
+      const neu = await this.db.withTenant(async (client) => {
         const { rows } = await client.query(
           `INSERT INTO benutzer (mandant_id, email, name, passwort_hash)
            VALUES ($1, $2, $3, $4)
@@ -190,6 +191,8 @@ export class BenutzerService {
         );
         return rows[0];
       });
+      await regelnAnstossen(this.db);
+      return neu;
     } catch (err) {
       if (isPgError(err) && err.code === UNIQUE_VIOLATION) {
         throw new ConflictException("Diese E-Mail-Adresse ist in diesem Mandanten bereits vergeben.");
@@ -430,7 +433,7 @@ export class BenutzerService {
     }
 
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const { rows } = await client.query<{ aktiv: boolean }>("SELECT aktiv FROM benutzer WHERE id = $1", [
           zielBenutzerId,
         ]);
@@ -460,6 +463,10 @@ export class BenutzerService {
         }
         return { id: zielBenutzerId, aktiv };
       });
+      // Deaktiviert: offene Aufgaben mit Bezug gehen sofort an die Leitung
+      // (0098), nicht erst beim naechsten stuendlichen Lauf.
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === RAISE_EXCEPTION) {
         throw new ConflictException(

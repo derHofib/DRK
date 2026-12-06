@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { RechteService } from "../rechte/rechte.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 export type AnwaerterStatus = "offen" | "angenommen" | "abgelehnt";
 
@@ -163,7 +164,7 @@ export class AnwaerterService {
     if (!(await this.rechte.hatRecht("anwaerter", "entscheiden"))) {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen eine Anfrage annehmen.");
     }
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const { rows: anwaerterRows } = await client.query(
         "SELECT vorname, nachname, geburtsdatum FROM anwaerter WHERE id = $1 AND status = 'offen'",
         [id]
@@ -202,6 +203,8 @@ export class AnwaerterService {
       }
       return { id: klientId };
     });
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async ablehnen(id: string, grund: string): Promise<AnwaerterEintrag> {
