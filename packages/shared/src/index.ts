@@ -3483,6 +3483,20 @@ interface BausteinBasis {
    * einer Beschriftungsspalte haette "mittig" keine erkennbare Mitte.
    */
   ausrichtung?: BausteinAusrichtung;
+  /**
+   * false = Beschriftung (bei Abschnitten: Ueberschrift) wird beim Ausfuellen,
+   * in der Ansicht und im PDF nicht gezeigt. Die Beschriftung selbst bleibt
+   * Pflicht: Fehlermeldungen, Auswertung, Tagesbericht-Liste und
+   * Bildschirmleser brauchen einen Namen -- ein Feld ohne Namen waere fuer
+   * blinde Mitarbeitende nicht bedienbar. "Zeigen" wird wie die Ausrichtung
+   * links nie gespeichert, damit alte Definitionen unveraendert bleiben.
+   */
+  beschriftungZeigen?: false;
+}
+
+/** Wird die Beschriftung bzw. Abschnittsueberschrift gezeigt? Unbekannte Werte gelten als ja. */
+export function beschriftungSichtbar(b: Pick<Baustein, "beschriftungZeigen">): boolean {
+  return b.beschriftungZeigen !== false;
 }
 
 /** Ausrichtung mit Vorgabe; unbekannte Werte (Handarbeit an der Definition) gelten als links. */
@@ -4117,6 +4131,9 @@ export function pruefeDefinition(def: FormularDefinition): string[] {
     if (b.ausrichtung !== undefined && !BAUSTEIN_AUSRICHTUNGEN.includes(b.ausrichtung)) {
       fehler.push(`„${b.beschriftung || b.schluessel}“ hat eine unbekannte Ausrichtung.`);
     }
+    if (b.beschriftungZeigen !== undefined && b.beschriftungZeigen !== false) {
+      fehler.push(`„${b.beschriftung || b.schluessel}“: „Beschriftung zeigen“ darf nur fehlen oder false sein.`);
+    }
   }
   const position = new Map(alle.map((b, i) => [b.schluessel, i]));
   // Sichtbarkeit und Berechnung werden in Formularreihenfolge ausgewertet
@@ -4571,6 +4588,10 @@ export function formularVergleich(alt: FormularDefinition | null, neu: FormularD
     if (JSON.stringify(a.sichtbarWenn ?? null) !== JSON.stringify(n.sichtbarWenn ?? null)) {
       out.push({ art: "geaendert", text: `„${name(n)}“: Sichtbarkeit geändert` });
     }
+    if (beschriftungSichtbar(a) !== beschriftungSichtbar(n)) {
+      const was = n.typ === "abschnitt" ? "Überschrift" : "Beschriftung";
+      out.push({ art: "geaendert", text: `„${name(n)}“: ${was} ${beschriftungSichtbar(n) ? "wird wieder angezeigt" : "ausgeblendet"}` });
+    }
     if (ausrichtungVon(a) !== ausrichtungVon(n)) {
       out.push({ art: "geaendert", text: `„${name(n)}“: Ausrichtung ${BAUSTEIN_AUSRICHTUNG_LABEL[ausrichtungVon(a)]} → ${BAUSTEIN_AUSRICHTUNG_LABEL[ausrichtungVon(n)]}` });
     }
@@ -4583,7 +4604,7 @@ export function formularVergleich(alt: FormularDefinition | null, neu: FormularD
       }
     }
     const rest = (b: Baustein) => {
-      const { beschriftung: _b, sichtbarWenn: _s, kinder: _k, optionen: _o, pflicht: _p, ausrichtung: _a, ...r } = b as unknown as Record<string, unknown>;
+      const { beschriftung: _b, sichtbarWenn: _s, kinder: _k, optionen: _o, pflicht: _p, ausrichtung: _a, beschriftungZeigen: _z, ...r } = b as unknown as Record<string, unknown>;
       return JSON.stringify(r);
     };
     if (a.typ === n.typ && rest(a) !== rest(n)) out.push({ art: "geaendert", text: `„${name(n)}“: Einstellungen geändert` });
@@ -4784,7 +4805,7 @@ export type PdfZielgruppe = "intern" | "extern";
 export type PdfSchrift = "nunito" | "liberation-sans" | "liberation-serif";
 export type PdfFeldstil = "liste" | "kaesten" | "kompakt";
 export type PdfLeereFelder = "ausblenden" | "strich" | "platz";
-export type PdfUeberschriften = "farbig" | "schwarz" | "balken";
+export type PdfUeberschriften = "farbig" | "schwarz" | "balken" | "keine";
 export type PdfLogoPosition = "links" | "mitte" | "rechts";
 
 export const PDF_VORLAGE_LABEL: Record<PdfVorlage, string> = {
@@ -4812,6 +4833,7 @@ export const PDF_UEBERSCHRIFTEN_LABEL: Record<PdfUeberschriften, string> = {
   farbig: "Großbuchstaben farbig",
   schwarz: "fett schwarz",
   balken: "mit Farbbalken",
+  keine: "keine Überschriften",
 };
 
 /** Kleinste Schrift im PDF (Fußzeile). Darunter wird es auf Papier und in Kopien unlesbar. */
@@ -4858,6 +4880,13 @@ export interface PdfGestaltung {
   leereFelder: PdfLeereFelder;
   ueberschriften: PdfUeberschriften;
   jaNein: "wort" | "kreuz";
+  /**
+   * Abweichung vom Formular je Export: Feld- bzw. Abschnittsschluessel ->
+   * Beschriftung/Ueberschrift zeigen ja/nein. Fehlt ein Schluessel, gilt das
+   * Formular (beschriftungZeigen). So kann der Bericht ans Amt ohne die
+   * Ueberschrift "Besuch" auskommen, waehrend sie beim Ausfuellen bleibt.
+   */
+  beschriftungen: Record<string, boolean>;
   /** Nur Grundform "frei": die Bausteine aus dem Designer. Bei akte/brief ungenutzt, aber immer vorhanden. */
   frei: PdfFrei;
 }
@@ -5123,6 +5152,7 @@ const PDF_GEMEINSAM = {
   feldstil: "liste" as const,
   ueberschriften: "farbig" as const,
   jaNein: "wort" as const,
+  beschriftungen: {},
   frei: { raster: 1, hilfslinien: "din5008b" as const, erste: [], folge: [] },
 };
 
@@ -5231,6 +5261,10 @@ export function pdfGestaltungMitVorgaben(roh: unknown): PdfGestaltung {
       if (w === "alle" || (Array.isArray(w) && w.every((x) => typeof x === "string"))) out[k] = w;
     } else if (k === "frei") {
       out[k] = pdfFreiMitVorgaben(w);
+    } else if (k === "beschriftungen") {
+      if (w && typeof w === "object" && !Array.isArray(w)) {
+        out[k] = Object.fromEntries(Object.entries(w).filter(([s, an]) => SCHLUESSEL_RE.test(s) && typeof an === "boolean"));
+      }
     } else if (k === "farbe") {
       if (w === null || (typeof w === "string" && /^#[0-9a-f]{6}$/i.test(w))) out[k] = w;
     } else if (typeof w === typeof vorgabe) {
@@ -5245,6 +5279,18 @@ export function pdfGestaltungMitVorgaben(roh: unknown): PdfGestaltung {
   g.groesseFuss = Math.max(PDF_MIN_SCHRIFTGROESSE, g.groesseFuss);
   g.groesseText = Math.max(PDF_MIN_SCHRIFTGROESSE, g.groesseText);
   return g;
+}
+
+/**
+ * Zeigt dieser Export die Beschriftung (bei Abschnitten die Ueberschrift)?
+ * Erst die Abweichung des Exports, dann das Formular. "Keine Ueberschriften"
+ * gilt fuer alle Abschnitte, laesst sich aber je Abschnitt wieder einschalten.
+ */
+export function pdfBeschriftungZeigen(g: Pick<PdfGestaltung, "beschriftungen" | "ueberschriften">, b: Pick<Baustein, "schluessel" | "typ" | "beschriftungZeigen">): boolean {
+  const eigen = g.beschriftungen?.[b.schluessel];
+  if (typeof eigen === "boolean") return eigen;
+  if (b.typ === "abschnitt" && g.ueberschriften === "keine") return false;
+  return beschriftungSichtbar(b);
 }
 
 /** Platzhalter fuer Kopf, Infospalte, Fusszeile und Texte. Formularfelder kommen als {feld.<schluessel>} dazu. */

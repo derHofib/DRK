@@ -279,3 +279,43 @@ export function neuerBaustein(typ: BausteinTyp, vorhanden: Set<string>): Baustei
       return { typ, schluessel, beschriftung } as Baustein;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Duplizieren und Einfuegen (Kontextmenue, Konzept formular-editor-neu 3.5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Kopie eines Bausteins (bei Abschnitten samt Feldern) mit neuen Schluesseln.
+ * Verweise INNERHALB der Kopie (Sichtbarkeit, Berechnung) zeigen danach auf
+ * die kopierten Felder, Verweise nach aussen bleiben -- so verhaelt sich ein
+ * duplizierter Abschnitt wie der alte, ohne die Antworten des alten zu lesen.
+ * Nie mit demselben Schluessel: der ist die Bruecke zu Datenpunkten und
+ * Auswertung, zwei gleiche wuerden einander ueberschreiben.
+ */
+export function kopieMitNeuenSchluesseln(b: Baustein, vorhanden: Set<string>, zusatz = ""): Baustein {
+  const belegt = new Set(vorhanden);
+  const umbenannt = new Map<string, string>();
+  const lauf = (x: Baustein, oben: boolean): Baustein => {
+    const beschriftung = oben && zusatz ? `${x.beschriftung} ${zusatz}`.trim() : x.beschriftung;
+    const schluessel = schluesselAusBeschriftung(beschriftung || x.typ, belegt);
+    belegt.add(schluessel);
+    umbenannt.set(x.schluessel, schluessel);
+    const neu = { ...structuredClone(x), beschriftung, schluessel } as Baustein;
+    if (neu.typ === "abschnitt" && x.typ === "abschnitt") neu.kinder = x.kinder.map((k) => lauf(k, false));
+    return neu;
+  };
+  let def: FormularDefinition = { bausteine: [lauf(b, true)] } as FormularDefinition;
+  for (const [alt, neu] of umbenannt) def = verweiseUmbenennen(def, alt, neu);
+  return def.bausteine[0];
+}
+
+/** Pfad hinter dem ein neuer Baustein landet (wie "hinzufuegen"): Abschnitte nur ganz oben, sonst hinter der Auswahl bzw. in den gewaehlten Abschnitt. */
+export function einfuegenHinter(liste: Baustein[], pfad: Pfad | null, neu: Baustein): Baustein[] {
+  if (!pfad) return [...liste, neu];
+  const auswahl = holen(liste, pfad);
+  if (auswahl.typ === "abschnitt" && neu.typ !== "abschnitt") return mitKindern(liste, pfad, (k) => [...k, neu]);
+  const ziel = neu.typ === "abschnitt" ? pfad.slice(0, 1) : pfad;
+  const eltern = ziel.slice(0, -1);
+  const i = ziel[ziel.length - 1];
+  return mitKindern(liste, eltern, (k) => [...k.slice(0, i + 1), neu, ...k.slice(i + 1)]);
+}

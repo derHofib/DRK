@@ -32,7 +32,10 @@ import {
 import { api } from "../../api/client";
 import {
   IAbbrechen,
+  IAusrichtungLinks,
+  IAusschneiden,
   IDokument,
+  IEinfuegen,
   IEbenen,
   IEntsperrt,
   IFehler,
@@ -49,6 +52,7 @@ import {
   IWiederholen,
   IErfolg,
 } from "../../components/icons";
+import { KontextMenue, type KontextEintrag, type KontextPunkt } from "../../components/KontextMenue";
 import libSansRegular from "@zimmerakte/shared/schriften/LiberationSans-Regular.ttf?url";
 import libSansBold from "@zimmerakte/shared/schriften/LiberationSans-Bold.ttf?url";
 import libSerifRegular from "@zimmerakte/shared/schriften/LiberationSerif-Regular.ttf?url";
@@ -171,6 +175,11 @@ export function PdfDesigner({
 
   const elemente = frei[seite];
   const gewaehlt = elemente.filter((x) => auswahl.includes(x.id));
+  // Rechtsklick-Menue (Konzept formular-editor-neu 4.4) und eigene Ablage:
+  // Bausteine sind keine Texte, die Systemablage braucht eine Erlaubnis.
+  const [menue, setMenue] = useState<{ punkt: KontextPunkt; mm: { x: number; y: number } | null } | null>(null);
+  const [ablage, setAblage] = useState<PdfFreiBaustein[]>([]);
+  const menueZu = useCallback(() => setMenue(null), []);
   const eins = gewaehlt.length === 1 ? gewaehlt[0] : null;
   const geaendert = JSON.stringify(frei) !== JSON.stringify(gestaltung.frei);
 
@@ -519,7 +528,7 @@ export function PdfDesigner({
   useEffect(() => {
     function taste(e: KeyboardEvent) {
       const ziel = e.target as HTMLElement;
-      if (ziel.closest("input, textarea, select")) return;
+      if (ziel.closest("input, textarea, select, .zv-kontextmenue")) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -532,7 +541,23 @@ export function PdfDesigner({
         wiederholen();
         return;
       }
+      if (mod && e.key.toLowerCase() === "v" && ablage.length) {
+        e.preventDefault();
+        einfuegen();
+        return;
+      }
       if (auswahl.length === 0) return;
+      if (mod && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        kopieren();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "x") {
+        e.preventDefault();
+        kopieren();
+        entfernen();
+        return;
+      }
       if (mod && e.key.toLowerCase() === "d") {
         e.preventDefault();
         duplizieren();
@@ -573,6 +598,149 @@ export function PdfDesigner({
     if (neu.length === 0 || elemente.length + neu.length > PDF_FREI_MAX_BAUSTEINE) return;
     seiteAendern((l) => [...l, ...neu]);
     setAuswahl(neu.map((x) => x.id));
+  }
+
+  function kopieren() {
+    // Der Fliessbereich ist einmalig je Seite und wird nie mitkopiert.
+    setAblage(gewaehlt.filter((x) => x.art !== "fluss"));
+  }
+
+  /** Einfuegen an einer Stelle (Rechtsklick aufs Blatt) oder 5 mm versetzt. */
+  function einfuegen(an?: { x: number; y: number }) {
+    if (!ablage.length) return;
+    const minX = Math.min(...ablage.map((x) => x.x));
+    const minY = Math.min(...ablage.map((x) => x.y));
+    const neu: PdfFreiBaustein[] = [];
+    for (const x of ablage) {
+      const nx = an ? an.x + (x.x - minX) : x.x + 5;
+      const ny = an ? an.y + (x.y - minY) : x.y + 5;
+      neu.push({ ...x, id: neueId(x.art, [...elemente, ...neu]), x: halb(klemme(nx, 0, PDF_FREI_SEITE.b - x.b)), y: halb(klemme(ny, 0, PDF_FREI_SEITE.h - x.h)), gesperrt: false });
+    }
+    if (elemente.length + neu.length > PDF_FREI_MAX_BAUSTEINE) return;
+    seiteAendern((l) => [...l, ...neu]);
+    setAuswahl(neu.map((x) => x.id));
+  }
+
+  function alleSetzen(teil: Partial<PdfFreiBaustein>) {
+    seiteAendern((l) => l.map((x) => (auswahl.includes(x.id) ? { ...x, ...teil } : x)));
+  }
+
+  function menueEintraege(): KontextEintrag[] {
+    if (!menue) return [];
+    const an = menue.mm;
+    if (gewaehlt.length === 0) {
+      const v2 = (teil: Partial<PdfFreiBaustein> & Pick<PdfFreiBaustein, "art" | "b" | "h">) => {
+        const { id: _i, x: _x, y: _y, ...rest } = pdfFreiBaustein({ id: "x", x: 0, y: 0, ...teil });
+        return rest;
+      };
+      return [
+        { label: "Hier einfügen", icon: <IEinfuegen size={15} />, neben: "⌘V", gesperrt: ablage.length ? undefined : "Erst etwas kopieren oder ausschneiden.", aktion: () => einfuegen(an ?? undefined) },
+        "trenner",
+        { label: "Text hier", aktion: () => hinzufuegen(v2({ art: "text", b: 60, h: 6, text: "Text" }), an?.x, an?.y) },
+        { label: "Linie hier", aktion: () => hinzufuegen(v2({ art: "linie", b: 80, h: 1, staerke: 0.5 }), an?.x, an?.y) },
+        "trenner",
+        { label: "Alles auswählen", neben: "", aktion: () => setAuswahl(elemente.map((x) => x.id)) },
+        { label: "Einrasten am Raster", an: einrasten, aktion: () => setEinrasten(!einrasten) },
+      ];
+    }
+    const eins = gewaehlt.length === 1 ? gewaehlt[0] : null;
+    const nurFelder = gewaehlt.every((x) => x.art === "feld" || x.art === "ankreuz");
+    const mitRahmen = gewaehlt.every((x) => x.art === "text" || x.art === "feld" || x.art === "ankreuz" || x.art === "anschrift");
+    const mitAusrichtung = gewaehlt.every((x) => x.art !== "unterschrift" && x.art !== "fluss" && x.art !== "linie" && x.art !== "flaeche");
+    const alleGesperrt = gewaehlt.every((x) => x.gesperrt);
+    const gleich = <K extends keyof PdfFreiBaustein>(k: K) => (gewaehlt.every((x) => x[k] === gewaehlt[0][k]) ? gewaehlt[0][k] : undefined);
+    const out: KontextEintrag[] = [
+      { label: "Ausschneiden", icon: <IAusschneiden size={15} />, neben: "⌘X", aktion: () => (kopieren(), entfernen()) },
+      { label: "Kopieren", icon: <IKopieren size={15} />, neben: "⌘C", aktion: kopieren },
+      { label: "Duplizieren", icon: <IKopieren size={15} />, neben: "⌘D", gesperrt: gewaehlt.some((x) => x.art === "fluss") ? "Den Fließbereich gibt es nur einmal je Seite." : undefined, aktion: duplizieren },
+      "trenner",
+    ];
+    if (nurFelder) {
+      const b = gleich("beschriftung");
+      out.push({
+        label: "Beschriftung",
+        neben: b === "darueber" ? "darüber" : b === "links" ? "links" : b === "keine" ? "keine" : "",
+        unter: (
+          [
+            ["darueber", "Darüber"],
+            ["links", "Links daneben"],
+            ["keine", "Nicht anzeigen"],
+          ] as const
+        ).map(([w, l]) => ({ label: l, an: b === w, aktion: () => alleSetzen({ beschriftung: w }) })),
+      });
+    }
+    if (mitRahmen) {
+      const r = gleich("rahmen");
+      out.push({
+        label: "Rahmen",
+        neben: r === "keiner" ? "keiner" : r === "unten" ? "Linie unten" : r === "kasten" ? "Kasten" : "",
+        unter: (
+          [
+            ["keiner", "Keiner"],
+            ["unten", "Linie unten"],
+            ["kasten", "Kasten"],
+          ] as const
+        ).map(([w, l]) => ({ label: l, an: r === w, aktion: () => alleSetzen({ rahmen: w }) })),
+      });
+    }
+    if (mitAusrichtung && gewaehlt.length === 1) {
+      const a = gleich("ausrichtung");
+      out.push({
+        label: "Text ausrichten",
+        icon: <IAusrichtungLinks size={15} />,
+        unter: (
+          [
+            ["links", "Links"],
+            ["mitte", "Mitte"],
+            ["rechts", "Rechts"],
+          ] as const
+        ).map(([w, l]) => ({ label: l, an: a === w, aktion: () => alleSetzen({ ausrichtung: w }) })),
+      });
+    }
+    if (gewaehlt.length > 1) {
+      out.push({
+        label: "Anordnen",
+        icon: <IAusrichtungLinks size={15} />,
+        unter: [
+          { label: "Links bündig", aktion: () => ausrichten("links") },
+          { label: "Rechts bündig", aktion: () => ausrichten("rechts") },
+          { label: "Oben bündig", aktion: () => ausrichten("oben") },
+          { label: "Unten bündig", aktion: () => ausrichten("unten") },
+          { label: "Waagerecht verteilen", gesperrt: gewaehlt.length < 3 ? "Mindestens drei auswählen." : undefined, aktion: () => ausrichten("verteilenH") },
+          { label: "Senkrecht verteilen", gesperrt: gewaehlt.length < 3 ? "Mindestens drei auswählen." : undefined, aktion: () => ausrichten("verteilenV") },
+          { label: "Gleiche Breite", aktion: () => ausrichten("breite") },
+        ],
+      });
+    }
+    if (eins) {
+      out.push({
+        label: "Ebene",
+        icon: <IEbenen size={15} />,
+        unter: [
+          { label: "Nach vorn", aktion: () => ebene(eins.id, 1) },
+          { label: "Nach hinten", aktion: () => ebene(eins.id, -1) },
+        ],
+      });
+    }
+    out.push("trenner");
+    out.push({ label: alleGesperrt ? "Entsperren" : "Sperren", icon: alleGesperrt ? <IEntsperrt size={15} /> : <ISperre size={15} />, aktion: () => alleSetzen({ gesperrt: !alleGesperrt }) });
+    out.push("trenner");
+    out.push({
+      // Ein Feld vom Blatt zu nehmen loescht nichts: es laeuft wieder im Fliessbereich mit.
+      label: nurFelder ? "Zurück in den Fließbereich" : "Vom Blatt nehmen",
+      icon: <ILoeschen size={15} />,
+      neben: "Entf",
+      gefahr: !nurFelder,
+      aktion: entfernen,
+    });
+    return out;
+  }
+
+  function menueAuf(e: { clientX: number; clientY: number }, el: PdfFreiBaustein | null) {
+    if (el && !auswahl.includes(el.id)) setAuswahl([el.id]);
+    if (!el) setAuswahl([]);
+    const m = mmAus(e.clientX, e.clientY);
+    setMenue({ punkt: { x: e.clientX, y: e.clientY }, mm: m.drueber ? { x: m.x, y: m.y } : null });
   }
 
   function entfernen() {
@@ -965,7 +1133,15 @@ export function PdfDesigner({
             </p>
           </aside>
 
-          <div className="zv-pd-buehne" onPointerDown={() => setAuswahl([])}>
+          <div
+            className="zv-pd-buehne"
+            onPointerDown={() => setAuswahl([])}
+            onContextMenu={(e) => {
+              if ((e.target as HTMLElement).closest("[data-id]")) return;
+              e.preventDefault();
+              menueAuf(e, null);
+            }}
+          >
             <div ref={blattRef} className={`zv-pd-blatt${frei.raster <= 1 && zoom >= 3 ? " zv-pd-blatt-fein" : ""}`} style={blattStil} data-testid="pd-blatt">
               {fenster && (
                 <div className="zv-pd-fenster" style={rechteckStil(fenster)}>
@@ -985,6 +1161,11 @@ export function PdfDesigner({
                     className={`zv-pd-el zv-pd-el-${el.art}${sel ? " zv-pd-el-sel" : ""}${ueber ? " zv-pd-el-ueber" : ""}${el.gesperrt ? " zv-pd-el-gesperrt" : ""}${el.rahmen !== "keiner" ? ` zv-pd-rahmen-${el.rahmen}` : ""}`}
                     style={rechteckStil(el)}
                     onPointerDown={(e) => elementDown(e, el)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      menueAuf(e, el);
+                    }}
                     title={`${PDF_FREI_ART_LABEL[el.art]}${ueber ? " – passt nicht" : ""}`}
                   >
                     {inhalt(el)}
@@ -1112,11 +1293,17 @@ export function PdfDesigner({
                 ))}
               </ul>
               <p className="zv-sub-inline zv-pd-tasten">
-                Pfeiltasten: 1 Rasterschritt, mit ⇧ 5 mm · ⌥ beim Ziehen: ohne Raster · ⌘D duplizieren · ⌘Z rückgängig · Entf entfernen
+                Rechtsklick: alle Aktionen · Pfeiltasten: 1 Rasterschritt, mit ⇧ 5 mm · ⌥ beim Ziehen: ohne Raster · ⌘C/⌘X/⌘V · ⌘D duplizieren · ⌘Z rückgängig · Entf entfernen
               </p>
             </div>
           </aside>
         </div>
+        <KontextMenue
+          punkt={menue?.punkt ?? null}
+          titel={gewaehlt.length ? `Aktionen für ${gewaehlt.length === 1 ? PDF_FREI_ART_LABEL[gewaehlt[0].art] : `${gewaehlt.length} Bausteine`}` : "Aktionen auf dem Blatt"}
+          eintraege={menueEintraege()}
+          onSchliessen={menueZu}
+        />
       </div>
 
       {ziehNeu && (

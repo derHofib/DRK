@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +10,11 @@ import {
 } from "react";
 import {
   alleBausteine,
+  ausrichtungVon,
+  BAUSTEIN_AUSRICHTUNG_LABEL,
+  BAUSTEIN_AUSRICHTUNGEN,
+  beschriftungSichtbar,
+  istEingabe,
   BAUSTEIN_LABEL,
   ZUORDNUNG_ERKLAERUNG,
   ZUORDNUNG_LABEL,
@@ -19,12 +26,33 @@ import {
   type BausteinTyp,
   type FormularDefinition,
 } from "@zimmerakte/shared";
-import { INeu } from "./icons";
+import {
+  IAusrichtungLinks,
+  IAusrichtungMitte,
+  IAusrichtungRechts,
+  IAusschneiden,
+  IBearbeiten,
+  IEinfuegen,
+  IKopieren,
+  ILoeschen,
+  INeu,
+  IOrdner,
+  IRegel,
+  IRueckgaengig,
+  ISichtbar,
+  ISperre,
+  IVerschiebenHoch,
+  IVerschiebenRunter,
+  IWiederholen,
+} from "./icons";
+import { KontextMenue, type KontextEintrag, type KontextPunkt } from "./KontextMenue";
 import {
   KASTEN,
   type Ziel,
+  einfuegenHinter,
   einsetzen,
   finde,
+  kopieMitNeuenSchluesseln,
   holen,
   mitKindern,
   neuerBaustein,
@@ -34,7 +62,7 @@ import {
 } from "./formular-editor/baum";
 import { BaumKnoten } from "./formular-editor/BaumKnoten";
 import { Ausprobieren } from "./formular-editor/Ausprobieren";
-import { Eigenschaften } from "./formular-editor/Eigenschaften";
+import { Eigenschaften, type Reiter } from "./formular-editor/Eigenschaften";
 
 /**
  * Formular-Editor (Konzept Formulare, Abschnitt 5): links der Bausteinkasten,
@@ -57,7 +85,7 @@ import { Eigenschaften } from "./formular-editor/Eigenschaften";
 export function FormularEditor({
   definition,
   frueher,
-  onAendern,
+  onAendern: onAendernAussen,
   status,
 }: {
   definition: FormularDefinition;
@@ -80,6 +108,59 @@ export function FormularEditor({
     setAuswahlNr((n) => n + 1);
   }
   const [ansicht, setAnsicht] = useState<"aufbau" | "ausprobieren">("aufbau");
+  const [startReiter, setStartReiter] = useState<Reiter>("feld");
+
+  // --- Rueckgaengig ---------------------------------------------------------
+  // Im Editor selbst gehalten, nicht in der Seite: es betrifft nur diese
+  // Sitzung, und der automatisch gespeicherte Entwurf ist ohnehin der letzte
+  // Stand. Tippen in einem Feld erzeugt EINEN Schritt (zusammengefasst, solange
+  // dazwischen weniger als eine Sekunde liegt) -- sonst muesste man fuer ein
+  // Wort zwanzigmal zuruecknehmen.
+  const verlauf = useRef<{ zurueck: FormularDefinition[]; vor: FormularDefinition[]; zuletzt: number; art: string }>({
+    zurueck: [],
+    vor: [],
+    zuletzt: 0,
+    art: "",
+  });
+  const [, setVerlaufStand] = useState(0);
+  const aktuell = useRef(definition);
+  aktuell.current = definition;
+  const onAendern = useCallback(
+    (neu: FormularDefinition, art = "") => {
+      const v = verlauf.current;
+      const jetzt = Date.now();
+      if (!(art && art === v.art && jetzt - v.zuletzt < 1000)) {
+        v.zurueck.push(aktuell.current);
+        if (v.zurueck.length > 100) v.zurueck.shift();
+      }
+      v.vor = [];
+      v.zuletzt = jetzt;
+      v.art = art;
+      setVerlaufStand((n) => n + 1);
+      onAendernAussen(neu);
+    },
+    [onAendernAussen]
+  );
+  function zuruecknehmen() {
+    const v = verlauf.current;
+    const vorher = v.zurueck.pop();
+    if (!vorher) return;
+    v.vor.push(aktuell.current);
+    v.art = "";
+    setVerlaufStand((n) => n + 1);
+    onAendernAussen(vorher);
+  }
+  function wiederholen() {
+    const v = verlauf.current;
+    const nach = v.vor.pop();
+    if (!nach) return;
+    v.zurueck.push(aktuell.current);
+    v.art = "";
+    setVerlaufStand((n) => n + 1);
+    onAendernAussen(nach);
+  }
+  const kannZurueck = verlauf.current.zurueck.length > 0;
+  const kannVor = verlauf.current.vor.length > 0;
 
   const gesperrt = useMemo(() => {
     const m = new Map<string, Baustein>();
@@ -119,10 +200,14 @@ export function FormularEditor({
       def = verweiseUmbenennen(def, auswahl.schluessel, neu.schluessel);
       setGewaehlt(neu.schluessel);
     }
-    onAendern(def);
+    // Zusammenfassen nur bei Textfeldern (Tippen); ein Schalter ist immer ein eigener Schritt.
+    const tippen = document.activeElement instanceof HTMLInputElement && document.activeElement.type !== "checkbox" && document.activeElement.type !== "radio";
+    onAendern(def, tippen || document.activeElement instanceof HTMLTextAreaElement ? `eig:${auswahlNr}:${(document.activeElement as HTMLElement).id}` : "");
   }
 
-  function entfernen() {
+  function entfernen(schluessel = gewaehlt) {
+    const pfad = schluessel ? finde(definition.bausteine, schluessel) : null;
+    const auswahl = pfad ? holen(definition.bausteine, pfad) : null;
     if (!pfad || !auswahl) return;
     const eltern = pfad.slice(0, -1);
     const i = pfad[pfad.length - 1];
@@ -239,7 +324,9 @@ export function FormularEditor({
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-fe-griff="${CSS.escape(schluessel)}"]`)?.focus());
   }
 
-  function verlegen(abschnitt: string | "") {
+  function verlegen(abschnitt: string | "", schluessel = gewaehlt) {
+    const pfad = schluessel ? finde(definition.bausteine, schluessel) : null;
+    const auswahl = pfad ? holen(definition.bausteine, pfad) : null;
     if (!pfad || !auswahl) return;
     const eltern = pfad.slice(0, -1);
     const i = pfad[pfad.length - 1];
@@ -249,6 +336,245 @@ export function FormularEditor({
   }
 
   const abschnitte = definition.bausteine.filter((b) => b.typ === "abschnitt");
+
+  // --- Kontextmenue, Zwischenablage, Tastatur ------------------------------
+  const [menue, setMenue] = useState<{ punkt: KontextPunkt; schluessel: string | null } | null>(null);
+  // Eigene Zwischenablage statt der des Systems: ein Baustein ist kein Text,
+  // und die Systemablage zu lesen braucht eine Erlaubnis des Browsers.
+  const [ablage, setAblage] = useState<Baustein | null>(null);
+  const schliessen = useCallback(() => setMenue(null), []);
+
+  function aendernBaustein(schluessel: string, fn: (b: Baustein) => Baustein) {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return;
+    const eltern = p.slice(0, -1);
+    const i = p[p.length - 1];
+    onAendern({ ...definition, bausteine: mitKindern(definition.bausteine, eltern, (k) => k.map((x, j) => (j === i ? fn(x) : x))) });
+  }
+
+  // Lag der Fokus auf einer Baumzeile, wandert er mit der Auswahl auf den neuen
+  // Baustein. Sonst gilt das naechste Kuerzel (Entf!) weiter der fokussierten
+  // ALTEN Zeile, waehrend die neue markiert ist -- geloescht wuerde das Original.
+  function fokusMitnehmen(schluessel: string) {
+    if (!document.activeElement?.closest("[data-fe-zeile]")) return;
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-fe-zeile="${CSS.escape(schluessel)}"] .zv-fe-zeile`)?.focus();
+    });
+  }
+
+  function duplizieren(schluessel: string) {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return;
+    const kopie = kopieMitNeuenSchluesseln(holen(definition.bausteine, p), new Set(alleBausteine(definition).map((x) => x.schluessel)), "(Kopie)");
+    // Direkt dahinter, auch bei Abschnitten (einfuegenHinter wuerde ein Feld IN einen gewaehlten Abschnitt legen).
+    const eltern = p.slice(0, -1);
+    const i = p[p.length - 1];
+    onAendern({ ...definition, bausteine: mitKindern(definition.bausteine, eltern, (k) => [...k.slice(0, i + 1), kopie, ...k.slice(i + 1)]) });
+    waehlen(kopie.schluessel);
+    fokusMitnehmen(kopie.schluessel);
+  }
+
+  function ausschneiden(schluessel: string) {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return;
+    setAblage(holen(definition.bausteine, p));
+    entfernen(schluessel);
+  }
+
+  function einfuegen(hinter: string | null) {
+    if (!ablage) return;
+    const vorhanden = new Set(alleBausteine(definition).map((x) => x.schluessel));
+    // Nach Ausschneiden ist der Schluessel frei: dann ist Einfuegen ein Verschieben und
+    // behaelt ihn (wichtig bei veroeffentlichten Feldern). Ein zweites Einfuegen kopiert.
+    const frei = alleBausteine({ bausteine: [ablage] } as FormularDefinition).every((x) => !vorhanden.has(x.schluessel));
+    const neu = frei ? ablage : kopieMitNeuenSchluesseln(ablage, vorhanden);
+    const p = hinter ? finde(definition.bausteine, hinter) : null;
+    onAendern({ ...definition, bausteine: einfuegenHinter(definition.bausteine, p, neu) });
+    waehlen(neu.schluessel);
+    fokusMitnehmen(neu.schluessel);
+  }
+
+  function umbenennen(schluessel: string) {
+    setStartReiter("feld");
+    if (schluessel !== gewaehlt) waehlen(schluessel);
+    else setAuswahlNr((n) => n + 1);
+    // Erst nach dem Neuaufbau des Panels gibt es das Feld.
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`zv-fe-${schluessel}-beschriftung`) as HTMLInputElement | null;
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  function regelOeffnen(schluessel: string) {
+    setStartReiter("logik");
+    if (schluessel !== gewaehlt) waehlen(schluessel);
+    else setAuswahlNr((n) => n + 1);
+  }
+
+  function aufloesen(schluessel: string) {
+    const p = finde(definition.bausteine, schluessel);
+    if (!p || p.length !== 1) return;
+    const a = holen(definition.bausteine, p);
+    if (a.typ !== "abschnitt") return;
+    const i = p[0];
+    onAendern({ ...definition, bausteine: [...definition.bausteine.slice(0, i), ...a.kinder, ...definition.bausteine.slice(i + 1)] });
+    waehlen(a.kinder[0]?.schluessel ?? null);
+  }
+
+  function menueOeffnen(punkt: KontextPunkt, schluessel: string | null) {
+    if (schluessel && schluessel !== gewaehlt) {
+      setStartReiter("feld");
+      waehlen(schluessel);
+    }
+    setMenue({ punkt, schluessel });
+  }
+
+  function eintraegeFuer(schluessel: string | null): KontextEintrag[] {
+    const einfuegenEintrag: KontextEintrag = {
+      label: "Einfügen",
+      icon: <IEinfuegen size={15} />,
+      neben: "⌘V",
+      gesperrt: ablage ? undefined : "Erst einen Baustein ausschneiden.",
+      aktion: () => einfuegen(schluessel),
+    };
+    if (!schluessel) {
+      return [
+        einfuegenEintrag,
+        "trenner",
+        { label: "Abschnitt hinzufügen", icon: <INeu size={15} />, aktion: () => hinzufuegen("abschnitt") },
+        { label: "Rückgängig", icon: <IRueckgaengig size={15} />, neben: "⌘Z", gesperrt: kannZurueck ? undefined : "Noch nichts geändert.", aktion: zuruecknehmen },
+      ];
+    }
+    const p = finde(definition.bausteine, schluessel);
+    if (!p) return [];
+    const b = holen(definition.bausteine, p);
+    const abschnitt = b.typ === "abschnitt";
+    const out: KontextEintrag[] = [
+      { label: "Umbenennen", icon: <IBearbeiten size={15} />, neben: "F2", aktion: () => umbenennen(schluessel) },
+      { label: "Duplizieren", icon: <IKopieren size={15} />, neben: "⌘D", aktion: () => duplizieren(schluessel) },
+      { label: "Ausschneiden", icon: <IAusschneiden size={15} />, neben: "⌘X", aktion: () => ausschneiden(schluessel) },
+      einfuegenEintrag,
+      "trenner",
+    ];
+    if (b.typ !== "hinweis") {
+      out.push({
+        label: abschnitt ? "Überschrift anzeigen" : "Beschriftung anzeigen",
+        an: beschriftungSichtbar(b),
+        icon: <ISichtbar size={15} />,
+        aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, beschriftungZeigen: beschriftungSichtbar(x) ? false : undefined }) as Baustein),
+      });
+    }
+    if (istEingabe(b)) {
+      const bedingt = b.pflicht !== undefined && b.pflicht !== true && b.pflicht !== false;
+      out.push({
+        label: "Pflichtfeld",
+        an: b.pflicht === true || bedingt,
+        gesperrt: bedingt ? "Pflicht hängt an einer Bedingung. Im Reiter Logik ändern." : undefined,
+        aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, pflicht: b.pflicht === true ? undefined : true }) as Baustein),
+      });
+      out.push({
+        label: "Nur intern",
+        an: !!b.intern,
+        icon: <ISperre size={15} />,
+        aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, intern: b.intern ? undefined : true }) as Baustein),
+      });
+    }
+    if (b.typ !== "unterschriften") {
+      const icons = { links: <IAusrichtungLinks size={15} />, mitte: <IAusrichtungMitte size={15} />, rechts: <IAusrichtungRechts size={15} /> };
+      out.push({
+        label: "Ausrichtung",
+        icon: icons[ausrichtungVon(b)],
+        neben: BAUSTEIN_AUSRICHTUNG_LABEL[ausrichtungVon(b)],
+        unter: BAUSTEIN_AUSRICHTUNGEN.map((a) => ({
+          label: BAUSTEIN_AUSRICHTUNG_LABEL[a],
+          an: ausrichtungVon(b) === a,
+          aktion: () => aendernBaustein(schluessel, (x) => ({ ...x, ausrichtung: a === "links" ? undefined : a }) as Baustein),
+        })),
+      });
+    }
+    out.push("trenner");
+    if (!abschnitt) {
+      const jetzt = p.length > 1 ? holen(definition.bausteine, p.slice(0, 1)).schluessel : "";
+      out.push({
+        label: "Verschieben in",
+        icon: <IOrdner size={15} />,
+        unter: [
+          { label: "Ohne Abschnitt (unten)", an: jetzt === "", aktion: () => verlegen("", schluessel) },
+          ...abschnitte.map((a) => ({ label: a.beschriftung || "Abschnitt", an: jetzt === a.schluessel, aktion: () => verlegen(a.schluessel, schluessel) })),
+        ],
+      });
+    }
+    out.push({ label: "Nach oben", icon: <IVerschiebenHoch size={15} />, aktion: () => verschieben(-1, schluessel) });
+    out.push({ label: "Nach unten", icon: <IVerschiebenRunter size={15} />, aktion: () => verschieben(1, schluessel) });
+    out.push({ label: "Nur zeigen, wenn …", icon: <IRegel size={15} />, neben: b.sichtbarWenn ? "Regel" : undefined, aktion: () => regelOeffnen(schluessel) });
+    if (abschnitt) {
+      out.push({
+        label: "Abschnitt auflösen",
+        icon: <IOrdner size={15} />,
+        gesperrt: p.length === 1 ? undefined : "Nur für Abschnitte ganz oben.",
+        aktion: () => aufloesen(schluessel),
+      });
+    }
+    out.push("trenner");
+    out.push({
+      label: abschnitt ? "Abschnitt mit Feldern löschen" : "Löschen",
+      icon: <ILoeschen size={15} />,
+      neben: "Entf",
+      gefahr: true,
+      aktion: () => entfernen(schluessel),
+    });
+    return out;
+  }
+
+  // Tastenkuerzel nur, wenn der Fokus NICHT in einem Eingabefeld steht: dort
+  // gehoeren ⌘Z und Entf dem Text, nicht dem Formular.
+  const tastenRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  tastenRef.current = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [contenteditable=true], .zv-kontextmenue")) return;
+    // Nach einem Klick auf freie Flaeche liegt der Fokus auf <body>: auch dann gilt es dem Editor.
+    if (!t.closest(".zv-fe") && t !== document.body) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    // Steht der Fokus auf einer Zeile (Tab, Pfeile am Griff), gilt die Taste DIESER Zeile,
+    // nicht der zuletzt angeklickten -- sonst landet ⇧F10 oder Entf beim falschen Baustein.
+    const ziel = t.closest("[data-fe-zeile]")?.getAttribute("data-fe-zeile") ?? gewaehlt;
+    if (mod && k === "z") {
+      e.preventDefault();
+      if (e.shiftKey) wiederholen();
+      else zuruecknehmen();
+    } else if (mod && k === "y") {
+      e.preventDefault();
+      wiederholen();
+    } else if (mod && k === "v" && ablage) {
+      e.preventDefault();
+      einfuegen(ziel);
+    } else if (!ziel) {
+      return;
+    } else if (mod && k === "d") {
+      e.preventDefault();
+      duplizieren(ziel);
+    } else if (mod && k === "x") {
+      e.preventDefault();
+      ausschneiden(ziel);
+    } else if (e.key === "F2") {
+      e.preventDefault();
+      umbenennen(ziel);
+    } else if (e.key === "Delete") {
+      e.preventDefault();
+      entfernen(ziel);
+    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const zeile = document.querySelector(`[data-fe-zeile="${CSS.escape(ziel)}"]`)?.getBoundingClientRect();
+      if (zeile) menueOeffnen({ x: zeile.left + 24, y: zeile.bottom - 4 }, ziel);
+    }
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => tastenRef.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   return (
     <div className="zv-fe">
@@ -285,15 +611,32 @@ export function FormularEditor({
               Ausprobieren
             </button>
           </div>
-          <span className="zv-fe-status" aria-live="polite">
-            {status}
+          <span className="zv-fe-kopf-rechts">
+            <span className="zv-fe-status" aria-live="polite">
+              {status}
+            </span>
+            <button type="button" className="zv-icon-btn" onClick={zuruecknehmen} disabled={!kannZurueck} aria-label="Rückgängig" title="Rückgängig (⌘Z)">
+              <IRueckgaengig />
+            </button>
+            <button type="button" className="zv-icon-btn" onClick={wiederholen} disabled={!kannVor} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)">
+              <IWiederholen />
+            </button>
           </span>
         </div>
         {ansicht === "aufbau" ? (
           definition.bausteine.length === 0 ? (
             <div className="zv-fe-leer">Noch leer. Wählen Sie links einen Baustein, z. B. einen Abschnitt oder eine Frage.</div>
           ) : (
-            <ul ref={baumRef} className={`zv-fe-baum${zug ? " zv-fe-baum-zug" : ""}`}>
+            <ul
+              ref={baumRef}
+              className={`zv-fe-baum${zug ? " zv-fe-baum-zug" : ""}`}
+              onContextMenu={(e) => {
+                // Auf freier Flaeche: Einfuegen und Abschnitt hinzufuegen. Auf einer Zeile faengt BaumKnoten es ab.
+                if ((e.target as HTMLElement).closest("[data-fe-zeile]")) return;
+                e.preventDefault();
+                menueOeffnen({ x: e.clientX, y: e.clientY }, null);
+              }}
+            >
               {definition.bausteine.map((b) => (
                 <BaumKnoten
                   key={b.schluessel}
@@ -301,9 +644,14 @@ export function FormularEditor({
                   definition={definition}
                   gewaehlt={gewaehlt}
                   zug={zug}
-                  onWaehlen={(s) => s !== gewaehlt && waehlen(s)}
+                  onWaehlen={(s) => {
+                    if (s === gewaehlt) return;
+                    setStartReiter("feld");
+                    waehlen(s);
+                  }}
                   onGriff={griffRunter}
                   onGriffTaste={griffTaste}
+                  onMenue={menueOeffnen}
                 />
               ))}
             </ul>
@@ -311,6 +659,12 @@ export function FormularEditor({
         ) : (
           <Ausprobieren definition={definition} />
         )}
+        <KontextMenue
+          punkt={menue?.punkt ?? null}
+          titel={menue?.schluessel ? `Aktionen für ${auswahl?.beschriftung || "Baustein"}` : "Aktionen im Formular"}
+          eintraege={menue ? eintraegeFuer(menue.schluessel) : []}
+          onSchliessen={schliessen}
+        />
         {hinweise.length > 0 && (
           <div className="zv-fe-hinweise" role="status">
             <strong>Vor dem Veröffentlichen noch zu klären</strong>
@@ -327,6 +681,7 @@ export function FormularEditor({
         {auswahl && pfad ? (
           <Eigenschaften
             key={auswahlNr}
+            startReiter={startReiter}
             b={auswahl}
             definition={definition}
             gesperrt={gesperrt.get(auswahl.schluessel) ?? null}
@@ -334,9 +689,9 @@ export function FormularEditor({
             inAbschnitt={pfad.length > 1 ? (holen(definition.bausteine, pfad.slice(0, 1)).schluessel) : ""}
             onAendern={aendern}
             onDefinition={onAendern}
-            onEntfernen={entfernen}
+            onEntfernen={() => entfernen()}
             onVerschieben={verschieben}
-            onVerlegen={verlegen}
+            onVerlegen={(a) => verlegen(a)}
           />
         ) : (
           <>

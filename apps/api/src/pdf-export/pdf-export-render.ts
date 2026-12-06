@@ -3,6 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFEmbeddedPage, PDFFont, PDFImage, PDFPage, rgb, type RGB } from "pdf-lib";
 import {
   ausrichtungVon,
+  pdfBeschriftungZeigen,
   druckUeberschriftFarbe,
   PDF_FREI_MIN_PT,
   PDF_FREI_SEITE,
@@ -106,11 +107,14 @@ export interface PdfUnterschriftStand {
 // --- Inhalt vorbereiten ---------------------------------------------------
 
 type Block =
-  | { art: "ueberschrift"; text: string; ausrichtung: BausteinAusrichtung }
+  // zeigen=false: Abschnitt bleibt als Gruppe (Abstand davor), Text und Balken entfallen.
+  | { art: "ueberschrift"; text: string; ausrichtung: BausteinAusrichtung; zeigen: boolean }
   | {
       art: "feld";
       schluessel: string;
       label: string;
+      /** false: nur der Wert, ueber die Breite, die sonst Beschriftung + Wert haben. */
+      labelZeigen: boolean;
       wert: string | null;
       lang: boolean;
       jaNein: boolean | null;
@@ -171,7 +175,7 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
       if (!sichtbar.has(b.schluessel)) continue;
       if (b.typ === "abschnitt") {
         const kinder = lauf(b.kinder);
-        if (kinder.length > 0) out.push({ art: "ueberschrift", text: b.beschriftung, ausrichtung: ausrichtungVon(b) }, ...kinder);
+        if (kinder.length > 0) out.push({ art: "ueberschrift", text: b.beschriftung, ausrichtung: ausrichtungVon(b), zeigen: pdfBeschriftungZeigen(g, b) }, ...kinder);
         continue;
       }
       if (b.typ === "hinweis") continue;
@@ -180,7 +184,7 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
         // Dokuments. Abwaehlbar wie ein Feld ueber die Feldauswahl.
         if (auswahl && !auswahl.has(b.schluessel)) continue;
         if (!Array.isArray(b.plaetze) || b.plaetze.length === 0) continue;
-        out.push({ art: "unterschriften", schluessel: b.schluessel, label: b.beschriftung, spalten: b.spalten, plaetze: b.plaetze, ausrichtung: "links" });
+        out.push({ art: "unterschriften", schluessel: b.schluessel, label: pdfBeschriftungZeigen(g, b) ? b.beschriftung : "", spalten: b.spalten, plaetze: b.plaetze, ausrichtung: "links" });
         continue;
       }
       if (zielgruppe === "extern" && "intern" in b && b.intern) continue;
@@ -197,7 +201,17 @@ export function pdfBloecke(eingabe: Pick<PdfRenderEingabe, "gestaltung" | "zielg
       }
       if (wert === null && g.leereFelder === "ausblenden") continue;
       const lang = b.typ === "langtext" || (wert !== null && (wert.length > 42 || wert.includes("\n")));
-      out.push({ art: "feld", schluessel: b.schluessel, label: b.beschriftung, wert, lang, jaNein, typ: b.typ, ausrichtung: ausrichtungVon(b) });
+      out.push({
+        art: "feld",
+        schluessel: b.schluessel,
+        label: b.beschriftung,
+        labelZeigen: pdfBeschriftungZeigen(g, b),
+        wert,
+        lang,
+        jaNein,
+        typ: b.typ,
+        ausrichtung: ausrichtungVon(b),
+      });
     }
     return out;
   };
@@ -338,8 +352,13 @@ class Setzer {
     this.y -= opt.abstandDanach ?? groesse * 0.6;
   }
 
-  abschnitt(text: string, ausrichtung: BausteinAusrichtung = "links") {
+  abschnitt(text: string, ausrichtung: BausteinAusrichtung = "links", zeigen = true) {
     const g = this.g;
+    if (!zeigen) {
+      // Ausgeblendet: der Abstand bleibt, damit die Gruppe auf dem Papier noch als Gruppe erkennbar ist.
+      this.y -= g.groesseText * 0.9;
+      return;
+    }
     const groesse = g.ueberschriften === "farbig" ? Math.max(g.groesseText - 1, 7.5) : g.groesseText + 1;
     const vor = g.groesseText * 1.1;
     // Ueberschrift nie allein am Seitenende.
@@ -390,9 +409,9 @@ class Setzer {
     const gr = g.groesseText;
     const lh = gr * 1.35;
     const pad = 1.2 * MM;
-    const labelB = (x1 - x0) * 0.38;
-    const wertX = x0 + labelB + 3 * MM;
-    const label = umbrechen(b.label, this.normal, gr, labelB - 2);
+    const labelB = b.labelZeigen ? (x1 - x0) * 0.38 : 0;
+    const wertX = b.labelZeigen ? x0 + labelB + 3 * MM : x0;
+    const label = b.labelZeigen ? umbrechen(b.label, this.normal, gr, labelB - 2) : [];
     const kreuz = g.jaNein === "kreuz" && b.typ === "ja_nein";
     let wert = kreuz ? [""] : umbrechen(this.wertText(b), this.normal, gr, x1 - wertX);
     if (b.wert === null && g.leereFelder === "platz") wert = b.typ === "langtext" ? ["", "", ""] : [""];
@@ -426,8 +445,8 @@ class Setzer {
     const minZeilen = b.wert === null && g.leereFelder === "platz" ? (b.typ === "langtext" ? 4 : 1) : 1;
     const zeilen = Math.max(wert.length, minZeilen);
     const a = b.ausrichtung;
-    let y = oben - klein * 1.3;
-    this.seite.drawText(label, { x: ausgerichtetX(a, x0, x1, this.normal.widthOfTextAtSize(label, klein)), y: y + klein * 0.25, size: klein, font: this.normal, color: GRAU });
+    let y = oben - (b.labelZeigen ? klein * 1.3 : 0);
+    if (b.labelZeigen) this.seite.drawText(label, { x: ausgerichtetX(a, x0, x1, this.normal.widthOfTextAtSize(label, klein)), y: y + klein * 0.25, size: klein, font: this.normal, color: GRAU });
     const boxH = zeilen * gr * 1.35 + 2 * pad;
     y -= 0.8 * MM;
     this.seite.drawRectangle({ x: x0, y: y - boxH, width: x1 - x0, height: boxH, borderColor: RAHMEN, borderWidth: 0.6 });
@@ -448,7 +467,7 @@ class Setzer {
     const kreuz = g.jaNein === "kreuz" && b.typ === "ja_nein";
     const wert = kreuz ? [""] : umbrechen(this.wertText(b), this.normal, gr, breite - 2 * pad);
     const minZeilen = b.wert === null && g.leereFelder === "platz" ? (b.typ === "langtext" ? 4 : 1) : 1;
-    return klein * 1.3 + 0.8 * MM + Math.max(wert.length, minZeilen) * gr * 1.35 + 2 * pad + 2 * MM;
+    return (b.labelZeigen ? klein * 1.3 : 0) + 0.8 * MM + Math.max(wert.length, minZeilen) * gr * 1.35 + 2 * pad + 2 * MM;
   }
 
   /**
@@ -493,7 +512,7 @@ class Setzer {
     const gr = g.groesseText;
     const lh = gr * 1.35;
     const pad = 1.2 * MM;
-    const label = umbrechen(b.label, this.normal, gr, this.breite);
+    const label = b.labelZeigen ? umbrechen(b.label, this.normal, gr, this.breite) : [];
     const kreuz = g.jaNein === "kreuz" && b.typ === "ja_nein";
     let wert = kreuz ? [] : umbrechen(this.wertText(b), this.normal, gr, this.breite);
     if (b.wert === null && g.leereFelder === "platz") wert = b.typ === "langtext" ? ["", "", ""] : [""];
@@ -518,7 +537,7 @@ class Setzer {
     while (i < bloecke.length) {
       const b = bloecke[i];
       if (b.art === "ueberschrift") {
-        this.abschnitt(b.text, b.ausrichtung);
+        this.abschnitt(b.text, b.ausrichtung, b.zeigen);
         i++;
         continue;
       }
