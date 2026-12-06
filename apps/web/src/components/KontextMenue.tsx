@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { IBestaetigen, IVor } from "./icons";
+import { IBestaetigen, IVor, IZurueckPfeil } from "./icons";
 
 /**
  * Ein Menue fuer Rechtsklick, "⋯"-Knopf und langes Druecken (Konzept
@@ -50,6 +50,18 @@ export function KontextMenue({
   return <Liste punkt={punkt} titel={titel} eintraege={eintraege} onSchliessen={onSchliessen} ebene={0} />;
 }
 
+/**
+ * Am Handy (Konzept formular-editor-neu 5) kommt das Menue als Bogen von
+ * unten statt am Finger: ein Menue unter dem Daumen waere halb verdeckt, und
+ * 44 px hohe Eintraege passen dort besser als in ein schwebendes Kaestchen.
+ * Gemessen beim Oeffnen, nicht laufend -- waehrend es offen ist, dreht
+ * niemand das Geraet.
+ */
+const BOGEN_BIS = "(max-width: 719px)";
+function alsBogen(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(BOGEN_BIS).matches;
+}
+
 function Liste({
   punkt,
   titel,
@@ -68,11 +80,17 @@ function Liste({
   const ref = useRef<HTMLDivElement>(null);
   const [lage, setLage] = useState<{ left: number; top: number } | null>(null);
   const [unter, setUnter] = useState<{ i: number; punkt: KontextPunkt } | null>(null);
+  const [bogen] = useState(alsBogen);
 
   // Erst messen, dann zeigen: am rechten/unteren Rand nach links/oben klappen.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (bogen) {
+      // Der Bogen liegt per CSS unten; "lage" dient nur als Zeichen fuer den Fokus.
+      setLage({ left: 0, top: 0 });
+      return;
+    }
     const r = el.getBoundingClientRect();
     const rand = 8;
     let left = punkt.x;
@@ -80,7 +98,7 @@ function Liste({
     if (left + r.width > window.innerWidth - rand) left = ebene ? punkt.x - r.width - (punkt.zurueckBreite ?? 0) : window.innerWidth - rand - r.width;
     if (top + r.height > window.innerHeight - rand) top = Math.max(rand, window.innerHeight - rand - r.height);
     setLage({ left: Math.max(rand, left), top });
-  }, [punkt, ebene]);
+  }, [punkt, ebene, bogen]);
 
   useEffect(() => {
     if (ebene) return;
@@ -88,16 +106,34 @@ function Liste({
       if (!(e.target as Element).closest?.(".zv-kontextmenue")) onSchliessen();
     }
     const zu = () => onSchliessen();
+    // Geschlossen wird nur, wenn sich verschiebt, WORAN das Menue haengt (die
+    // Seite oder ein Vorfahr des angeklickten Elements). Scrollen im Menue
+    // selbst (langer Bogen am Handy) oder in einer Nachbarspalte -- etwa das
+    // Eigenschaften-Panel, das sich beim Waehlen neu aufbaut -- laesst es offen.
+    // Gemessen wird die Lage des Ankers: ein Scroll-Ereignis, das erst NACH dem
+    // Oeffnen eintrifft, aber von davor stammt (Scrollen wird zum naechsten Bild
+    // gemeldet), hat ihn nicht bewegt und schliesst nichts.
+    const anker = document.elementFromPoint(punkt.x, punkt.y);
+    const ankerOben = anker?.getBoundingClientRect().top ?? 0;
+    const gescrollt = (e: Event) => {
+      const t = e.target;
+      if (t instanceof Element && t.closest(".zv-kontextmenue")) return;
+      if (t instanceof Element && anker && !t.contains(anker)) return;
+      if (anker && Math.abs(anker.getBoundingClientRect().top - ankerOben) < 2) return;
+      onSchliessen();
+    };
     document.addEventListener("pointerdown", aussen, true);
     window.addEventListener("resize", zu);
-    window.addEventListener("scroll", zu, true);
+    window.addEventListener("scroll", gescrollt, true);
     window.addEventListener("blur", zu);
     return () => {
       document.removeEventListener("pointerdown", aussen, true);
       window.removeEventListener("resize", zu);
-      window.removeEventListener("scroll", zu, true);
+      window.removeEventListener("scroll", gescrollt, true);
       window.removeEventListener("blur", zu);
     };
+    // punkt bewusst nicht in den Abhaengigkeiten: der Anker gilt fuer das Oeffnen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ebene, onSchliessen]);
 
   useEffect(() => {
@@ -142,15 +178,28 @@ function Liste({
 
   return (
     <>
+      {bogen && ebene === 0 && <div className="zv-kontextmenue-schleier" aria-hidden="true" />}
       <div
         ref={ref}
         role="menu"
         aria-label={titel}
-        className={`zv-kontextmenue${ebene ? " zv-kontextmenue-unter" : ""}`}
-        style={lage ? { left: lage.left, top: lage.top } : { left: punkt.x, top: punkt.y, visibility: "hidden" }}
+        className={`zv-kontextmenue${ebene ? " zv-kontextmenue-unter" : ""}${bogen ? " zv-kontextmenue-bogen" : ""}`}
+        style={bogen ? undefined : lage ? { left: lage.left, top: lage.top } : { left: punkt.x, top: punkt.y, visibility: "hidden" }}
         onKeyDown={taste}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {bogen && (
+          <div className="zv-kontextmenue-bogen-kopf">
+            {onZurueck ? (
+              <button type="button" className="zv-kontextmenue-zurueck" onClick={onZurueck}>
+                <IZurueckPfeil size={16} />
+                {titel}
+              </button>
+            ) : (
+              <span>{titel}</span>
+            )}
+          </div>
+        )}
         {eintraege.map((e, i) => {
           if (e === "trenner") return <div key={`t${i}`} role="separator" className="zv-kontextmenue-trenner" />;
           const gesperrt = !!e.gesperrt;

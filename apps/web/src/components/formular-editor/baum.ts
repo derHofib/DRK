@@ -80,7 +80,7 @@ export function mitKindern(liste: Baustein[], eltern: Pfad, fn: (kinder: Baustei
  * Baustein aus dem Baum genommen ist. "anfang" heisst: als erstes Kind in
  * den Abschnitt `bezug` hinein.
  */
-export type Ziel = { bezug: string; lage: "vor" | "nach" | "anfang" };
+export type Ziel = { bezug: string; lage: "vor" | "nach" | "anfang" | "daneben" };
 
 /** Liefert null, wenn der Zug nichts aendert oder nicht erlaubt ist. */
 export function einsetzen(liste: Baustein[], schluessel: string, ziel: Ziel): Baustein[] | null {
@@ -89,26 +89,55 @@ export function einsetzen(liste: Baustein[], schluessel: string, ziel: Ziel): Ba
   if (!von) return null;
   const b = holen(liste, von);
   const ohne = mitKindern(liste, von.slice(0, -1), (k) => k.filter((_, x) => x !== von[von.length - 1]));
+  const neu = platzieren(ohne, b, ziel);
+  // Ein Zug, nach dem alles gleich aussieht, ist keiner (sonst ein leerer Rueckgaengig-Schritt).
+  return neu && JSON.stringify(neu) !== JSON.stringify(liste) ? neu : null;
+}
+
+/**
+ * Legt einen Baustein, der (noch) nicht im Baum steht, an das Ziel -- fuer
+ * Verschieben (nach dem Herausnehmen) und fuer Neues aus dem Baukasten.
+ * "daneben" (Konzept 3.2 C): hinter das Ziel, und beide teilen sich die Zeile:
+ * ein ganzes Ziel wird halb, der neue bekommt die Breite des Ziels.
+ */
+export function platzieren(liste: Baustein[], b: Baustein, ziel: Ziel): Baustein[] | null {
   // Liegt das Ziel im gezogenen Abschnitt selbst, ist es jetzt verschwunden.
-  const z = finde(ohne, ziel.bezug);
+  const z = finde(liste, ziel.bezug);
   if (!z) return null;
   if (ziel.lage === "anfang") {
-    if (b.typ === "abschnitt" || holen(ohne, z).typ !== "abschnitt") return null;
-    return mitKindern(ohne, z, (k) => [b, ...k]);
+    if (b.typ === "abschnitt" || holen(liste, z).typ !== "abschnitt") return null;
+    return mitKindern(liste, z, (k) => [b, ...k]);
   }
   const eltern = z.slice(0, -1);
   // Abschnitte liegen immer oben (wie beim Hinzufuegen), nie in einem anderen.
   if (b.typ === "abschnitt" && eltern.length) return null;
-  const i = z[z.length - 1] + (ziel.lage === "nach" ? 1 : 0);
-  return mitKindern(ohne, eltern, (k) => [...k.slice(0, i), b, ...k.slice(i)]);
+  const i = z[z.length - 1] + (ziel.lage === "vor" ? 0 : 1);
+  if (ziel.lage === "daneben") {
+    const nachbar = holen(liste, z);
+    if (!breiteMoeglich(b) || !breiteMoeglich(nachbar)) return null;
+    const w: "halb" | "drittel" = nachbar.breite ?? "halb";
+    return mitKindern(liste, eltern, (k) => [
+      ...k.slice(0, i - 1),
+      { ...nachbar, breite: w } as Baustein,
+      { ...b, breite: w, ausrichtung: undefined } as Baustein,
+      ...k.slice(i),
+    ]);
+  }
+  return mitKindern(liste, eltern, (k) => [...k.slice(0, i), b, ...k.slice(i)]);
+}
+
+/** Abschnitte, Unterschriften und ausgerichtete Bausteine stehen immer allein in ihrer Zeile. */
+export function breiteMoeglich(b: Baustein): boolean {
+  return b.typ !== "abschnitt" && b.typ !== "unterschriften" && (b.ausrichtung ?? "links") === "links";
 }
 
 /**
- * Ziel unter dem Zeiger, gemessen an den echten Zeilen im DOM. Bewusst nur
- * die Hoehe: die Liste ist einspaltig, und wer seitlich danebenzieht, meint
- * trotzdem die Zeile auf derselben Hoehe.
+ * Ziel unter dem Zeiger, gemessen an den echten Zeilen im DOM. Seit es
+ * halbe und gedrittelte Bausteine gibt, stehen Zeilen auch nebeneinander:
+ * zuerst zaehlt die Zeile, die den Punkt wirklich enthaelt. Am rechten Rand
+ * einer Zeile (letztes Fuenftel) heisst es "daneben".
  */
-export function zielBei(baum: HTMLElement, y: number, gezogenIstAbschnitt: boolean): Ziel | null {
+export function zielBei(baum: HTMLElement, x: number, y: number, gezogen: { abschnitt: boolean; breiteMoeglich: boolean }): Ziel | null {
   const oben = [...baum.querySelectorAll<HTMLElement>(":scope > li[data-fe-knoten]")];
   if (oben.length === 0) return null;
   const s = (el: Element) => (el as HTMLElement).dataset.feKnoten!;
@@ -118,20 +147,29 @@ export function zielBei(baum: HTMLElement, y: number, gezogenIstAbschnitt: boole
   if (y < erster.top) return { bezug: s(oben[0]), lage: "vor" };
   if (y > letzter.bottom) return { bezug: s(oben[oben.length - 1]), lage: "nach" };
 
-  if (gezogenIstAbschnitt) {
+  if (gezogen.abschnitt) {
     for (const li of oben) if (y < mitte(li.getBoundingClientRect())) return { bezug: s(li), lage: "vor" };
     return { bezug: s(oben[oben.length - 1]), lage: "nach" };
   }
 
   const zeilen = [...baum.querySelectorAll<HTMLElement>("[data-fe-zeile]")];
-  const treffer = zeilen.find((z) => {
+  const inHoehe = zeilen.filter((z) => {
     const r = z.getBoundingClientRect();
     return y >= r.top && y <= r.bottom;
   });
+  const treffer =
+    inHoehe.find((z) => {
+      const r = z.getBoundingClientRect();
+      return x >= r.left && x <= r.right;
+    }) ??
+    // Seitlich daneben (z. B. rechts neben einem halben Feld): die naechste Zeile auf derselben Hoehe.
+    inHoehe.sort((a, b) => abstandX(a, x) - abstandX(b, x))[0];
   const fuerZeile = (z: HTMLElement): Ziel => {
-    const unten = y >= mitte(z.getBoundingClientRect());
+    const r = z.getBoundingClientRect();
+    const unten = y >= mitte(r);
     const bezug = z.dataset.feZeile!;
     if (z.dataset.feAbschnitt) return { bezug, lage: unten ? "anfang" : "vor" };
+    if (gezogen.breiteMoeglich && z.dataset.feBreite === "1" && x >= r.right - r.width / 5 && x <= r.right + 24) return { bezug, lage: "daneben" };
     return { bezug, lage: unten ? "nach" : "vor" };
   };
   if (treffer) return fuerZeile(treffer);
@@ -154,10 +192,15 @@ export function zielBei(baum: HTMLElement, y: number, gezogenIstAbschnitt: boole
   let abstand = Infinity;
   for (const z of zeilen) {
     const r = z.getBoundingClientRect();
-    const d = Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom));
+    const d = Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom)) * 4 + abstandX(z, x);
     if (d < abstand) [naechste, abstand] = [z, d];
   }
   return naechste ? fuerZeile(naechste) : null;
+}
+
+function abstandX(el: HTMLElement, x: number): number {
+  const r = el.getBoundingClientRect();
+  return x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
 }
 
 export function scrollbarerVorfahr(el: HTMLElement): HTMLElement {
