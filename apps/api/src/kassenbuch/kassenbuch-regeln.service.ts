@@ -23,6 +23,7 @@ import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
 import { KassenbuchungService } from "./kassenbuchung.service";
 import { faelligeMonatsumbuchungen, heuteIso, monatName, regelnLesen, umbuchungSchluessel } from "./kassenbuch-regeln-lesen";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 const UNIQUE_VIOLATION = "23505";
 // Custom-SQLSTATE aus auszahlungsregel_ueberschneidung_pruefen() (Migration 0095).
@@ -346,7 +347,7 @@ export class KassenbuchRegelnService {
     const summe = e.abzuege.reduce((s, a) => s + a.betragCent, 0);
     if (summe >= e.monatsbetragCent) throw new BadRequestException("Die Abzüge sind so hoch wie der Monatsbetrag oder höher. Es bliebe nichts zum Auszahlen.");
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         if (!(await klientSichtbar(client, benutzerId, klientId))) throw new NotFoundException("Klient nicht gefunden.");
         if (typIds.length) {
           const { rows: typen } = await client.query(
@@ -384,6 +385,9 @@ export class KassenbuchRegelnService {
         await this.audit.protokollieren(client, { modul: "kassenbuch", aktion: "auszahlungsregel.angelegt", objektTyp: "klient", objektId: klientId, nachher: e });
         return regelnLesen(client, { klientIds: [klientId], mitAufgehobenen: true });
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === REGEL_UEBERSCHNEIDUNG) {
         throw new ConflictException("Ab diesem Monat gibt es schon eine Regel. Bitte die spätere Regel zuerst aufheben.");
@@ -396,13 +400,16 @@ export class KassenbuchRegelnService {
   async regelAufheben(id: string): Promise<AuszahlungsregelDto[]> {
     const { benutzerId } = requireTenantContext();
     if (!(await this.rechte.hatRecht("kassenbuch", "buchen"))) throw new ForbiddenException("Für die Auszahlungsregel fehlt die Berechtigung.");
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const { rows } = await client.query("SELECT klient_id FROM auszahlungsregel WHERE id = $1 AND aufgehoben_am IS NULL", [id]);
       if (!rows[0] || !(await klientIstErlaubt(client, benutzerId, rows[0].klient_id))) throw new NotFoundException("Regel nicht gefunden.");
       await client.query("UPDATE auszahlungsregel SET aufgehoben_am = now(), aufgehoben_von = $2 WHERE id = $1", [id, benutzerId]);
       await this.audit.protokollieren(client, { modul: "kassenbuch", aktion: "auszahlungsregel.aufgehoben", objektTyp: "klient", objektId: rows[0].klient_id });
       return regelnLesen(client, { klientIds: [rows[0].klient_id], mitAufgehobenen: true });
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   // -------------------------------------------------------------------------

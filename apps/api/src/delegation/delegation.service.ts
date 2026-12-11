@@ -6,6 +6,7 @@ import { isPgError } from "../common/pg-error";
 import { istDelegierbar } from "../rechte/registry";
 import { AuditService } from "../audit/audit.service";
 import { ladeStandortSicht } from "../common/standort-sicht";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 // Custom-SQLSTATE aus delegation_vier_augen_pruefen() (migrations/0046) --
 // kein Standard-Code, siehe dort. Greift in der Praxis nur als
@@ -156,7 +157,7 @@ export class DelegationService {
       throw new BadRequestException('rechte ist nur bei umfang="auswahl" sinnvoll.');
     }
 
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       await this.pruefeBenutzerErlaubt(client, input.vertreterBenutzerId);
 
       // Man gibt nur weiter, was man selbst sieht -- wie bei den Rechten.
@@ -226,6 +227,9 @@ export class DelegationService {
 
       return this.findeEineIntern(client, delegationId);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**
@@ -239,7 +243,7 @@ export class DelegationService {
    */
   async genehmigen(id: string): Promise<DelegationDto> {
     const ctx = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ vertreter_benutzer_id: string }>(
         `SELECT vertreter_benutzer_id FROM delegation WHERE id = $1 AND status = 'beantragt'`,
         [id]
@@ -284,6 +288,9 @@ export class DelegationService {
 
       return this.findeEineIntern(client, id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**
@@ -296,7 +303,7 @@ export class DelegationService {
    */
   async widerrufen(id: string): Promise<DelegationDto> {
     const ctx = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{
         vertretener_benutzer_id: string;
         vertreter_benutzer_id: string;
@@ -330,6 +337,9 @@ export class DelegationService {
 
       return this.findeEineIntern(client, id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**

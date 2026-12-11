@@ -431,3 +431,237 @@ describe("Aufgaben nach Regeln", () => {
     expect(eigen.body.standortNamen).toEqual(["Haus Linde"]);
   });
 });
+
+/**
+ * Frist-Stichtage loesen die Regeln sofort beim Speichern aus, nicht erst im
+ * stuendlichen Lauf (regel-anstoss.ts). Nachgestellt nach einer Meldung auf
+ * Hecaso: Regel "Einzug, 1 Monat vor" eingeschaltet, DANACH zwei Belegungen
+ * eingetragen -- ohne Anstoss beim Speichern entstand bis zum naechsten Lauf
+ * keine Aufgabe, und die Regel sah kaputt aus.
+ *
+ * Kein Test ruft hier lauf.anwenden() vor der Pruefung auf: genau das ist
+ * der Punkt. Der Timer ist in Tests aus.
+ */
+describe("Aufgabenregeln sofort beim Speichern", () => {
+  let app: INestApplication;
+  let admin: Client;
+  let lauf: AufgabeRegelLaufService;
+  let mandantId: string;
+  let b1Id: string;
+  let b2Id: string;
+  let tokenLeitung: string;
+  let zimmerId: string;
+  let einzugRegelId: string;
+  const passwort = "correct horse battery staple";
+
+  beforeAll(async () => {
+    admin = new Client({ connectionString: process.env.MIGRATIONS_DATABASE_URL });
+    await admin.connect();
+    const suffix = randomUUID().slice(0, 8);
+    const slug = `test-aufg-sofort-${suffix}`;
+    const passwortHash = await bcrypt.hash(passwort, 4);
+    mandantId = (await admin.query<{ id: string }>("INSERT INTO mandant (name, slug) VALUES ($1, $1) RETURNING id", [slug])).rows[0].id;
+    const konto = (rolle: "bereichsleitung" | "betreuer", praefix: string) =>
+      kontoMitAlterRolle(admin, { mandantId, rolle, email: `${praefix}-${suffix}@beispiel.test`, name: `${praefix} Test`, passwortHash });
+    await konto("bereichsleitung", "leitung");
+    b1Id = await konto("betreuer", "b1");
+    b2Id = await konto("betreuer", "b2");
+    const standortId = (
+      await admin.query<{ id: string }>("INSERT INTO standort (mandant_id, name, adresse) VALUES ($1, 'Haus Ahorn', 'Str. 1') RETURNING id", [mandantId])
+    ).rows[0].id;
+    zimmerId = (
+      await admin.query<{ id: string }>("INSERT INTO zimmer (mandant_id, standort_id, nummer, kapazitaet) VALUES ($1, $2, '201', 10) RETURNING id", [mandantId, standortId])
+    ).rows[0].id;
+
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    lauf = app.get(AufgabeRegelLaufService);
+    tokenLeitung = (
+      await request(app.getHttpServer()).post("/auth/login").send({ mandantSlug: slug, email: `leitung-${suffix}@beispiel.test`, passwort })
+    ).body.accessToken as string;
+
+    // Wie auf Hecaso: die Regel ist eingeschaltet, BEVOR es die Belegung gibt.
+    einzugRegelId = await regelEinschalten({
+      ...AUFGABE_REGEL_VORLAGEN.find((v) => v.schluessel === "einzug")!.eingabe,
+      name: "Einzug vorbereiten",
+      titel: "Einzug von {klient} vorbereiten",
+      schritte: [],
+      abstandWert: 1,
+      abstandEinheit: "monate",
+      richtung: "vor",
+      faelligBezug: "stichtag",
+      faelligTage: 7,
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      await admin.query("DELETE FROM aufgabe WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM aufgabe_regel_fall WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM aufgabe_regel WHERE mandant_id = $1", [mandantId]);
+      await raeumeKontoMitRolleAuf(admin, mandantId);
+      await admin.query("DELETE FROM hilfeplan WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM kostenuebernahme WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM klient_stammdaten WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM belegung WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM klient WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM zimmer WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM audit_log WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM standort WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM benutzer WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM kassenbuchung_typ WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM mandant WHERE id = $1", [mandantId]);
+    } finally {
+      await admin.end();
+      await app.close();
+    }
+  });
+
+  function als(token: string) {
+    const http = app.getHttpServer();
+    const mit = (r: request.Test) => r.set("Authorization", `Bearer ${token}`);
+    return {
+      post: (pfad: string, body: object = {}) => mit(request(http).post(pfad)).send(body),
+      patch: (pfad: string, body: object = {}) => mit(request(http).patch(pfad)).send(body),
+    };
+  }
+
+  async function regelEinschalten(eingabe: AufgabeRegelEingabe): Promise<string> {
+    const res = await als(tokenLeitung).post("/aufgaben-regeln", eingabe);
+    expect(res.status).toBe(201);
+    expect((await als(tokenLeitung).patch(`/aufgaben-regeln/${res.body.id}/aktiv`, { aktiv: true })).status).toBe(200);
+    return res.body.id;
+  }
+
+  async function tag(n: number): Promise<string> {
+    return (await admin.query<{ t: string }>("SELECT (CURRENT_DATE + $1::int)::text AS t", [n])).rows[0].t;
+  }
+
+  /** Klient:in mit Bezugsbetreuung b1, noch ohne Belegung. */
+  async function klientMitBezug(nachname: string): Promise<string> {
+    const id = (
+      await admin.query<{ id: string }>(
+        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt) VALUES ($1, 'Test', $2, '1990-01-01', $3, 'Amt') RETURNING id`,
+        [mandantId, nachname, `AZ-${randomUUID().slice(0, 6)}`]
+      )
+    ).rows[0].id;
+    await admin.query("INSERT INTO klient_stammdaten (mandant_id, klient_id, bezugsbetreuer_id) VALUES ($1, $2, $3)", [mandantId, id, b1Id]);
+    return id;
+  }
+
+  async function aufgabenFuer(regelId: string, klientId: string) {
+    return (
+      await admin.query<{ id: string; faellig_am: string; erledigt_am: Date | null }>(
+        "SELECT id, faellig_am::text, erledigt_am FROM aufgabe WHERE regel_id = $1 AND klient_id = $2 ORDER BY erstellt_am",
+        [regelId, klientId]
+      )
+    ).rows;
+  }
+  async function zustaendige(aufgabeId: string) {
+    return (await admin.query<{ benutzer_id: string }>("SELECT benutzer_id FROM aufgabe_zustaendig WHERE aufgabe_id = $1", [aufgabeId])).rows
+      .map((r) => r.benutzer_id)
+      .sort();
+  }
+
+  it("neue Belegung: die Einzugsaufgabe entsteht sofort, bei der Bezugsbetreuung", async () => {
+    const klientId = await klientMitBezug("Einzug");
+    const einzug = await tag(21);
+    const res = await als(tokenLeitung).post("/belegungen", { zimmerId, klientId, einzug });
+    expect(res.status).toBe(201);
+
+    const aufgaben = await aufgabenFuer(einzugRegelId, klientId);
+    expect(aufgaben).toHaveLength(1);
+    expect(aufgaben[0].faellig_am).toBe(await tag(14));
+    expect(await zustaendige(aufgaben[0].id)).toEqual([b1Id]);
+  });
+
+  it("Einzug verschoben: die Frist der offenen Aufgabe wandert sofort mit, keine zweite Aufgabe", async () => {
+    const klientId = await klientMitBezug("Verschoben");
+    const belegungId = (await als(tokenLeitung).post("/belegungen", { zimmerId, klientId, einzug: await tag(21) })).body.id;
+    expect(await aufgabenFuer(einzugRegelId, klientId)).toHaveLength(1);
+
+    const res = await als(tokenLeitung).patch(`/belegungen/${belegungId}/bearbeiten`, { einzug: await tag(25), auszug: null });
+    expect(res.status).toBe(200);
+    const aufgaben = await aufgabenFuer(einzugRegelId, klientId);
+    expect(aufgaben).toHaveLength(1);
+    expect(aufgaben[0].faellig_am).toBe(await tag(18));
+    expect(aufgaben[0].erledigt_am).toBeNull();
+  });
+
+  it("neue Bezugsbetreuung in den Stammdaten: die offene Aufgabe wechselt sofort", async () => {
+    const klientId = await klientMitBezug("Wechsel");
+    await als(tokenLeitung).post("/belegungen", { zimmerId, klientId, einzug: await tag(21) });
+    const [aufgabe] = await aufgabenFuer(einzugRegelId, klientId);
+    expect(await zustaendige(aufgabe.id)).toEqual([b1Id]);
+
+    const res = await als(tokenLeitung).patch(`/klienten/${klientId}/stammdaten`, { bezugsbetreuerId: b2Id });
+    expect(res.status).toBe(200);
+    expect(await zustaendige(aufgabe.id)).toEqual([b2Id]);
+  });
+
+  it("Kostenübernahme mit Ende: die Standardregel legt die Aufgabe sofort an", async () => {
+    const klientId = await klientMitBezug("Kosten");
+    const { rows } = await admin.query<{ id: string }>(
+      "SELECT id FROM aufgabe_regel WHERE mandant_id = $1 AND vorlage = 'kostenuebernahme-erinnerung' AND aktiv",
+      [mandantId]
+    );
+    expect(rows).toHaveLength(1);
+    const res = await als(tokenLeitung).post("/kostenuebernahmen", { klientId, amt: "Sozialamt", von: await tag(-100), bis: await tag(30) });
+    expect(res.status).toBe(201);
+
+    const aufgaben = await aufgabenFuer(rows[0].id, klientId);
+    expect(aufgaben).toHaveLength(1);
+    expect(await zustaendige(aufgaben[0].id)).toEqual([b1Id]);
+  });
+
+  it("Hilfeplan mit nächstem Gespräch: die Aufgabe entsteht sofort, auch beim späteren Eintragen des Gesprächs", async () => {
+    const regelId = await regelEinschalten({ ...AUFGABE_REGEL_VORLAGEN.find((v) => v.schluessel === "hilfeplangespraech")!.eingabe });
+
+    const klientA = await klientMitBezug("HilfeplanA");
+    const anlegen = await als(tokenLeitung).post("/hilfeplaene", { klientId: klientA, von: await tag(-30), naechstesGespraech: await tag(10) });
+    expect(anlegen.status).toBe(201);
+    const aufgabenA = await aufgabenFuer(regelId, klientA);
+    expect(aufgabenA).toHaveLength(1);
+    expect(await zustaendige(aufgabenA[0].id)).toEqual([b1Id]);
+
+    // Plan erst ohne Gespraech, dann ergaenzt (planAendern).
+    const klientB = await klientMitBezug("HilfeplanB");
+    const plan = await als(tokenLeitung).post("/hilfeplaene", { klientId: klientB, von: await tag(-30) });
+    expect(plan.status).toBe(201);
+    expect(await aufgabenFuer(regelId, klientB)).toHaveLength(0);
+    const aendern = await als(tokenLeitung).patch(`/hilfeplaene/${plan.body.id}`, { naechstesGespraech: await tag(10) });
+    expect(aendern.status).toBe(200);
+    expect(await aufgabenFuer(regelId, klientB)).toHaveLength(1);
+  });
+
+  it("eine scheiternde Regel nimmt das Speichern nicht zurück; der Lauf holt die Aufgabe nach", async () => {
+    const klientId = await klientMitBezug("Fehler");
+    // Jede neue Aufgabe dieses Traegers scheitert -- simuliert eine kaputte
+    // Regel, ohne den Code anzufassen. Nur fuer diesen Traeger, und im
+    // finally wieder weg (die Testdatenbank teilen sich die Dateien eines Workers).
+    let belegungId: string;
+    try {
+      await admin.query(`
+        CREATE FUNCTION test_aufgabe_scheitert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.mandant_id = '${mandantId}' THEN RAISE EXCEPTION 'Testfehler: Regel scheitert'; END IF;
+          RETURN NEW;
+        END $$`);
+      await admin.query("CREATE TRIGGER test_aufgabe_scheitert BEFORE INSERT ON aufgabe FOR EACH ROW EXECUTE FUNCTION test_aufgabe_scheitert()");
+      const res = await als(tokenLeitung).post("/belegungen", { zimmerId, klientId, einzug: await tag(21) });
+      expect(res.status).toBe(201);
+      belegungId = res.body.id;
+      expect(await aufgabenFuer(einzugRegelId, klientId)).toHaveLength(0);
+    } finally {
+      await admin.query("DROP TRIGGER IF EXISTS test_aufgabe_scheitert ON aufgabe");
+      await admin.query("DROP FUNCTION IF EXISTS test_aufgabe_scheitert()");
+    }
+    // Gespeichert ist die Belegung trotzdem.
+    const { rows } = await admin.query("SELECT einzug::text FROM belegung WHERE id = $1", [belegungId!]);
+    expect(rows).toEqual([{ einzug: await tag(21) }]);
+    // Der stuendliche Lauf bleibt das Netz.
+    await lauf.anwenden();
+    expect(await aufgabenFuer(einzugRegelId, klientId)).toHaveLength(1);
+  });
+});
