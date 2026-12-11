@@ -14,6 +14,7 @@ import { requireTenantContext } from "../common/tenant-context";
 import { standortIstErlaubt } from "../common/standort-restriction";
 import { DatabaseService } from "../database/database.service";
 import { RechteService } from "../rechte/rechte.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 /**
  * Kontakte vor Ort und Vereinbarungen eines Standorts (Steckbrief Phase 2,
@@ -229,7 +230,7 @@ export class StandortKontaktVereinbarungService {
   async vereinbarungAnlegen(standortId: string, eingabe: StandortVereinbarungEingabe): Promise<StandortVereinbarungDto> {
     await this.brauchtRecht("vereinbarungen", "Vereinbarungen erfasst, wer das Recht dafür hat.");
     const ctx = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       await this.pruefe(client, standortId);
       const { rows } = await client.query(
         `INSERT INTO standort_vereinbarung
@@ -259,6 +260,9 @@ export class StandortKontaktVereinbarungService {
       });
       return this.eine(client, standortId, id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async vereinbarungAendern(
@@ -267,7 +271,7 @@ export class StandortKontaktVereinbarungService {
     eingabe: StandortVereinbarungAenderung
   ): Promise<StandortVereinbarungDto> {
     await this.brauchtRecht("vereinbarungen", "Vereinbarungen ändert, wer das Recht dafür hat.");
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       await this.pruefe(client, standortId);
       const alt = await this.zeileFuerUpdate(client, standortId, id);
       // Die Datenbank prueft dasselbe (CHECK), wuerde aber als 500 enden.
@@ -298,6 +302,9 @@ export class StandortKontaktVereinbarungService {
       }
       return this.eine(client, standortId, id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**
@@ -309,7 +316,7 @@ export class StandortKontaktVereinbarungService {
   async vereinbarungStornieren(standortId: string, id: string, grund: string): Promise<StandortVereinbarungDto> {
     await this.brauchtRecht("vereinbarungen", "Vereinbarungen storniert, wer das Recht dafür hat.");
     const { benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       await this.pruefe(client, standortId);
       await this.zeileFuerUpdate(client, standortId, id);
       await client.query(
@@ -325,6 +332,9 @@ export class StandortKontaktVereinbarungService {
       });
       return this.eine(client, standortId, id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   private async zeileFuerUpdate(client: PoolClient, standortId: string, id: string) {

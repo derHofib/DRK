@@ -3,6 +3,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { klientIstArchiviert, klientIstErlaubt } from "../common/standort-restriction";
 import { KlientKontakt, KlientStammdaten, zuKontaktDto, zuStammdatenDto } from "./klient.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 export interface KlientStammdatenInput {
   geburtsort?: string | null;
@@ -70,7 +71,7 @@ export class KlientStammdatenService {
    */
   async setzen(klientId: string, input: KlientStammdatenInput): Promise<KlientStammdaten> {
     const { mandantId, benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) {
         throw new NotFoundException("Klient nicht gefunden.");
       }
@@ -150,6 +151,9 @@ export class KlientStammdatenService {
 
       return zuStammdatenDto({ ...rows[0], bezugsbetreuer_name: benutzerRows[0]?.name ?? null });
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async kontaktHinzufuegen(klientId: string, input: { beziehung?: string; name: string; adresse?: string; email?: string; telefon?: string }): Promise<KlientKontakt> {

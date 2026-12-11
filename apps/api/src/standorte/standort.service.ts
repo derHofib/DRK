@@ -19,6 +19,7 @@ import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, standortIstErlaubt } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
 import { genehmigtePlaetzeLesen, kontakteLesen, vereinbarungenLesen } from "./standort-kontakt-vereinbarung.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 export interface StandortDto {
   id: string;
@@ -498,7 +499,7 @@ export class StandortService {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen eine Einrichtung bearbeiten.");
     }
     const { benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       if (!(await standortIstErlaubt(client, benutzerId, id))) {
         throw new NotFoundException("Standort nicht gefunden.");
       }
@@ -541,6 +542,9 @@ export class StandortService {
       const { rows } = await client.query<StandortDto>(`SELECT ${STANDORT_SPALTEN} FROM standort WHERE id = $1`, [id]);
       return rows[0];
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**

@@ -3,6 +3,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { klientIstArchiviert, klientIstErlaubt } from "../common/standort-restriction";
 import { isPgError } from "../common/pg-error";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 // SQLSTATE-Codes, siehe
 // https://www.postgresql.org/docs/current/errcodes-appendix.html
@@ -54,7 +55,7 @@ export class KostenuebernahmeService {
   async anlegen(input: { klientId: string; amt: string; von: string; bis?: string }): Promise<KostenuebernahmeDto> {
     const { mandantId, benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         if (!(await klientIstErlaubt(client, benutzerId, input.klientId))) {
           throw new NotFoundException("Klient nicht gefunden.");
         }
@@ -69,6 +70,9 @@ export class KostenuebernahmeService {
         );
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === EXCLUSION_VIOLATION) {
         throw new ConflictException(
@@ -82,7 +86,7 @@ export class KostenuebernahmeService {
   async beenden(id: string, bis: string): Promise<KostenuebernahmeDto> {
     const { benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const { rows: bestehend } = await client.query("SELECT klient_id, von FROM kostenuebernahme WHERE id = $1", [
           id,
         ]);
@@ -110,6 +114,9 @@ export class KostenuebernahmeService {
         }
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === CHECK_VIOLATION) {
         throw new BadRequestException("Das Enddatum muss nach dem Startdatum liegen.");

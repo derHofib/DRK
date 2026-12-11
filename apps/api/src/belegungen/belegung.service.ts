@@ -3,6 +3,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, klientIstArchiviert } from "../common/standort-restriction";
 import { isPgError } from "../common/pg-error";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 // Postgres-Fehlercode fuer eine verletzte EXCLUDE-Constraint. Kein String,
 // der irgendwo geraten ist -- offizieller SQLSTATE-Code, siehe
@@ -48,7 +49,7 @@ export class BelegungService {
   async einziehen(input: { zimmerId: string; klientId: string; einzug: string }): Promise<BelegungDto> {
     const { mandantId, benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
         if (erlaubteStandorte) {
           const { rows: zimmerRows } = await client.query("SELECT standort_id FROM zimmer WHERE id = $1", [
@@ -70,6 +71,9 @@ export class BelegungService {
         );
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === KAPAZITAET_UEBERSCHRITTEN) {
         throw new ConflictException("Dieses Zimmer hat im gewählten Zeitraum keine freien Plätze mehr.");
@@ -84,7 +88,7 @@ export class BelegungService {
   async ausziehen(id: string, auszug: string): Promise<BelegungDto> {
     const { benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
         const { rows: belegungRows } = await client.query(
           "SELECT z.standort_id, b.klient_id FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id WHERE b.id = $1",
@@ -111,6 +115,9 @@ export class BelegungService {
         }
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === CHECK_VIOLATION) {
         throw new BadRequestException("Das Auszugsdatum muss nach dem Einzugsdatum liegen.");
@@ -130,7 +137,7 @@ export class BelegungService {
   async bearbeiten(id: string, input: { einzug: string; auszug: string | null }): Promise<BelegungDto> {
     const { benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
         const { rows: belegungRows } = await client.query(
           "SELECT z.standort_id, b.klient_id FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id WHERE b.id = $1",
@@ -154,6 +161,9 @@ export class BelegungService {
         );
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === KAPAZITAET_UEBERSCHRITTEN) {
         throw new ConflictException("Dieses Zimmer hat im gewählten Zeitraum keine freien Plätze mehr.");
@@ -176,12 +186,14 @@ export class BelegungService {
    * Danach laufen die Aufgabenregeln des eigenen Traegers sofort: wer den
    * Auszug kurzfristig eintraegt, soll die Aufgabe jetzt sehen, nicht erst
    * beim naechsten stuendlichen Lauf. Zurueckgenommen (null) laesst offene
-   * Aufgaben dazu entfallen.
+   * Aufgaben dazu entfallen. Seit dem Sofort-Anstoss fuer alle Stichtage in
+   * eigener Transaktion nach dem Speichern (vorher darin: eine scheiternde
+   * Regel haette die Planung zurueckgenommen).
    */
   async auszugPlanen(id: string, auszugGeplant: string | null): Promise<BelegungDto> {
     const { benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
         const { rows: belegungRows } = await client.query(
           "SELECT z.standort_id, b.klient_id FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id WHERE b.id = $1",
@@ -202,9 +214,11 @@ export class BelegungService {
           [auszugGeplant, id]
         );
         if (rows.length === 0) throw new ConflictException("Diese Belegung ist schon beendet.");
-        await client.query("SELECT aufgabe_regeln_eigener_mandant()");
         return zuDto(rows[0]);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === CHECK_VIOLATION) {
         throw new BadRequestException("Der geplante Auszug muss nach dem Einzug liegen.");

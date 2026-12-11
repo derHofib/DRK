@@ -13,6 +13,7 @@ import {
   type GespraechArt,
   type KlientEintragArt,
 } from "@zimmerakte/shared";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 export interface KlientArchivPdfEintrag {
   id: string;
@@ -40,7 +41,7 @@ export class KlientArchivService {
     if (!(await this.rechte.hatRecht("klienten", "archivieren"))) {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen einen Klienten archivieren.");
     }
-    return this.db.withTenant(async (client) => {
+    await this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, ctx.benutzerId, klientId))) {
         throw new NotFoundException("Klient nicht gefunden.");
       }
@@ -64,6 +65,8 @@ export class KlientArchivService {
         ctx.benutzerId,
       ]);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
   }
 
   /**
@@ -77,7 +80,7 @@ export class KlientArchivService {
     if (!(await this.rechte.hatRecht("klienten", "archivieren"))) {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen einen Klienten entarchivieren.");
     }
-    return this.db.withTenant(async (client) => {
+    await this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, ctx.benutzerId, klientId))) {
         throw new NotFoundException("Klient nicht gefunden.");
       }
@@ -91,6 +94,8 @@ export class KlientArchivService {
         throw new ConflictException("Klient ist nicht archiviert.");
       }
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
   }
 
   /**
