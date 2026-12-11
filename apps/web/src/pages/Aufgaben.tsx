@@ -421,6 +421,7 @@ export function Aufgaben({
         <AufgabeFormular
           benutzerListe={benutzerListe}
           aktuelleBenutzerId={benutzerId}
+          vorgabeTopf={reiter === "topf"}
           onSchliessen={() => setFormularOffen(false)}
           onGespeichert={() => {
             setFormularOffen(false);
