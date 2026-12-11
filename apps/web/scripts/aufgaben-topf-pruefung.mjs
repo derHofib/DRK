@@ -29,7 +29,7 @@ if (!slug || !leitungEmail || !ma1Email || !ma2Email || !passwort) {
 }
 const BASIS = process.env.BASIS_URL ?? "http://localhost:5173";
 // Ein Pruefskript, das nichts misst, muss fehlschlagen (CLAUDE.md).
-const ERWARTETE_MESSUNGEN = 14;
+const ERWARTETE_MESSUNGEN = 19;
 const browser = await chromium.launch(process.env.CHROMIUM_PFAD ? { executablePath: process.env.CHROMIUM_PFAD } : {});
 const fehler = [];
 let messungen = 0;
@@ -96,13 +96,28 @@ try {
   // --- Leitung, Rechner, dunkel, Modern: in den Topf legen ----------------
   const el = await anmelden(leitungEmail, { width: 1440, height: 900 }, "dark", "modern");
   await zuAufgaben(el);
+  // Aus dem Reiter „Topf“ heraus: Haus und „In den Topf“ sind schon gewaehlt.
+  await el.getByRole("tab", { name: /^Topf/ }).click();
   await el.getByRole("button", { name: "Neue Aufgabe" }).click();
   await el.fill("#aufgabe-titel", "Hof fegen");
-  await el.selectOption("#aufgabe-einrichtung", { label: "Einrichtung Haus am Park" });
+  await el.waitForFunction(() => (document.querySelector("#aufgabe-einrichtung")?.value ?? "") !== "");
+  const haus = await el.locator("#aufgabe-einrichtung option:checked").innerText();
   const topfWahl = el.getByRole("radio", { name: /In den Topf/ });
-  pruefe((await topfWahl.getAttribute("aria-checked")) === "true", "Formular: „In den Topf“ ist bei Aufgaben mit Ort vorgewählt");
+  pruefe(/Haus am Park/.test(haus) && (await topfWahl.getAttribute("aria-checked")) === "true", `Formular aus dem Topf: „${haus}“ und „In den Topf“ vorgewählt`);
+  const [j, m, t] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()).split("-");
+  await el.fill("#aufgabe-faelligkeit", `${t}.${m}.${j}`);
+  await el.press("#aufgabe-faelligkeit", "Tab");
+  await el.selectOption("#aufgabe-wiederholung", "woechentlich");
+  const klartext = (await el.locator(".zv-topf-klartext").innerText()).replace(/\s+/g, " ");
+  pruefe(/„Hof fegen“ im Topf/.test(klartext) && /Jeden \w+ liegt sie neu im Topf/.test(klartext), `Klartext: ${klartext}`);
+  pruefe((await el.getByRole("button", { name: "In den Topf legen" }).count()) === 1, "Knopf heißt „In den Topf legen“");
+  pruefe(!(await ueberlauf(el)), "Formular 1440 px dunkel: kein Überlauf");
   await bild(el, "umgesetzt-1-neue-aufgabe-modern-dunkel", false);
-  await el.getByRole("button", { name: "Anlegen" }).click();
+  // „Bestimmte Personen“ blendet Klartext und Topf-Knopf aus, zurueck stellt sie wieder her.
+  await el.getByRole("radio", { name: /Bestimmte Personen/ }).click();
+  pruefe((await el.locator(".zv-topf-klartext").count()) === 0 && (await el.getByRole("button", { name: "Anlegen" }).count()) === 1, "Bestimmte Personen: Knopf „Anlegen“, kein Topf-Satz");
+  await topfWahl.click();
+  await el.getByRole("button", { name: "In den Topf legen" }).click();
   await el.getByRole("tab", { name: /^Topf/ }).click();
   const hof = el.locator(".zv-info-karte", { hasText: "Hof fegen" });
   await hof.waitFor();
@@ -147,6 +162,12 @@ try {
   await getraenke.waitFor();
   pruefe(!(await ueberlauf(ma2)), "Topf 390 px hell: kein Überlauf");
   await bild(ma2, "umgesetzt-6-topf-handy-classic-hell");
+  await ma2.getByRole("button", { name: "Neue Aufgabe" }).click();
+  await ma2.fill("#aufgabe-titel", "Altglas wegbringen");
+  await ma2.locator(".zv-topf-klartext").waitFor();
+  pruefe(!(await ueberlauf(ma2)), "Formular auf dem Handy: kein Überlauf");
+  await bild(ma2, "umgesetzt-8-neue-aufgabe-handy-classic-hell", false);
+  await ma2.getByRole("button", { name: "Abbrechen" }).click();
   // Mitarbeiterin 1 ist schneller, die Liste auf dem Handy ist noch die alte.
   const id = (await topfListe(ma1)).find((a) => a.titel.startsWith("Getränke"))?.id;
   const schnell = await ma1.evaluate(async (aid) => {
