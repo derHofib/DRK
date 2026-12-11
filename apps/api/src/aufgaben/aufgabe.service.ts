@@ -12,7 +12,14 @@ import {
 import { KlientNamen } from "../common/klient-namen";
 import { RechteService } from "../rechte/rechte.service";
 import { heuteBerlin } from "../common/heute";
-import { type AufgabeAusloeserArt, type AufgabenImHausDto, aufgabeAusloeserArt, fuellePlatzhalter } from "@zimmerakte/shared";
+import {
+  type AufgabeAusloeserArt,
+  type AufgabenImHausDto,
+  type AufgabeVerlaufArt,
+  type AufgabeVerlaufDto,
+  aufgabeAusloeserArt,
+  fuellePlatzhalter,
+} from "@zimmerakte/shared";
 
 export type AufgabePrioritaet = "niedrig" | "normal" | "hoch";
 import type { AufgabeBezug, AufgabeWiederholung } from "@zimmerakte/shared";
@@ -46,6 +53,20 @@ export const ORT_JOINS_SQL = `LEFT JOIN zimmer z ON z.id = a.zimmer_id
         ORDER BY (kbb.auszug IS NULL AND kbb.einzug <= CURRENT_DATE) DESC, kbb.einzug DESC
         LIMIT 1
       ) kb ON a.klient_id IS NOT NULL`;
+
+/**
+ * Liegt im Topf (0101): offen, mit Ort oder Klient:in, und niemand hat sie.
+ * Gilt auch fuer eine gewoehnliche Aufgabe, deren letzte Person sich
+ * herausgenommen hat -- die waere sonst bei niemandem. Was das Nachfassen
+ * einer Regel an die Leitung gibt (0098), nimmt eine Topf-Aufgabe nicht aus
+ * dem Topf: die Leitung soll sie sehen, uebernehmen soll trotzdem das Team.
+ */
+export const IM_TOPF_SQL = `(a.erledigt_am IS NULL
+  AND (a.zimmer_id IS NOT NULL OR a.raum_id IS NOT NULL OR a.standort_id IS NOT NULL OR a.klient_id IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM aufgabe_zustaendig azp WHERE azp.aufgabe_id = a.id AND NOT (a.topf AND azp.herkunft IS NOT DISTINCT FROM 'nachfassen')))`;
+
+/** Wer eine Topf-Aufgabe uebernommen hat: nur Zuweisungen von Menschen zaehlen (0101). */
+const TOPF_PERSON_SQL = "SELECT az.benutzer_id, b.name FROM aufgabe_zustaendig az JOIN benutzer b ON b.id = az.benutzer_id WHERE az.aufgabe_id = $1 AND az.herkunft IS NULL";
 
 /** Ob eine Person (Parameter) fuer die Aufgabe a zustaendig ist. */
 function zustaendigSql(benutzerParam: string): string {
@@ -118,6 +139,10 @@ export interface AufgabeEintrag {
   entfallenAm: string | null;
   /** Nachfassen (0098): wann die Leitung dazugeholt wurde. */
   nachgefasstAm: string | null;
+  /** Aufgabe aus dem Topf (0101): genau eine Person, jede Runde wieder frei. */
+  topf: boolean;
+  /** Bei einer Topf-Aufgabe: seit wann die Person sie hat. */
+  uebernommenAm: string | null;
   schritte: AufgabeSchritt[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
@@ -142,10 +167,12 @@ export interface AufgabenAnzahl {
   eigeneUeberfaellig: number;
   eigeneHeute: number;
   eigeneDieseWoche: number;
+  /** Was gerade im Topf liegt und ich sehen darf (Reiter "Topf", Kachel). */
+  imTopf: number;
 }
 
 /** Reiter der Seite "Aufgaben" (Konzept 05.12.2026). */
-export type AufgabenAnsicht = "meine" | "team" | "erledigt";
+export type AufgabenAnsicht = "meine" | "topf" | "team" | "erledigt";
 
 interface AufgabeFilter {
   id?: string;
@@ -164,6 +191,7 @@ interface AufgabeFilter {
 }
 
 interface AufgabeRoh {
+  topf: boolean;
   erstelltVon: string | null;
   zustaendige: string[];
   zimmerId: string | null;
@@ -255,7 +283,7 @@ export class AufgabeService {
           haus = { standortId: r.standort_id, standortName: r.standort_name, offen: r.haus_offen, ueberfaellig: r.haus_ueberfaellig, personen: [] };
           standorte.push(haus);
         }
-        haus.personen.push({ benutzerId: r.benutzer_id, name: r.name ?? "Ohne Zuweisung", offen: r.offen, ueberfaellig: r.ueberfaellig });
+        haus.personen.push({ benutzerId: r.benutzer_id, name: r.name ?? "Im Topf", offen: r.offen, ueberfaellig: r.ueberfaellig });
       }
       return { standorte };
     });
@@ -307,8 +335,21 @@ export class AufgabeService {
          WHERE a.erledigt_am IS NULL`,
         [ctx.benutzerId, heuteBerlin()]
       );
+      // Topf: dieselbe Sicht wie die Liste (Standort-Sicht, Akte), damit
+      // Zahl und Reiter nie auseinanderlaufen.
+      const topfParams: unknown[] = [];
+      const topfBedingungen = [IM_TOPF_SQL];
+      if (erlaubteStandorte) {
+        topfParams.push(erlaubteStandorte, ctx.benutzerId);
+        topfBedingungen.push(sichtbarkeitSql("$1", "$2::uuid"));
+      }
+      const { rows: topfRows } = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM aufgabe a ${ORT_JOINS_SQL} WHERE ${topfBedingungen.join(" AND ")}`,
+        topfParams
+      );
       const e = eigeneRows[0];
       return {
+        imTopf: topfRows[0].n,
         jeZimmer,
         ueberfaelligJeZimmer,
         eigene: e.anzahl,
@@ -345,6 +386,9 @@ export class AufgabeService {
     // (dort nur Aufgaben mit Ort). Wer sie anlegt, ist also zustaendig.
     const ohneBezug = !input.zimmerId && !input.standortId && !input.raumId && !input.klientId;
     if (ohneBezug && zustaendige.length === 0) zustaendige.push(ctx.benutzerId);
+    // Mit Ort und ohne Person heisst "In den Topf" (0101): das war schon
+    // vorher die Bedeutung von "Niemand, offen fuers Team".
+    const topf = !ohneBezug && zustaendige.length === 0;
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
       if (input.zimmerId) {
@@ -362,9 +406,9 @@ export class AufgabeService {
       await this.pruefeBenutzerErlaubt(client, zustaendige);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, zimmer_id, erstellt_von,
-                              standort_id, raum_id, klient_id, faellig_um, wiederholung, wiederholung_intervall, wiederholung_anker)
+                              standort_id, raum_id, klient_id, faellig_um, wiederholung, wiederholung_intervall, wiederholung_anker, topf)
          VALUES ($1, $2, $3, COALESCE($4::aufgabe_prioritaet, 'normal'), $5, $6, $7,
-                 $8, $9, $10, $11, $12::aufgabe_wiederholung, $13, CASE WHEN $12::text IS NULL THEN NULL ELSE $5::date END)
+                 $8, $9, $10, $11, $12::aufgabe_wiederholung, $13, CASE WHEN $12::text IS NULL THEN NULL ELSE $5::date END, $14)
          RETURNING id`,
         [
           ctx.mandantId,
@@ -380,6 +424,7 @@ export class AufgabeService {
           input.faelligUm ?? null,
           input.wiederholung ?? null,
           input.wiederholungIntervall ?? 1,
+          topf,
         ]
       );
       await this.zustaendigeSetzen(client, ctx, rows[0].id, zustaendige);
@@ -416,6 +461,8 @@ export class AufgabeService {
       wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
       zustaendigIds?: string[];
+      /** false: aus dem Topf nehmen (dann "Bestimmte Personen"); true: in den Topf legen. */
+      topf?: boolean;
     }
   ): Promise<AufgabeEintrag | null> {
     const ctx = requireTenantContext();
@@ -427,6 +474,8 @@ export class AufgabeService {
       const nurEigeneZustaendigkeitGeaendert =
         Object.keys(input).length === 1 &&
         neueZustaendige !== null &&
+        // Topf: Uebernehmen und Zurueckgeben laufen ueber eigene Wege mit
+        // Verlauf; hier nur, damit alte Oberflaechen weiter funktionieren.
         symmetrischeDifferenz(roh.zustaendige, neueZustaendige).every((b) => b === ctx.benutzerId);
 
       if (!darfSchreiben(ctx, roh, darfKoordinieren) && !nurEigeneZustaendigkeitGeaendert) {
@@ -452,6 +501,9 @@ export class AufgabeService {
       if ("wiederholung" in input) setze("wiederholung", input.wiederholung);
       if (input.wiederholungIntervall !== undefined) setze("wiederholung_intervall", input.wiederholungIntervall);
       if (input.prioritaet !== undefined) setze("prioritaet", input.prioritaet);
+      if (input.topf === true && !(await hatBezug(client, id))) {
+        throw new BadRequestException("In den Topf kommen nur Aufgaben mit Einrichtung, Raum, Zimmer oder Klient:in.");
+      }
       // Neuer Tag oder neue Regel: ab jetzt wird von diesem Tag aus
       // gerechnet. Ohne Wiederholung kein Anker (CHECK in 0089).
       if ("faelligAm" in input || "wiederholung" in input) {
@@ -483,8 +535,40 @@ export class AufgabeService {
           throw err;
         }
       }
+      // Erst heraus aus dem Topf, dann Personen setzen: sonst verbietet der
+      // Trigger aus 0101 die zweite Person, bevor die Umstellung da ist.
+      if (input.topf === false) {
+        await client.query("UPDATE aufgabe SET topf = false WHERE id = $1", [id]);
+      }
       if (neueZustaendige) {
-        await this.zustaendigeSetzen(client, ctx, id, neueZustaendige);
+        const vorher = roh.topf ? (await client.query<{ benutzer_id: string }>(TOPF_PERSON_SQL, [id])).rows.map((r) => r.benutzer_id) : [];
+        await mitTopfMeldung(client, id, () => this.zustaendigeSetzen(client, ctx, id, neueZustaendige));
+        if (roh.topf && input.topf !== false) {
+          for (const weg of vorher.filter((b) => !neueZustaendige.includes(b))) {
+            await this.verlaufSchreiben(client, ctx, id, "zurueckgegeben", weg);
+          }
+          for (const neu of neueZustaendige.filter((b) => !vorher.includes(b))) {
+            await this.verlaufSchreiben(client, ctx, id, neu === ctx.benutzerId ? "uebernommen" : "zugeteilt", neu);
+          }
+        }
+      }
+      if (input.topf === true) {
+        await mitTopfMeldung(client, id, () => client.query("UPDATE aufgabe SET topf = true WHERE id = $1", [id]).then(() => undefined));
+      }
+      // Eine Aufgabe mit Ort, bei der niemand mehr zustaendig ist, liegt im
+      // Topf -- auch wenn sie nicht so angelegt wurde. Sonst gehoerte sie
+      // niemandem und kaeme bei der naechsten Wiederholung wieder ohne
+      // Person heraus, aber ohne die Topf-Regeln.
+      await client.query(
+        `UPDATE aufgabe SET topf = true
+         WHERE id = $1 AND NOT topf
+           AND (zimmer_id IS NOT NULL OR raum_id IS NOT NULL OR standort_id IS NOT NULL OR klient_id IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM aufgabe_zustaendig WHERE aufgabe_id = $1)`,
+        [id]
+      );
+      if (input.topf === false) {
+        const { rows } = await client.query<{ n: number }>("SELECT count(*)::int AS n FROM aufgabe_zustaendig WHERE aufgabe_id = $1", [id]);
+        if (rows[0].n === 0) throw new BadRequestException("Wer nicht in den Topf legt, wählt mindestens eine Person.");
       }
       // Wer sich aus einer persoenlichen Aufgabe eines anderen herausnimmt,
       // sieht sie danach nicht mehr (RLS). Das ist das gewuenschte Ergebnis,
@@ -556,6 +640,109 @@ export class AufgabeService {
     });
   }
 
+  /**
+   * Aus dem Topf nehmen (0101). Jede Person, die die Aufgabe sehen darf,
+   * darf sie sich nehmen -- das ist der Sinn des Topfs. Die Sperre auf der
+   * Aufgabe reiht gleichzeitige Versuche hintereinander; wer als zweite:r
+   * kommt, bekommt 409 mit dem Namen. Der Trigger aus 0101 haelt dasselbe
+   * noch einmal fest, falls ein anderer Weg hier vorbeifuehrt.
+   */
+  async uebernehmen(id: string): Promise<AufgabeEintrag> {
+    const ctx = requireTenantContext();
+    const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
+    return this.db.withTenant(async (client) => {
+      await this.ladeRohMitStandortpruefung(client, ctx, id);
+      const { rows } = await client.query<{ topf: boolean; erledigt_am: string | null }>(
+        "SELECT topf, erledigt_am FROM aufgabe WHERE id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!rows[0].topf) throw new BadRequestException("Diese Aufgabe liegt nicht im Topf.");
+      if (rows[0].erledigt_am) throw new ConflictException("Diese Aufgabe ist schon erledigt.");
+      const { rows: hat } = await client.query<{ benutzer_id: string; name: string }>(TOPF_PERSON_SQL, [id]);
+      if (hat.some((p) => p.benutzer_id === ctx.benutzerId)) return this.findeEinzelne(client, ctx, id, darfKoordinieren);
+      if (hat.length > 0) throw new ConflictException(`${hat[0].name} war schneller und hat die Aufgabe schon übernommen.`);
+      await mitTopfMeldung(client, id, () =>
+        client
+          .query("INSERT INTO aufgabe_zustaendig (mandant_id, aufgabe_id, benutzer_id) VALUES ($1, $2, $3)", [ctx.mandantId, id, ctx.benutzerId])
+          .then(() => undefined)
+      );
+      await this.verlaufSchreiben(client, ctx, id, "uebernommen", ctx.benutzerId);
+      return this.findeEinzelne(client, ctx, id, darfKoordinieren);
+    });
+  }
+
+  /**
+   * Zurueck in den Topf. Die Person selbst, oder die Leitung (Koordination),
+   * wenn jemand krank ist oder die Aufgabe liegen laesst.
+   */
+  async zurueckgeben(id: string): Promise<AufgabeEintrag | null> {
+    const ctx = requireTenantContext();
+    const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
+    return this.db.withTenant(async (client) => {
+      await this.ladeRohMitStandortpruefung(client, ctx, id);
+      const { rows } = await client.query<{ topf: boolean; erledigt_am: string | null }>(
+        "SELECT topf, erledigt_am FROM aufgabe WHERE id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!rows[0].topf) throw new BadRequestException("Diese Aufgabe liegt nicht im Topf.");
+      if (rows[0].erledigt_am) throw new ConflictException("Diese Aufgabe ist schon erledigt.");
+      const { rows: hat } = await client.query<{ benutzer_id: string; name: string }>(TOPF_PERSON_SQL, [id]);
+      if (hat.length === 0) throw new ConflictException("Diese Aufgabe liegt schon im Topf.");
+      const person = hat[0].benutzer_id;
+      if (person !== ctx.benutzerId && !darfKoordinieren) {
+        throw new ForbiddenException("Zurückgeben kann nur, wer die Aufgabe übernommen hat, oder die Leitung.");
+      }
+      await client.query("DELETE FROM aufgabe_zustaendig WHERE aufgabe_id = $1 AND benutzer_id = $2 AND herkunft IS NULL", [id, person]);
+      await this.verlaufSchreiben(client, ctx, id, "zurueckgegeben", person);
+      const liste = await this.ladeListe(client, ctx, { id }, darfKoordinieren);
+      return liste[0] ?? null;
+    });
+  }
+
+  /**
+   * Verlauf einer Topf-Aufgabe fuer das Detail: wer hat uebernommen und
+   * zurueckgegeben, und wer die letzten Runden erledigt hat. Die Runden
+   * kommen aus der Kette der Wiederholungen (vorgaenger_id, 0089) --
+   * dafuer wird nichts zusaetzlich gespeichert.
+   */
+  async verlauf(id: string): Promise<AufgabeVerlaufDto> {
+    const ctx = requireTenantContext();
+    return this.db.withTenant(async (client) => {
+      await this.ladeRohMitStandortpruefung(client, ctx, id);
+      const { rows: ereignisse } = await client.query<{ art: AufgabeVerlaufArt; name: string; von_name: string; am: string }>(
+        `SELECT v.art, b.name, vb.name AS von_name, v.am
+         FROM aufgabe_verlauf v JOIN benutzer b ON b.id = v.benutzer_id JOIN benutzer vb ON vb.id = v.von_benutzer_id
+         WHERE v.aufgabe_id = $1 ORDER BY v.am, v.id`,
+        [id]
+      );
+      // Vorgaenger werden ueber RLS gelesen: dieselbe Aufgabe mit demselben
+      // Ort, also dieselbe Sichtbarkeit.
+      const { rows: runden } = await client.query<{ faellig_am: string | null; erledigt_am: string; name: string | null }>(
+        `WITH RECURSIVE kette AS (
+           SELECT a.vorgaenger_id, 0 AS tiefe FROM aufgabe a WHERE a.id = $1
+           UNION ALL
+           SELECT v.vorgaenger_id, k.tiefe + 1 FROM kette k JOIN aufgabe v ON v.id = k.vorgaenger_id WHERE k.tiefe < 5
+         )
+         SELECT v.faellig_am, v.erledigt_am, b.name
+         FROM kette k JOIN aufgabe v ON v.id = k.vorgaenger_id LEFT JOIN benutzer b ON b.id = v.erledigt_von
+         WHERE v.erledigt_am IS NOT NULL AND v.entfallen_am IS NULL
+         ORDER BY k.tiefe LIMIT 5`,
+        [id]
+      );
+      return {
+        ereignisse: ereignisse.map((e) => ({ art: e.art, name: e.name, vonName: e.von_name, am: e.am })),
+        letzteRunden: runden.map((r) => ({ faelligAm: r.faellig_am, erledigtAm: r.erledigt_am, erledigtVonName: r.name })),
+      };
+    });
+  }
+
+  private async verlaufSchreiben(client: PoolClient, ctx: TenantContext, aufgabeId: string, art: AufgabeVerlaufArt, benutzerId: string) {
+    await client.query(
+      "INSERT INTO aufgabe_verlauf (mandant_id, aufgabe_id, art, benutzer_id, von_benutzer_id) VALUES ($1, $2, $3, $4, $5)",
+      [ctx.mandantId, aufgabeId, art, benutzerId, ctx.benutzerId]
+    );
+  }
+
   async loeschen(id: string): Promise<void> {
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
@@ -591,12 +778,12 @@ export class AufgabeService {
     // der Zukunft lag (vorzeitig erledigt).
     const { rows: neu } = await client.query<{ id: string }>(
       `INSERT INTO aufgabe (mandant_id, titel, beschreibung, prioritaet, faellig_am, faellig_um, zimmer_id, standort_id, raum_id,
-                            klient_id, erstellt_von, wiederholung, wiederholung_intervall, wiederholung_anker, vorgaenger_id)
+                            klient_id, erstellt_von, wiederholung, wiederholung_intervall, wiederholung_anker, vorgaenger_id, topf)
        SELECT a.mandant_id, a.titel, a.beschreibung, a.prioritaet, n.tag, a.faellig_um, a.zimmer_id, a.standort_id, a.raum_id,
               -- Eine Aufgabe aus einer Regel hat niemand angelegt (0097); bekommt
               -- sie nachtraeglich eine Wiederholung, ist die naechste eine
               -- gewoehnliche Aufgabe der Person, die erledigt hat.
-              a.klient_id, COALESCE(a.erstellt_von, $4::uuid), a.wiederholung, a.wiederholung_intervall, a.wiederholung_anker, a.id
+              a.klient_id, COALESCE(a.erstellt_von, $4::uuid), a.wiederholung, a.wiederholung_intervall, a.wiederholung_anker, a.id, a.topf
        FROM aufgabe a,
        LATERAL (
          SELECT (a.wiederholung_anker + k * a.wiederholung_intervall * $2::interval)::date AS tag
@@ -610,9 +797,12 @@ export class AufgabeService {
       [vorgaengerId, schritt, heuteBerlin(), erledigtVon]
     );
     if (neu.length > 0) {
+      // Topf (0101): die naechste Runde liegt wieder frei im Topf, statt an
+      // der Person von letzter Woche zu haengen.
       await client.query(
         `INSERT INTO aufgabe_zustaendig (mandant_id, aufgabe_id, benutzer_id)
-         SELECT mandant_id, $2, benutzer_id FROM aufgabe_zustaendig WHERE aufgabe_id = $1`,
+         SELECT az.mandant_id, $2, az.benutzer_id FROM aufgabe_zustaendig az JOIN aufgabe a ON a.id = az.aufgabe_id
+         WHERE az.aufgabe_id = $1 AND NOT a.topf`,
         [vorgaengerId, neu[0].id]
       );
       // Schritte wandern ohne Haken mit: die Checkliste gilt fuer jeden Termin.
@@ -699,6 +889,7 @@ export class AufgabeService {
 
   private async ladeRohMitStandortpruefung(client: PoolClient, ctx: TenantContext, id: string): Promise<AufgabeRoh> {
     const { rows } = await client.query<{
+      topf: boolean;
       erstellt_von: string | null;
       zustaendige: string[];
       zimmer_id: string | null;
@@ -707,7 +898,7 @@ export class AufgabeService {
       standort_id: string | null;
       wiederholung: AufgabeWiederholung | null;
     }>(
-      `SELECT a.erstellt_von, a.zimmer_id, a.klient_id, a.erledigt_am, a.wiederholung,
+      `SELECT a.topf, a.erstellt_von, a.zimmer_id, a.klient_id, a.erledigt_am, a.wiederholung,
               ${ORT_STANDORT_SQL} AS standort_id,
               ARRAY(SELECT benutzer_id FROM aufgabe_zustaendig WHERE aufgabe_id = a.id) AS zustaendige
        FROM aufgabe a ${ORT_JOINS_SQL}
@@ -733,6 +924,7 @@ export class AufgabeService {
       }
     }
     return {
+      topf: r.topf,
       erstelltVon: r.erstellt_von,
       zustaendige: r.zustaendige,
       zimmerId: r.zimmer_id,
@@ -803,6 +995,15 @@ export class AufgabeService {
           bedingungen.push("NOT EXISTS (SELECT 1 FROM aufgabe_zustaendig azt WHERE azt.aufgabe_id = a.id)");
         }
         break;
+      // Topf (0101): was frei ist, und was heute daraus uebernommen wurde --
+      // damit niemand sucht, wo "Muell rausbringen" eben noch stand.
+      case "topf":
+        bedingungen.push(
+          `(${IM_TOPF_SQL} OR (a.topf AND a.erledigt_am IS NULL AND EXISTS (
+             SELECT 1 FROM aufgabe_zustaendig azh WHERE azh.aufgabe_id = a.id AND azh.herkunft IS NULL
+               AND (azh.zugewiesen_am AT TIME ZONE 'Europe/Berlin')::date = ${param(heuteBerlin())}::date)))`
+        );
+        break;
       // Was ich erledigt habe oder was bei mir lag -- auch wenn es jemand
       // anderes abgehakt hat (gemeinsame Aufgabe).
       case "erledigt":
@@ -850,7 +1051,9 @@ export class AufgabeService {
         a.erstellt_von, eb.name AS erstellt_von_name,
         a.erledigt_am, ab.name AS erledigt_von_name, a.entfallen_am,
         a.regel_id, rg.name AS regel_name, rg.ausloeser AS regel_ausloeser, rf.stichtag AS regel_stichtag,
-        pf.name AS regel_person_name, a.nachgefasst_am,
+        pf.name AS regel_person_name, a.nachgefasst_am, a.topf,
+        (SELECT max(azu.zugewiesen_am) FROM aufgabe_zustaendig azu
+         WHERE azu.aufgabe_id = a.id AND azu.herkunft IS NULL AND a.topf) AS uebernommen_am,
         a.erstellt_am
       FROM aufgabe a
       ${ORT_JOINS_SQL}
@@ -892,6 +1095,36 @@ export class AufgabeService {
 // Rechte-Engine (Organigramm-Plan, Lieferreihenfolge Schritt 4).
 function darfSchreiben(ctx: TenantContext, roh: AufgabeRoh, darfKoordinieren: boolean): boolean {
   return darfKoordinieren || roh.erstelltVon === ctx.benutzerId || roh.zustaendige.includes(ctx.benutzerId);
+}
+
+/**
+ * Der Trigger aus 0101 meldet "schon jemand da" mit eigenem Code. Hier wird
+ * daraus ein 409 mit dem Namen statt eines 500 -- das ist der Fall "zwei
+ * tippen gleichzeitig", kein Fehler im System.
+ */
+async function mitTopfMeldung(client: PoolClient, aufgabeId: string, schritt: () => Promise<void>): Promise<void> {
+  await client.query("SAVEPOINT topf");
+  try {
+    await schritt();
+    await client.query("RELEASE SAVEPOINT topf");
+  } catch (err) {
+    if ((err as { code?: string }).code !== "ZT001") throw err;
+    await client.query("ROLLBACK TO SAVEPOINT topf");
+    const { rows } = await client.query<{ name: string }>(TOPF_PERSON_SQL, [aufgabeId]);
+    throw new ConflictException(
+      rows.length > 0
+        ? `Eine Aufgabe aus dem Topf hat genau eine Person, und ${rows[0].name} hat sie schon.`
+        : "Eine Aufgabe aus dem Topf hat genau eine Person."
+    );
+  }
+}
+
+async function hatBezug(client: PoolClient, id: string): Promise<boolean> {
+  const { rows } = await client.query(
+    "SELECT 1 FROM aufgabe WHERE id = $1 AND (zimmer_id IS NOT NULL OR raum_id IS NOT NULL OR standort_id IS NOT NULL OR klient_id IS NOT NULL)",
+    [id]
+  );
+  return rows.length > 0;
 }
 
 function symmetrischeDifferenz(a: string[], b: string[]): string[] {
@@ -941,6 +1174,8 @@ function zuEintrag(r: any, zustaendige: AufgabePerson[], klientName: string | nu
     regelArt: r.regel_ausloeser ? aufgabeAusloeserArt(r.regel_ausloeser) : null,
     entfallenAm: r.entfallen_am,
     nachgefasstAm: r.nachgefasst_am,
+    topf: r.topf,
+    uebernommenAm: r.uebernommen_am ?? null,
     schritte: r.schritte as AufgabeSchritt[],
     erledigtAm: r.erledigt_am,
     erledigtVonName: r.erledigt_von_name,

@@ -1782,6 +1782,10 @@ export interface AufgabeDto {
   entfallenAm: string | null;
   /** Nachfassen (0098): wann die Leitung dazugeholt wurde, weil die Aufgabe liegen blieb. */
   nachgefasstAm: string | null;
+  /** Aufgabe aus dem Topf (0101): alle sehen sie, genau eine Person übernimmt, jede Runde ist wieder frei. */
+  topf: boolean;
+  /** Bei einer Topf-Aufgabe: seit wann die Person sie hat; null = liegt frei im Topf. */
+  uebernommenAm: string | null;
   schritte: AufgabeSchrittDto[];
   erledigtAm: string | null;
   erledigtVonName: string | null;
@@ -1801,10 +1805,21 @@ export interface AufgabenAnzahlDto {
   eigeneHeute: number;
   /** nach heute bis einschliesslich Sonntag */
   eigeneDieseWoche: number;
+  /** offen im Topf und für mich sichtbar */
+  imTopf: number;
 }
 
 /** Reiter der Seite "Aufgaben". */
-export type AufgabenAnsicht = "meine" | "team" | "erledigt";
+export type AufgabenAnsicht = "meine" | "topf" | "team" | "erledigt";
+
+/** Verlauf einer Topf-Aufgabe (0101). */
+export type AufgabeVerlaufArt = "uebernommen" | "zurueckgegeben" | "zugeteilt";
+
+export interface AufgabeVerlaufDto {
+  ereignisse: { art: AufgabeVerlaufArt; name: string; vonName: string; am: string }[];
+  /** Die letzten erledigten Runden einer wiederkehrenden Aufgabe, neueste zuerst. */
+  letzteRunden: { faelligAm: string | null; erledigtAm: string; erledigtVonName: string | null }[];
+}
 
 /**
  * Alles, was auf eine Entscheidung der angemeldeten Person wartet. Nicht
@@ -1976,7 +1991,7 @@ export const AUFGABE_REGEL_EMPFAENGER_LABEL: Record<AufgabeRegelEmpfaenger, stri
   einrichtungsleitung: "Einrichtungsleitung",
   bereichsleitung: "Bereichsleitung",
   person: "Bestimmte Person",
-  team: "Team der Einrichtung",
+  team: "Topf der Einrichtung",
   beteiligt: "Beteiligte Person",
 };
 
@@ -2375,6 +2390,8 @@ export interface AufgabenZaehlerDto {
   heute: number;
   dieseWoche: number;
   freigaben: number;
+  /** Offen im Topf; zählt bewusst NICHT in die Zahl am Menüpunkt (Konzept Topf, Frage 4). */
+  topf: number;
 }
 
 /**
@@ -6433,7 +6450,7 @@ export type ZuErledigenQuelle = "meineAufgaben" | "ohneZustaendige" | "freigaben
 export const ZU_ERLEDIGEN_QUELLEN: ZuErledigenQuelle[] = ["meineAufgaben", "ohneZustaendige", "freigaben", "hzl", "tagesberichte", "kostenuebernahmen"];
 export const ZU_ERLEDIGEN_QUELLE_LABEL: Record<ZuErledigenQuelle, string> = {
   meineAufgaben: "Meine Aufgaben",
-  ohneZustaendige: "Aufgaben ohne Zuständige",
+  ohneZustaendige: "Aufgaben im Topf",
   freigaben: "Freigaben, die ich entscheide",
   hzl: "HZL-Auszahlungen der Woche",
   tagesberichte: "Fehlende Tagesberichte",
@@ -6610,8 +6627,8 @@ export const WIDGETS: Record<StartseiteWidgetTyp, WidgetBeschreibung> = {
     einstellungen: ["titel", "standort"],
   },
   aufgabenOhneZustaendige: {
-    label: "Aufgaben ohne Zuständige",
-    beschreibung: "Offene Aufgaben an Haus, Raum oder Zimmer, die noch niemand hat.",
+    label: "Im Topf",
+    beschreibung: "Aufgaben für das ganze Haus, die noch niemand übernommen hat. Mit Knopf zum Übernehmen.",
     gruppe: "haus",
     recht: { modul: "aufgaben", aktion: "ansehen" },
     groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 7 } },

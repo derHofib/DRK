@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post,
 import type { Response } from "express";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
-import type { AufgabenImHausDto, AufgabenZaehlerDto } from "@zimmerakte/shared";
+import type { AufgabenImHausDto, AufgabenZaehlerDto, AufgabeVerlaufDto } from "@zimmerakte/shared";
 import { FreigabeService } from "../freigaben/freigabe.service";
 import { AufgabePrioritaet, AufgabeService, MAX_SCHRITTE, MAX_ZUSTAENDIGE } from "./aufgabe.service";
 
@@ -45,6 +45,7 @@ const aktualisierenSchema = z
     wiederholung: wiederholungSchema.nullable().optional(),
     wiederholungIntervall: intervallSchema.optional(),
     zustaendigIds: zustaendigeSchema.optional(),
+    topf: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Mindestens ein Feld muss angegeben werden.");
 
@@ -82,7 +83,7 @@ export class AufgabeController {
     ] as const) {
       if (wert !== undefined && !z.uuid().safeParse(wert).success) throw new BadRequestException(meldung);
     }
-    const ansichtGeprueft = z.enum(["meine", "team", "erledigt"]).safeParse(ansicht);
+    const ansichtGeprueft = z.enum(["meine", "topf", "team", "erledigt"]).safeParse(ansicht);
     if (ansicht !== undefined && !ansichtGeprueft.success) throw new BadRequestException("Unbekannte Ansicht.");
     return this.aufgaben.findeAlle({
       zimmerId,
@@ -122,6 +123,7 @@ export class AufgabeController {
       heute: a.eigeneHeute,
       dieseWoche: a.eigeneDieseWoche,
       freigaben,
+      topf: a.imTopf,
     };
   }
 
@@ -150,6 +152,28 @@ export class AufgabeController {
   // Bewusst kein @Body() hier: erledigt_am/erledigt_von werden ausschliesslich
   // serverseitig gesetzt (siehe aufgabe.service.ts), ein manipulierter
   // Body wird nicht nur ignoriert, sondern gar nicht erst gelesen.
+  /** Aus dem Topf nehmen (0101); 409 mit Namen, wenn jemand schneller war. */
+  @Post("aufgaben/:id/uebernehmen")
+  async uebernehmen(@Param("id") id: string) {
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException("Ungültige Kennung.");
+    return this.aufgaben.uebernehmen(id);
+  }
+
+  /** Zurück in den Topf: die Person selbst oder die Leitung. */
+  @Post("aufgaben/:id/zurueckgeben")
+  async zurueckgeben(@Param("id") id: string, @Res({ passthrough: true }) res: Response) {
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException("Ungültige Kennung.");
+    const ergebnis = await this.aufgaben.zurueckgeben(id);
+    if (ergebnis === null) res.status(204);
+    return ergebnis ?? undefined;
+  }
+
+  @Get("aufgaben/:id/verlauf")
+  async verlauf(@Param("id") id: string): Promise<AufgabeVerlaufDto> {
+    if (!z.uuid().safeParse(id).success) throw new BadRequestException("Ungültige Kennung.");
+    return this.aufgaben.verlauf(id);
+  }
+
   @Patch("aufgaben/:id/erledigen")
   async erledigen(@Param("id") id: string) {
     return this.aufgaben.erledigen(id);
