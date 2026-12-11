@@ -209,6 +209,10 @@ export class AufgabeService {
     private readonly rechte: RechteService
   ) {}
 
+  darfKoordinieren(): Promise<boolean> {
+    return this.rechte.hatRecht("aufgaben", "koordinieren");
+  }
+
   async findeAlle(filter: AufgabeFilter): Promise<AufgabeEintrag[]> {
     const ctx = requireTenantContext();
     // Vor withTenant: hatRecht() oeffnet eine eigene Verbindung.

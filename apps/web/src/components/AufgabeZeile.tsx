@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { AufgabeBezug, AufgabeDto, AufgabeSchrittDto, AufgabeWiederholung, BenutzerListEintragDto } from "@zimmerakte/shared";
+import type { AufgabeBezug, AufgabeDto, AufgabeSchrittDto, AufgabeVerlaufDto, AufgabeWiederholung, BenutzerListEintragDto } from "@zimmerakte/shared";
 import { AUFGABE_PRIORITAET_LABEL, AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { formatDatum, formatUhrzeit, heuteBerlin, lokalesDatum } from "../format";
 import { AktionsMenue } from "./AktionsMenue";
-import { IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal, IRegel } from "./icons";
+import { IAbgeben, IAufgabeWiederholung, IGenehmigen, ILoeschen, IPrioritaetHoch, IPrioritaetNiedrig, IPrioritaetNormal, IRegel, ITopf, IUebernehmen } from "./icons";
 import { UebernehmenKnopf, ZustaendigeAuswahl, zustaendigeText } from "./ZustaendigeAuswahl";
 
 // Exportiert, damit andere Stellen (z.B. Dashboard.tsx) dieselbe Zuordnung
@@ -100,6 +100,66 @@ function RegelHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
       <IRegel aria-hidden="true" />
       {aufgabe.nachgefasstAm ? "Regel · nachgefasst" : "Regel"}
     </span>
+  );
+}
+
+/** Aufgabe aus dem Topf (0101): sieht man auch in "Meine", nachdem man sie uebernommen hat. */
+function TopfHinweis({ aufgabe }: { aufgabe: AufgabeDto }) {
+  if (!aufgabe.topf) return null;
+  return (
+    <span className="zv-aufgabe-regel zv-aufgabe-topf" title="Aufgabe aus dem Topf: alle im Haus sehen sie, eine Person übernimmt. Jede neue Runde liegt wieder frei im Topf.">
+      <ITopf aria-hidden="true" />
+      Topf
+    </span>
+  );
+}
+
+const VERLAUF_TEXT: Record<AufgabeVerlaufDto["ereignisse"][number]["art"], string> = {
+  uebernommen: "hat übernommen",
+  zurueckgegeben: "hat zurückgegeben",
+  zugeteilt: "zugeteilt",
+};
+
+function zeitpunkt(iso: string): string {
+  return `${formatDatum(lokalesDatum(new Date(iso)))}, ${formatUhrzeit(iso)}`;
+}
+
+/**
+ * Wer hat uebernommen, wer zurueckgegeben, wer die letzten Runden gemacht.
+ * Erst beim Aufklappen geladen: die Liste zeigt viele Aufgaben, den
+ * Verlauf will man nur bei einer.
+ */
+export function TopfVerlauf({ aufgabe }: { aufgabe: AufgabeDto }) {
+  const [verlauf, setVerlauf] = useState<AufgabeVerlaufDto | null>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
+  if (!aufgabe.topf) return null;
+  return (
+    <details
+      className="zv-aufgabe-schritte zv-topf-verlauf"
+      onToggle={(e) => {
+        if (!e.currentTarget.open || verlauf) return;
+        api.aufgabeVerlauf(aufgabe.id).then(setVerlauf).catch((err: Error) => setFehler(err.message));
+      }}
+    >
+      <summary>Verlauf</summary>
+      {fehler && <p className="zv-feld-fehler">{fehler}</p>}
+      {verlauf && (
+        <ul>
+          {verlauf.ereignisse.length === 0 && verlauf.letzteRunden.length === 0 && <li className="zv-sub-inline">Noch nichts passiert.</li>}
+          {verlauf.ereignisse.map((e, i) => (
+            <li key={i}>
+              {e.art === "zugeteilt" ? `${e.vonName} hat ${e.name} zugeteilt` : e.art === "zurueckgegeben" && e.vonName !== e.name ? `${e.vonName} hat ${e.name} herausgenommen` : `${e.name} ${VERLAUF_TEXT[e.art]}`}
+              <span className="zv-sub-inline"> · {zeitpunkt(e.am)}</span>
+            </li>
+          ))}
+          {verlauf.letzteRunden.map((r, i) => (
+            <li key={`r${i}`} className="zv-sub-inline">
+              {r.faelligAm ? `Runde vom ${formatDatum(r.faelligAm)}` : "Frühere Runde"}: erledigt von {r.erledigtVonName ?? "–"}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 
@@ -200,6 +260,7 @@ export function AufgabeZeile({
   onZustaendigeAendern,
   onLoeschen,
   onKlientOeffnen,
+  onTopf,
 }: {
   aufgabe: AufgabeDto;
   benutzerListe: BenutzerListEintragDto[];
@@ -210,6 +271,8 @@ export function AufgabeZeile({
   onLoeschen: () => void;
   /** Gesetzt: der Name der Klient:in springt in die Akte. */
   onKlientOeffnen?: (klientId: string) => void;
+  /** Topf (0101) ueber die eigenen Wege mit "war schneller"-Meldung; ohne: ueber onZustaendigeAendern. */
+  onTopf?: TopfAktion;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
   const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm, aufgabe.faelligUm);
@@ -224,9 +287,11 @@ export function AufgabeZeile({
     <div className="zv-info-karte" style={{ opacity: aufgabe.erledigtAm ? 0.6 : 1 }}>
       <span className="zv-liste-zelle-titel">
         {aufgabe.erledigtAm ? <s>{aufgabe.titel}</s> : aufgabe.titel}
+        <TopfHinweis aufgabe={aufgabe} />
         <RegelHinweis aufgabe={aufgabe} />
         {aufgabe.beschreibung && <div className="zv-sub-inline">{aufgabe.beschreibung}</div>}
         <AufgabeSchritte aufgabe={aufgabe} />
+        <TopfVerlauf aufgabe={aufgabe} />
       </span>
       {zeigeZimmer && (
         <span className="zv-liste-zelle" data-label="Ort">
@@ -263,7 +328,7 @@ export function AufgabeZeile({
             <ErledigtText aufgabe={aufgabe} />
           </span>
         ) : (
-          <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} />
+          <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} onTopf={onTopf} />
         )}
       </span>
       <span className="zv-liste-zelle zv-aufgabe-aktionen" data-label="Aktion">
@@ -299,6 +364,7 @@ export function AufgabeKompakt({
   onErledigen,
   onZustaendigeAendern,
   onLoeschen,
+  onTopf,
 }: {
   aufgabe: AufgabeDto;
   benutzerListe: BenutzerListEintragDto[];
@@ -306,6 +372,7 @@ export function AufgabeKompakt({
   onErledigen: () => void;
   onZustaendigeAendern: (ids: string[]) => void;
   onLoeschen: () => void;
+  onTopf?: TopfAktion;
 }) {
   const PrioritaetIcon = PRIORITAET_ICON[aufgabe.prioritaet];
   const faelligkeit = faelligkeitsHinweis(aufgabe.faelligAm, aufgabe.faelligUm);
@@ -320,6 +387,7 @@ export function AufgabeKompakt({
       <div className="zv-aufgabe-kompakt-text">
         <div className="zv-aufgabe-kompakt-titel">
           {erledigt ? <s>{aufgabe.titel}</s> : aufgabe.titel}
+          <TopfHinweis aufgabe={aufgabe} />
           <RegelHinweis aufgabe={aufgabe} />
         </div>
         {aufgabe.beschreibung && <div className="zv-aufgabe-kompakt-beschreibung">{aufgabe.beschreibung}</div>}
@@ -339,7 +407,7 @@ export function AufgabeKompakt({
                 <span>ohne Termin</span>
               )}
               <WiederholungHinweis aufgabe={aufgabe} />
-              <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} />
+              <Zustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onZustaendigeAendern} onTopf={onTopf} />
             </>
           )}
         </div>
@@ -374,12 +442,17 @@ function Zustaendigkeit({
   benutzerListe,
   aktuelleBenutzerId,
   onAendern,
+  onTopf,
 }: {
   aufgabe: AufgabeDto;
   benutzerListe: BenutzerListEintragDto[];
   aktuelleBenutzerId: string | null;
   onAendern: (ids: string[]) => void;
+  onTopf?: TopfAktion;
 }) {
+  if (aufgabe.topf) {
+    return <TopfZustaendigkeit aufgabe={aufgabe} benutzerListe={benutzerListe} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onAendern} onTopf={onTopf} />;
+  }
   if (aufgabe.darfBearbeiten) {
     return (
       <ZustaendigeAuswahl
@@ -394,6 +467,68 @@ function Zustaendigkeit({
     <span className="zv-aufgabe-zustaendig">
       <span className="zv-sub-inline">{zustaendigeText(aufgabe.zustaendige, aktuelleBenutzerId, "noch niemand")}</span>
       <UebernehmenKnopf zustaendige={aufgabe.zustaendige} aktuelleBenutzerId={aktuelleBenutzerId} onAendern={onAendern} />
+    </span>
+  );
+}
+
+export type TopfAktion = (aktion: "uebernehmen" | "zurueckgeben") => void;
+
+/**
+ * Topf (0101): genau eine Person. Frei -> "Übernehmen" fuer alle. Bei mir
+ * -> "Zurückgeben". Bei jemand anderem -> der Name; die Leitung kann sie
+ * zurück in den Topf legen oder jemand Bestimmtem geben (Auswahl mit
+ * genau einer Person: die zuletzt angeklickte gilt).
+ *
+ * Was eine Regel durch Nachfassen dazugeholt hat, zaehlt hier nicht als
+ * "hat übernommen" -- das kann der Browser nicht unterscheiden, deshalb
+ * gilt uebernommenAm vom Server als Zeichen, dass jemand die Aufgabe hat.
+ */
+function TopfZustaendigkeit({
+  aufgabe,
+  benutzerListe,
+  aktuelleBenutzerId,
+  onAendern,
+  onTopf,
+}: {
+  aufgabe: AufgabeDto;
+  benutzerListe: BenutzerListEintragDto[];
+  aktuelleBenutzerId: string | null;
+  onAendern: (ids: string[]) => void;
+  onTopf?: TopfAktion;
+}) {
+  const frei = !aufgabe.uebernommenAm;
+  const ich = aufgabe.zustaendige.some((p) => p.id === aktuelleBenutzerId);
+  const uebernehmen = () => (onTopf ? onTopf("uebernehmen") : aktuelleBenutzerId && onAendern([...aufgabe.zustaendige.map((p) => p.id), aktuelleBenutzerId]));
+  const zurueck = () => (onTopf ? onTopf("zurueckgeben") : onAendern([]));
+  if (frei) {
+    return (
+      <span className="zv-aufgabe-zustaendig">
+        <span className="zv-sub-inline">noch frei</span>
+        <button type="button" className="zv-btn zv-btn-klein" onClick={uebernehmen}>
+          <IUebernehmen />
+          Übernehmen
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="zv-aufgabe-zustaendig">
+      {aufgabe.darfBearbeiten && !ich ? (
+        <ZustaendigeAuswahl
+          benutzerListe={benutzerListe}
+          aktuelleBenutzerId={aktuelleBenutzerId}
+          gewaehlt={aufgabe.zustaendige.map((p) => p.id)}
+          onAendern={(ids) => onAendern(ids.length > 0 ? [ids[ids.length - 1]] : [])}
+        />
+      ) : (
+        <span className="zv-sub-inline">{zustaendigeText(aufgabe.zustaendige, aktuelleBenutzerId, "noch frei")}</span>
+      )}
+      {(ich || aufgabe.darfBearbeiten) && (
+        <button type="button" className="zv-link-btn" onClick={zurueck}>
+          <IAbgeben />
+          {ich ? "Zurückgeben" : "Zurück in den Topf"}
+        </button>
+      )}
     </span>
   );
 }

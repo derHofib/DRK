@@ -2392,6 +2392,8 @@ export interface AufgabenZaehlerDto {
   freigaben: number;
   /** Offen im Topf; zählt bewusst NICHT in die Zahl am Menüpunkt (Konzept Topf, Frage 4). */
   topf: number;
+  /** Recht „Aufgaben koordinieren“: dann gibt es den Reiter „Im Team“ mit den Aufgaben der anderen. */
+  koordinieren: boolean;
 }
 
 /**
@@ -6771,18 +6773,20 @@ export const STANDARD_STARTSEITE: StartseiteWidget[] = [
   W("std-rechnungen", "rechnungen", "S", 8, 1.5, 2, 4, 4),
   W("std-storno", "stornoantraege", "S", 10, 1.5, 2, 4, 5),
   W("std-heute", "ueberschrift", null, 0, 5.5, 12, 1.5, 6, { titel: "Heute" }),
-  W("std-zu-erledigen", "zuErledigen", "L", 0, 7, 8, 15, 8),
+  W("std-zu-erledigen", "zuErledigen", "L", 0, 7, 8, 15, 9),
   W("std-meine-aufgaben", "meineAufgaben", "M", 8, 7, 4, 7, 7),
-  W("std-termine", "termine", "M", 8, 14, 4, 5, 9),
-  W("std-mitarbeitende", "mitarbeitende", "S", 8, 19, 4, 3, 10),
-  W("std-im-haus", "aufgabenImHaus", "L", 0, 22, 12, 6, 11),
-  W("std-belegung", "ueberschrift", null, 0, 28, 12, 1.5, 12, { titel: "Belegung" }),
-  W("std-freie-zimmer", "freieZimmer", "M", 0, 29.5, 4, 8, 13),
-  W("std-zimmerliste", "zimmerliste", "L", 4, 29.5, 8, 8, 14),
-  W("std-klientenliste", "klientenliste", "L", 0, 37.5, 12, 8, 15),
-  W("std-kasse", "ueberschrift", null, 0, 45.5, 12, 1.5, 16, { titel: "Kasse" }),
-  W("std-hauskasse", "hauskasse", "M", 0, 47, 4, 6, 17),
-  W("std-buchungen", "letzteBuchungen", "L", 4, 47, 8, 6, 18),
+  // Topf (0101): fuer alle, gleich neben den eigenen Aufgaben.
+  W("std-topf", "aufgabenOhneZustaendige", "M", 8, 14, 4, 7, 8),
+  W("std-termine", "termine", "M", 8, 21, 4, 5, 10),
+  W("std-mitarbeitende", "mitarbeitende", "S", 0, 22, 4, 3, 11),
+  W("std-im-haus", "aufgabenImHaus", "L", 0, 26, 12, 6, 12),
+  W("std-belegung", "ueberschrift", null, 0, 32, 12, 1.5, 13, { titel: "Belegung" }),
+  W("std-freie-zimmer", "freieZimmer", "M", 0, 33.5, 4, 8, 14),
+  W("std-zimmerliste", "zimmerliste", "L", 4, 33.5, 8, 8, 15),
+  W("std-klientenliste", "klientenliste", "L", 0, 41.5, 12, 8, 16),
+  W("std-kasse", "ueberschrift", null, 0, 49.5, 12, 1.5, 17, { titel: "Kasse" }),
+  W("std-hauskasse", "hauskasse", "M", 0, 51, 4, 6, 18),
+  W("std-buchungen", "letzteBuchungen", "L", 4, 51, 8, 6, 19),
 ];
 
 /** Kurzbeschreibung der aktuellen Einstellungen fuer die leise Zeile unter dem Titel. */

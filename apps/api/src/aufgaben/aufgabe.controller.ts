@@ -116,7 +116,7 @@ export class AufgabeController {
 
   @Get("aufgaben/zaehler")
   async zaehler(): Promise<AufgabenZaehlerDto> {
-    const [a, freigaben] = await Promise.all([this.aufgaben.zaehleOffene(), this.freigaben.anzahl()]);
+    const [a, freigaben, koordinieren] = await Promise.all([this.aufgaben.zaehleOffene(), this.freigaben.anzahl(), this.aufgaben.darfKoordinieren()]);
     return {
       aufgaben: a.eigene,
       ueberfaellig: a.eigeneUeberfaellig,
@@ -124,6 +124,7 @@ export class AufgabeController {
       dieseWoche: a.eigeneDieseWoche,
       freigaben,
       topf: a.imTopf,
+      koordinieren,
     };
   }
 
