@@ -6,7 +6,7 @@
  *   - Reiter Meine / Freigaben / Im Team / Erledigt; der Reiter Freigaben
  *     zaehlt so viele Karten, wie er zeigt;
  *   - "Prüfen" einer Kapazitaets-Freigabe fuehrt in die Belegung;
- *   - Uebernehmen aus "Im Team" verschiebt die Aufgabe nach "Meine";
+ *   - Uebernehmen aus dem Topf (frueher "Im Team") verschiebt die Aufgabe nach "Meine";
  *   - Kachel "Meine Aufgaben" auf Heute zeigt dieselben Zahlen;
  *   - Akte: Abschnitt "Offene Aufgaben" mit den Aufgaben zur Person;
  *   - kein waagerechter Ueberlauf (1440 px dunkel, 390 px hell), weder auf
@@ -135,13 +135,15 @@ async function aufgabenSeite(page, mobil) {
   pruefe(!(await ueberlauf(page)), "Meine 390 px: kein Überlauf");
   await bild(page, "umgesetzt-3-meine-handy");
 
-  await page.getByRole("tab", { name: "Im Team" }).click();
+  // Seit dem Topf (0101) steht, was niemand hat, im Reiter "Topf"; nach
+  // dem Übernehmen bleibt die Karte dort unter "Heute übernommen".
+  await page.getByRole("tab", { name: /^Topf/ }).click();
   const teamKarte = page.locator(".zv-info-karte", { hasText: "Heizkörper" });
   await teamKarte.waitFor();
-  pruefe(!(await ueberlauf(page)), "Im Team 390 px: kein Überlauf");
+  pruefe(!(await ueberlauf(page)), "Topf 390 px: kein Überlauf");
   await bild(page, "umgesetzt-4-team-handy");
   await teamKarte.getByRole("button", { name: "Übernehmen" }).click();
-  await teamKarte.waitFor({ state: "detached" });
+  await teamKarte.getByRole("button", { name: "Zurückgeben" }).waitFor();
   await page.waitForTimeout(400);
   const z1 = await zaehlerVomServer(page);
   pruefe(z1.aufgaben === z0.aufgaben + 1, `Übernehmen: eigene Aufgaben ${z0.aufgaben} → ${z1.aufgaben}`);

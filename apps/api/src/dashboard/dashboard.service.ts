@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
+import { IM_TOPF_SQL } from "../aufgaben/aufgabe.service";
 import { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
@@ -464,7 +465,8 @@ export class DashboardService {
     // und niemand kuemmert sich" gilt fuer den kaputten Herd genauso.
     const bedingungen = [
       "a.erledigt_am IS NULL",
-      "NOT EXISTS (SELECT 1 FROM aufgabe_zustaendig az WHERE az.aufgabe_id = a.id)",
+      // Kachel "Im Topf" (0101): dieselbe Bedingung wie der Reiter.
+      IM_TOPF_SQL,
       "s.id IS NOT NULL",
     ];
     const params: unknown[] = [];

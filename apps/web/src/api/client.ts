@@ -104,6 +104,7 @@ import type {
   AufgabenAnzahlDto,
   AufgabenAnsicht,
   AufgabenZaehlerDto,
+  AufgabeVerlaufDto,
   AufgabenImHausDto,
   FreigabeDto,
   AufgabePrioritaet,
@@ -1347,8 +1348,13 @@ export const api = {
       wiederholungIntervall?: number;
       prioritaet?: AufgabePrioritaet;
       zustaendigIds?: string[];
+      topf?: boolean;
     }
   ) => request<AufgabeDto | null>(`/aufgaben/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  /** Aus dem Topf nehmen (0101); 409 mit Namen, wenn jemand schneller war. */
+  aufgabeUebernehmen: (id: string) => request<AufgabeDto>(`/aufgaben/${id}/uebernehmen`, { method: "POST" }),
+  aufgabeZurueckgeben: (id: string) => request<AufgabeDto | null>(`/aufgaben/${id}/zurueckgeben`, { method: "POST" }),
+  aufgabeVerlauf: (id: string) => request<AufgabeVerlaufDto>(`/aufgaben/${id}/verlauf`),
   aufgabeErledigen: (id: string) => request<AufgabeDto>(`/aufgaben/${id}/erledigen`, { method: "PATCH" }),
   aufgabeLoeschen: (id: string) => request<{ ok: true }>(`/aufgaben/${id}`, { method: "DELETE" }),
   aufgabeSchrittSetzen: (aufgabeId: string, schrittId: string, erledigt: boolean) =>

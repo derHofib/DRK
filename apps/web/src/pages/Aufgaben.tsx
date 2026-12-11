@@ -10,7 +10,7 @@ import { Reiterleiste, reiterPanelProps } from "../components/Reiterleiste";
 import { FREIGABE_AKTION_LABEL, useFreigabeOeffnen, type FreigabeNavigation } from "../components/FreigabeOeffnen";
 import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 import { formatDatum, heuteBerlin } from "../format";
-import { IFehler, IFreigabe, ILeerAufgaben, ILeerFreigaben, INeu, IPerson, IPrioritaetHoch, IStandort } from "../components/icons";
+import { IFehler, IFreigabe, IGenehmigen, ILeerAufgaben, ILeerFreigaben, INeu, IPerson, IPrioritaetHoch, IStandort } from "../components/icons";
 
 /**
  * Sonntag der laufenden Woche (ISO-Woche startet Montag) -- alles bis
@@ -67,13 +67,14 @@ const AUFGABEN_SORTIERUNG_LABEL: Record<AufgabenSortierung, string> = {
 };
 const PRIO_RANG: Record<AufgabePrioritaet, number> = { hoch: 0, normal: 1, niedrig: 2 };
 
-type AufgabenReiter = "meine" | "freigaben" | "team" | "erledigt";
+type AufgabenReiter = "meine" | "topf" | "freigaben" | "team" | "erledigt";
 
 /** Erledigtes reicht 30 Tage zurueck: genug fuer "war das schon?", ohne ein Archiv zu werden. */
 const ERLEDIGT_TAGE = 30;
 
 const LEER_TEXT: Record<Exclude<AufgabenReiter, "freigaben">, string> = {
   meine: "Keine offenen Aufgaben für Sie.",
+  topf: "Im Topf liegt gerade nichts. Hier erscheint, was die Leitung für das ganze Haus einstellt.",
   team: "Im Team ist gerade nichts offen, was nicht schon jemandem gehört.",
   erledigt: `In den letzten ${ERLEDIGT_TAGE} Tagen wurde nichts erledigt.`,
 };
@@ -102,6 +103,8 @@ export function Aufgaben({
   const [benutzerListe, setBenutzerListe] = useState<BenutzerListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
+  /** Nach "Übernehmen": kurz bestätigen, mit Rückgängig (zurück in den Topf). */
+  const [uebernommenHinweis, setUebernommenHinweis] = useState<{ id: string; titel: string } | null>(null);
 
   const laden = useCallback(() => {
     if (reiter === "freigaben") {
@@ -137,6 +140,7 @@ export function Aufgaben({
   const { oeffnen: freigabeOeffnen, dialog: unterschriftDialog } = useFreigabeOeffnen(navigation, nachUnterschrift);
 
   async function ausfuehren(aktion: () => Promise<unknown>, fehlerText: string) {
+    setFehler(null);
     try {
       await aktion();
       meldeAufgabenGeaendert();
@@ -223,10 +227,14 @@ export function Aufgaben({
     // Filter gehoeren zur Liste, nicht zur Seite: ein Ort aus "Im Team"
     // liesse "Meine" sonst grundlos leer aussehen.
     filterZuruecksetzen();
+    setUebernommenHinweis(null);
     setReiter(r);
   }
 
-  const gruppen = gruppiere(sichtbar);
+  // Topf: was heute schon jemand genommen hat, steht unten fuer sich --
+  // sonst sucht man, wo "Muell rausbringen" eben noch stand.
+  const uebernommen = reiter === "topf" ? sichtbar.filter((a) => a.uebernommenAm) : [];
+  const gruppen = gruppiere(reiter === "topf" ? sichtbar.filter((a) => !a.uebernommenAm) : sichtbar);
   const reihenfolge = ["ueberfaellig", "heute", "dieseWoche", "spaeter", "ohneTermin"] as const;
   const zeile = (a: AufgabeDto) => (
     <AufgabeZeile
@@ -239,6 +247,17 @@ export function Aufgaben({
       onZustaendigeAendern={(ids) => ausfuehren(() => api.aufgabeAktualisieren(a.id, { zustaendigIds: ids }), "Zuständigkeit konnte nicht geändert werden.")}
       onLoeschen={() => ausfuehren(() => api.aufgabeLoeschen(a.id), "Aufgabe konnte nicht gelöscht werden.")}
       onKlientOeffnen={(klientId) => navigation.zu("klienten", { klientId })}
+      onTopf={(aktion) => {
+        setUebernommenHinweis(null);
+        void ausfuehren(
+          async () => {
+            if (aktion === "zurueckgeben") return api.aufgabeZurueckgeben(a.id);
+            await api.aufgabeUebernehmen(a.id);
+            setUebernommenHinweis({ id: a.id, titel: a.titel });
+          },
+          aktion === "uebernehmen" ? "Aufgabe konnte nicht übernommen werden." : "Aufgabe konnte nicht zurückgegeben werden.",
+        );
+      }}
     />
   );
 
@@ -248,6 +267,24 @@ export function Aufgaben({
         <div className="zv-hinweis zv-hinweis-fehler">
           <IFehler />
           {fehler}
+        </div>
+      )}
+
+      {uebernommenHinweis && (
+        <div className="zv-hinweis zv-hinweis-erfolg" role="status">
+          <IGenehmigen />
+          <span>„{uebernommenHinweis.titel}“ gehört jetzt Ihnen und steht unter „Meine“.</span>
+          <button
+            type="button"
+            className="zv-link-btn"
+            onClick={() => {
+              const id = uebernommenHinweis.id;
+              setUebernommenHinweis(null);
+              void ausfuehren(() => api.aufgabeZurueckgeben(id), "Aufgabe konnte nicht zurückgegeben werden.");
+            }}
+          >
+            Rückgängig
+          </button>
         </div>
       )}
 
@@ -266,8 +303,11 @@ export function Aufgaben({
         onWahl={reiterWaehlen}
         reiter={[
           { wert: "meine", label: "Meine", zaehler: zaehler?.aufgaben },
+          { wert: "topf", label: "Topf", zaehler: zaehler?.topf },
           { wert: "freigaben", label: "Freigaben", zaehler: zaehler?.freigaben },
-          { wert: "team", label: "Im Team" },
+          // Was frei ist, steht jetzt im Topf. "Im Team" bleibt fuer die
+          // Leitung: was die anderen gerade haben (Konzept Topf).
+          ...(zaehler?.koordinieren ? [{ wert: "team" as const, label: "Im Team" }] : []),
           { wert: "erledigt", label: "Erledigt" },
         ]}
       />
@@ -298,7 +338,10 @@ export function Aufgaben({
         ) : (
           <>
             {reiter === "team" && (
-              <p className="zv-sub">Offene Aufgaben an Einrichtungen, Zimmern und Klient:innen, für die Sie nicht zuständig sind. Mit „Übernehmen“ oder „Mitmachen“ wandern sie zu „Meine“.</p>
+              <p className="zv-sub">Offene Aufgaben an Einrichtungen, Zimmern und Klient:innen, für die Sie nicht zuständig sind, auch die der anderen im Haus.</p>
+            )}
+            {reiter === "topf" && (
+              <p className="zv-sub">Im Topf liegen Aufgaben für das ganze Haus. Wer übernimmt, hat sie in „Meine“. Die anderen sehen, wer sich kümmert.</p>
             )}
             {aufgaben.length > 0 && (
               <>
@@ -358,6 +401,17 @@ export function Aufgaben({
                   </div>
                 );
               })
+            )}
+            {uebernommen.length > 0 && (
+              <div className="zv-aufgaben-gruppe">
+                <h3 className="zv-etagen-kopf">Heute übernommen ({uebernommen.length})</h3>
+                <div className="zv-karten-liste" style={{ "--zv-liste-spalten": aufgabeSpalten(true) } as CSSProperties}>
+                  {uebernommen.map(zeile)}
+                </div>
+              </div>
+            )}
+            {reiter === "topf" && (
+              <p className="zv-sub-inline">Übernehmen kann immer nur eine Person. Wer zu spät tippt, sieht, wer schneller war. Zurückgeben legt die Aufgabe wieder in den Topf.</p>
             )}
           </>
         )}

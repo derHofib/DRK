@@ -636,7 +636,7 @@ function RegelEditor({
             )}
             <p className="zv-sub-inline">
               {e.empfaenger.includes("team")
-                ? "Die Aufgabe hat niemand fest. Sie steht unter „Im Team“, und wer sie übernimmt, ist zuständig."
+                ? "Die Aufgabe liegt im Topf der Einrichtung. Alle dort sehen sie, und wer sie übernimmt, ist zuständig."
                 : "Fehlt die Bezugsbetreuung oder die gewählte Person, geht die Aufgabe an die Einrichtungsleitung, fehlt auch die, an die Bereichsleitung. Wechselt die Bezugsbetreuung oder die Leitung, wandert eine offene Aufgabe mit."}
             </p>
           </section>

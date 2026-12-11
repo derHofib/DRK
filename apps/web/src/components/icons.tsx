@@ -435,6 +435,8 @@ export const IFreigabe = baue(Stamp);
 export const ILeerFreigaben = baueLeer(Stamp);
 export const IZustaendige = baue(UsersRound);
 export const IUebernehmen = baue(UserRoundPlus);
+/** Aufgaben-Topf (0101): Aufgaben fuer das ganze Haus, eine Person uebernimmt. */
+export const ITopf = baue(Inbox);
 export const IAbgeben = baue(UserRoundMinus);
 export const IRaster = baue(Grid3x3);
 export const IEbenen = baue(Layers);

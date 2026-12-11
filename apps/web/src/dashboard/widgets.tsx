@@ -321,13 +321,13 @@ function FreieZimmerWidget({ w, titel, zeile, k, d }: PD) {
 function OhneZustaendigeWidget({ w, titel, zeile, k, d }: PD) {
   const liste = d.unzugewieseneZimmeraufgaben ?? [];
   if (w.groesse === "S") {
-    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "alles vergeben" : "warten auf jemanden"} achtung={liste.length > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "Topf ist leer" : "warten auf jemanden"} achtung={liste.length > 0} zeile={zeile} />;
   }
   const { sichtbar, rest } = begrenzt(liste, w.einstellungen.zeilen);
   return (
     <Karte titel={titel} zeile={zeile} link={{ label: "Aufgaben", ziel: () => k.navigation.zu("aufgaben") }}>
       {liste.length === 0 ? (
-        <p className="zv-rand-leer">Jede offene Aufgabe hat jemanden.</p>
+        <p className="zv-rand-leer">Im Topf liegt gerade nichts.</p>
       ) : (
         <ul className="zv-aufgaben-kachel-liste">
           {sichtbar.map((a) => {
@@ -345,8 +345,9 @@ function OhneZustaendigeWidget({ w, titel, zeile, k, d }: PD) {
                   disabled={!k.ichId}
                   onClick={() => {
                     if (!k.ichId) return;
+                    // Topf (0101): eigener Weg, damit "war schneller" mit Namen kommt.
                     api
-                      .aufgabeAktualisieren(a.id, { zustaendigIds: [k.ichId] })
+                      .aufgabeUebernehmen(a.id)
                       .then(() => {
                         meldeAufgabenGeaendert();
                         k.neuLaden();
@@ -494,7 +495,7 @@ function MeineAufgabenWidget({ w, titel, zeile, k, d }: PD) {
 type Zustaendigkeit = "meine" | "ohne";
 type Gruppe = "heute" | "woche" | "spaeter";
 type Filter = "alle" | Zustaendigkeit;
-const FILTER_LABEL: Record<Filter, string> = { alle: "Alle", meine: "Meine", ohne: "Ohne Zuständigkeit" };
+const FILTER_LABEL: Record<Filter, string> = { alle: "Alle", meine: "Meine", ohne: "Im Topf" };
 const GRUPPE_LABEL: Record<Gruppe, string> = { heute: "Heute fällig", woche: "Diese Woche", spaeter: "Später" };
 
 interface Eintrag {

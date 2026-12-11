@@ -19,7 +19,7 @@ export function meldeAufgabenGeaendert(): void {
   window.dispatchEvent(new Event(EREIGNIS));
 }
 
-export const LEERER_ZAEHLER: AufgabenZaehlerDto = { aufgaben: 0, ueberfaellig: 0, heute: 0, dieseWoche: 0, freigaben: 0 };
+export const LEERER_ZAEHLER: AufgabenZaehlerDto = { aufgaben: 0, ueberfaellig: 0, heute: 0, dieseWoche: 0, freigaben: 0, topf: 0, koordinieren: false };
 
 export function useAufgabenZaehler(): AufgabenZaehlerDto {
   const [zaehler, setZaehler] = useState<AufgabenZaehlerDto>(LEERER_ZAEHLER);

@@ -4,7 +4,7 @@ import { AUFGABE_WIEDERHOLUNG_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { Modal } from "./Modal";
 import { Datumsfeld } from "./Datumsfeld";
-import { IFehler, ISpeichern } from "./icons";
+import { IFehler, IPerson, ISpeichern, ITopf } from "./icons";
 import { ZustaendigeAuswahl } from "./ZustaendigeAuswahl";
 import { SchritteEditor } from "./SchritteEditor";
 import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
@@ -45,6 +45,9 @@ export function AufgabeFormular({
   const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
   const [klientId, setKlientId] = useState(festerKlient?.id ?? "");
   const [zustaendig, setZustaendig] = useState<string[]>([]);
+  // "In den Topf" (0101) ist die Vorgabe fuer Aufgaben mit Ort: genau das
+  // war vorher "Niemand, offen fuers Team".
+  const [inDenTopf, setInDenTopf] = useState(true);
   const [raumplan, setRaumplan] = useState<RaumplanDto | null>(null);
   const [ort, setOrt] = useState("");
   const [faelligAm, setFaelligAm] = useState("");
@@ -87,6 +90,12 @@ export function AufgabeFormular({
     setWirdGespeichert(true);
     const [art, id] = ort.split(":");
     const zuKlient = standortId === ZU_KLIENT;
+    const topfMoeglich = Boolean(standortId);
+    if (topfMoeglich && !inDenTopf && zustaendig.length === 0) {
+      setFehler("Bitte mindestens eine Person wählen oder die Aufgabe in den Topf legen.");
+      setWirdGespeichert(false);
+      return;
+    }
     try {
       const faelligUm = String(form.get("faelligUm") ?? "");
       const intervall = Number(form.get("intervall") ?? 1);
@@ -102,7 +111,7 @@ export function AufgabeFormular({
         raumId: art === "raum" ? id : undefined,
         zimmerId: art === "zimmer" ? id : undefined,
         klientId: zuKlient ? klientId || undefined : undefined,
-        zustaendigIds: zustaendig.length > 0 ? zustaendig : undefined,
+        zustaendigIds: topfMoeglich && inDenTopf ? undefined : zustaendig.length > 0 ? zustaendig : undefined,
         schritte: schritte.map((t) => t.trim()).filter(Boolean),
       });
       meldeAufgabenGeaendert();
@@ -116,6 +125,8 @@ export function AufgabeFormular({
 
   const zuKlient = standortId === ZU_KLIENT;
   const mitOrt = Boolean(standortId) && !zuKlient;
+  // Persoenliche Aufgaben sieht nur, wer zustaendig ist -- im Topf saehe sie niemand.
+  const topf = Boolean(standortId) && inDenTopf;
   const titel = festerStandort
     ? `Neue Aufgabe in ${festerStandort.name}`
     : festerKlient
@@ -201,6 +212,26 @@ export function AufgabeFormular({
           )}
         </div>
 
+        {standortId && (
+          <div className="zv-field">
+            <span className="zv-feldtitel" id="aufgabe-wer-titel">
+              Wer macht es?
+            </span>
+            <div className="zv-regel-wahl" role="radiogroup" aria-labelledby="aufgabe-wer-titel">
+              <button type="button" role="radio" aria-checked={inDenTopf} className="zv-regel-wahlkarte" onClick={() => setInDenTopf(true)}>
+                <ITopf aria-hidden="true" />
+                <strong>In den Topf</strong>
+                <span>{zuKlient ? "Alle, die die Akte sehen, sehen sie." : "Alle in der Einrichtung sehen sie."} Eine Person übernimmt.</span>
+              </button>
+              <button type="button" role="radio" aria-checked={!inDenTopf} className="zv-regel-wahlkarte" onClick={() => setInDenTopf(false)}>
+                <IPerson aria-hidden="true" />
+                <strong>Bestimmte Personen</strong>
+                <span>Sie legen fest, wer zuständig ist.</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="zv-field-row">
           <div className="zv-field">
             <label htmlFor="aufgabe-faelligkeit">{wiederholung ? "Erstes Mal am" : "Fälligkeit (optional)"}</label>
@@ -255,7 +286,9 @@ export function AufgabeFormular({
         </div>
         {wiederholung && (
           <p className="zv-sub-inline" style={{ marginTop: 0 }}>
-            Wenn die Aufgabe erledigt ist, steht die nächste sofort in der Liste, mit denselben Zuständigen.
+            {topf
+              ? "Wenn die Aufgabe erledigt ist, liegt die nächste Runde wieder frei im Topf, nicht bei der Person von letztem Mal."
+              : "Wenn die Aufgabe erledigt ist, steht die nächste sofort in der Liste, mit denselben Zuständigen."}
           </p>
         )}
 
@@ -268,23 +301,25 @@ export function AufgabeFormular({
               <option value="hoch">Hoch</option>
             </select>
           </div>
-          <div className="zv-field">
-            <span className="zv-feldtitel" id="aufgabe-zustaendig-titel">
-              Zuständig (optional)
-            </span>
-            <div aria-labelledby="aufgabe-zustaendig-titel">
-              <ZustaendigeAuswahl
-                benutzerListe={benutzerListe}
-                aktuelleBenutzerId={aktuelleBenutzerId}
-                gewaehlt={zustaendig}
-                onAendern={setZustaendig}
-                label={zustaendig.length === 0 ? (mitOrt || zuKlient ? "Niemand, offen fürs Team" : "Nur ich") : "Zuständig"}
-              />
+          {!topf && (
+            <div className="zv-field">
+              <span className="zv-feldtitel" id="aufgabe-zustaendig-titel">
+                {standortId ? "Zuständig" : "Zuständig (optional)"}
+              </span>
+              <div aria-labelledby="aufgabe-zustaendig-titel">
+                <ZustaendigeAuswahl
+                  benutzerListe={benutzerListe}
+                  aktuelleBenutzerId={aktuelleBenutzerId}
+                  gewaehlt={zustaendig}
+                  onAendern={setZustaendig}
+                  label={zustaendig.length === 0 ? (standortId ? "Bitte wählen" : "Nur ich") : "Zuständig"}
+                />
+              </div>
+              {zustaendig.length > 1 && (
+                <span className="zv-sub-inline">Gemeinsame Aufgabe: Wer abhakt, erledigt sie für alle.</span>
+              )}
             </div>
-            {zustaendig.length > 1 && (
-              <span className="zv-sub-inline">Gemeinsame Aufgabe: Wer abhakt, erledigt sie für alle.</span>
-            )}
-          </div>
+          )}
         </div>
         <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
           <ISpeichern />
