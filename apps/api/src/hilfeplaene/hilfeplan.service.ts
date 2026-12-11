@@ -5,6 +5,7 @@ import { requireTenantContext } from "../common/tenant-context";
 import { heuteBerlin } from "../common/heute";
 import { isPgError } from "../common/pg-error";
 import { klientIstArchiviert, klientIstErlaubt } from "../common/standort-restriction";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 
 const CHECK_VIOLATION = "23514";
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -63,7 +64,7 @@ export class HilfeplanService {
     bemerkung?: string;
   }): Promise<HilfeplanDto> {
     const { mandantId, benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       await schreibzugriffPruefen(client, benutzerId, input.klientId);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO hilfeplan (mandant_id, klient_id, von, bis, naechstes_gespraech, bemerkung, erstellt_von)
@@ -80,6 +81,9 @@ export class HilfeplanService {
       );
       return ladeEinenPlan(client, rows[0].id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async planAendern(
@@ -88,7 +92,7 @@ export class HilfeplanService {
   ): Promise<HilfeplanDto> {
     const { benutzerId } = requireTenantContext();
     try {
-      return await this.db.withTenant(async (client) => {
+      const ergebnis = await this.db.withTenant(async (client) => {
         const klientId = await klientIdDesPlans(client, planId);
         if (!klientId) throw new NotFoundException("Hilfeplan nicht gefunden.");
         await schreibzugriffPruefen(client, benutzerId, klientId);
@@ -113,6 +117,9 @@ export class HilfeplanService {
         );
         return ladeEinenPlan(client, planId);
       });
+      // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+      await regelnAnstossen(this.db);
+      return ergebnis;
     } catch (err) {
       if (isPgError(err) && err.code === CHECK_VIOLATION) {
         throw new BadRequestException("Das Enddatum muss nach dem Startdatum liegen.");
@@ -126,7 +133,7 @@ export class HilfeplanService {
     input: { titel: string; beschreibung?: string; faelligAm?: string }
   ): Promise<HilfeplanDto> {
     const { mandantId, benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const klientId = await klientIdDesPlans(client, planId);
       if (!klientId) throw new NotFoundException("Hilfeplan nicht gefunden.");
       await schreibzugriffPruefen(client, benutzerId, klientId);
@@ -137,6 +144,9 @@ export class HilfeplanService {
       );
       return ladeEinenPlan(client, planId);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async zielAendern(
@@ -144,7 +154,7 @@ export class HilfeplanService {
     input: { titel?: string; beschreibung?: string | null; faelligAm?: string | null; verworfen?: boolean }
   ): Promise<HilfeplanDto> {
     const { benutzerId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
+    const ergebnis = await this.db.withTenant(async (client) => {
       const ziel = await zielLaden(client, zielId);
       if (!ziel) throw new NotFoundException("Ziel nicht gefunden.");
       await schreibzugriffPruefen(client, benutzerId, ziel.klient_id);
@@ -169,6 +179,9 @@ export class HilfeplanService {
       );
       return ladeEinenPlan(client, ziel.hilfeplan_id);
     });
+    // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**

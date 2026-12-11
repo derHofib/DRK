@@ -67,14 +67,22 @@ describe("Kostenuebernahme: Zeitraum direkt beim Anlegen befristen", () => {
   });
 
   afterAll(async () => {
-    await admin.query("DELETE FROM kostenuebernahme WHERE mandant_id = $1", [mandantId]);
-    await admin.query("DELETE FROM klient WHERE mandant_id = $1", [mandantId]);
-    await raeumeKontoMitRolleAuf(admin, mandantId);
-    await admin.query("DELETE FROM benutzer WHERE mandant_id = $1", [mandantId]);
-    await admin.query("DELETE FROM kassenbuchung_typ WHERE mandant_id = $1", [mandantId]);
-    await admin.query("DELETE FROM mandant WHERE id = $1", [mandantId]);
-    await admin.end();
-    await app.close();
+    try {
+      // Seit die Aufgabenregeln beim Speichern sofort laufen, legt die
+      // Standardregel "Kostenuebernahme laeuft aus" (0098) hier Aufgaben an,
+      // die auf den Klienten zeigen -- sie muessen vor ihm weg.
+      await admin.query("DELETE FROM aufgabe WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM aufgabe_regel_fall WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM kostenuebernahme WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM klient WHERE mandant_id = $1", [mandantId]);
+      await raeumeKontoMitRolleAuf(admin, mandantId);
+      await admin.query("DELETE FROM benutzer WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM kassenbuchung_typ WHERE mandant_id = $1", [mandantId]);
+      await admin.query("DELETE FROM mandant WHERE id = $1", [mandantId]);
+    } finally {
+      await admin.end();
+      await app.close();
+    }
   });
 
   function post(body: Record<string, unknown>) {
