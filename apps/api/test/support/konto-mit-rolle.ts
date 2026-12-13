@@ -96,6 +96,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "zimmer", aktion: "voller-verlauf", scope: "einrichtung" },
   { modul: "zimmer", aktion: "bearbeiten", scope: "einrichtung" },
   { modul: "klienten", aktion: "anonymisieren", scope: "einrichtung" },
+  // Spiegel von Migration 0102: wer anonymisieren darf, verwaltet die Aemter.
+  { modul: "klienten", aktion: "aemter-verwalten", scope: "einrichtung" },
   { modul: "klienten", aktion: "zugang-verwalten", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "anlegen", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "standort-zuweisen", scope: "einrichtung" },

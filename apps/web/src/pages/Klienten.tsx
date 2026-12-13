@@ -30,6 +30,8 @@ import {
 import { KlientDetail } from "./KlientDetail";
 import type { ProtokollSprung } from "../components/ProtokollSprung";
 import { Datumsfeld } from "../components/Datumsfeld";
+import { AmtAuswahl } from "../components/AmtAuswahl";
+import { KlientNeuDialog } from "../components/KlientNeuDialog";
 import {
   AnsichtPille,
   KlientBelegung,
@@ -84,7 +86,8 @@ export function Klienten({
   const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
-  const [formFehler, setFormFehler] = useState<string | null>(null);
+  // Gewähltes Amt der beiden Anlege-Dialoge; ein Dialog ist immer nur einer offen.
+  const [neuAmtId, setNeuAmtId] = useState<string | null>(null);
   const [ausgewaehlterKlientId, setAusgewaehlterKlientId] = useState<string | null>(oeffneKlientId ?? null);
   // Nur fuer das erste Oeffnen dieser Akte; wer schliesst oder wechselt, kommt normal zurueck.
   const [protokollStart, setProtokollStart] = useState<ProtokollSprung | null>(oeffneProtokoll ?? null);
@@ -243,30 +246,6 @@ export function Klienten({
   }
   const klientFilterAktiv = Boolean(amtFilter || hzlFilter || standortFilter || zimmerFilter || suche.trim());
 
-  async function anlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    // Formularelement vorab merken -- React setzt e.currentTarget nach dem
-    // Event-Dispatch auf null zurueck, ein Zugriff nach einem await schlaegt
-    // sonst fehl (siehe facebook/react#20544).
-    const formElement = e.currentTarget;
-    const form = new FormData(formElement);
-    setFormFehler(null);
-    try {
-      await api.klientAnlegen({
-        vorname: String(form.get("vorname")),
-        nachname: String(form.get("nachname")),
-        geburtsdatum: String(form.get("geburtsdatum")),
-        aktenzeichen: String(form.get("aktenzeichen")),
-        amt: String(form.get("amt")),
-        hzlRhythmus: form.get("hzlRhythmus") as HzlRhythmus,
-      });
-      setFormularOffen(false);
-      laden();
-    } catch (err) {
-      setFormFehler(err instanceof Error ? err.message : "Klient:in konnte nicht angelegt werden.");
-    }
-  }
-
   async function anwaerterAnlegen(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -324,10 +303,14 @@ export function Klienten({
     if (!anwaerterAnnehmenEintrag) return;
     const form = new FormData(e.currentTarget);
     setAnwaerterFormFehler(null);
+    if (!neuAmtId) {
+      setAnwaerterFormFehler("Bitte ein Amt auswählen.");
+      return;
+    }
     try {
       const klient = await api.anwaerterAnnehmen(anwaerterAnnehmenEintrag.id, {
         aktenzeichen: String(form.get("aktenzeichen")),
-        amt: String(form.get("amt")),
+        amtId: neuAmtId,
         hzlRhythmus: form.get("hzlRhythmus") as HzlRhythmus,
       });
       setAnwaerterAnnehmenEintrag(null);
@@ -369,7 +352,6 @@ export function Klienten({
           <button
             className="zv-btn"
             onClick={() => {
-              setFormFehler(null);
               setFormularOffen(true);
             }}
           >
@@ -392,53 +374,14 @@ export function Klienten({
       </div>
 
       {formularOffen && (
-        <Modal titel="Neue Klient:in" onClose={() => setFormularOffen(false)}>
-          <form onSubmit={anlegen}>
-            {formFehler && (
-              <div className="zv-hinweis zv-hinweis-fehler">
-                <IFehler />
-                {formFehler}
-              </div>
-            )}
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label>Vorname</label>
-                <input name="vorname" required autoFocus />
-              </div>
-              <div className="zv-field">
-                <label>Nachname</label>
-                <input name="nachname" required />
-              </div>
-            </div>
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label htmlFor="klient-neu-geburtsdatum">Geburtsdatum</label>
-                <Datumsfeld id="klient-neu-geburtsdatum" name="geburtsdatum" required max={heuteBerlin()} ohneKalender />
-              </div>
-              <div className="zv-field">
-                <label>Aktenzeichen</label>
-                <input name="aktenzeichen" required />
-              </div>
-            </div>
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label>Amtszuordnung</label>
-                <input name="amt" required />
-              </div>
-              <div className="zv-field">
-                <label>HZL-Rhythmus</label>
-                <select name="hzlRhythmus" defaultValue="monatlich">
-                  <option value="monatlich">Monatlich</option>
-                  <option value="woechentlich">Wöchentlich</option>
-                </select>
-              </div>
-            </div>
-            <button className="zv-btn zv-btn-block" type="submit">
-              <ISpeichern />
-              Anlegen
-            </button>
-          </form>
-        </Modal>
+        <KlientNeuDialog
+          onClose={() => setFormularOffen(false)}
+          onAngelegt={(k) => {
+            setFormularOffen(false);
+            laden();
+            setAusgewaehlterKlientId(k.id);
+          }}
+        />
       )}
 
       {ansicht !== "anwaerter" ? (
@@ -697,6 +640,7 @@ export function Klienten({
                         className="zv-link-btn"
                         onClick={() => {
                           setAnwaerterFormFehler(null);
+                          setNeuAmtId(null);
                           setAnwaerterAnnehmenEintrag(a);
                         }}
                       >
@@ -850,10 +794,10 @@ export function Klienten({
                 <label>Aktenzeichen</label>
                 <input name="aktenzeichen" required autoFocus />
               </div>
-              <div className="zv-field">
-                <label>Amtszuordnung</label>
-                <input name="amt" required />
-              </div>
+            </div>
+            <div className="zv-field">
+              <label htmlFor="anfrage-annehmen-amt">Zuständiges Amt</label>
+              <AmtAuswahl id="anfrage-annehmen-amt" wert={neuAmtId} onWaehlen={(a) => setNeuAmtId(a.id)} required />
             </div>
             <div className="zv-field">
               <label>HZL-Rhythmus</label>

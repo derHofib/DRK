@@ -333,7 +333,7 @@ export class DashboardService {
     const standortBedingung = klientStandortBedingung(erlaubteStandorte, "k", params);
     const { rows } = await client.query(
       `
-      SELECT k.id AS klient_id, k.vorname, k.nachname, ko.amt, ko.bis,
+      SELECT k.id AS klient_id, k.vorname, k.nachname, (SELECT bezeichnung FROM amt WHERE id = ko.amt_id) AS amt, ko.bis,
              (ko.bis - CURRENT_DATE) AS tage_verbleibend
       FROM kostenuebernahme ko
       JOIN klient k ON k.id = ko.klient_id
@@ -385,7 +385,7 @@ export class DashboardService {
       LEFT JOIN zimmer z ON z.id = bel.zimmer_id
       LEFT JOIN standort s ON s.id = z.standort_id
       LEFT JOIN LATERAL (
-        SELECT amt, von, bis FROM kostenuebernahme
+        SELECT (SELECT bezeichnung FROM amt WHERE id = kostenuebernahme.amt_id) AS amt, von, bis FROM kostenuebernahme
         WHERE klient_id = k.id AND (bis IS NULL OR bis >= CURRENT_DATE)
         ORDER BY von ASC
         LIMIT 1

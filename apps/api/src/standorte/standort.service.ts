@@ -663,7 +663,7 @@ export class StandortService {
         [id]
       );
       const { rows: belegRows } = await client.query(
-        `SELECT b.zimmer_id, b.einzug, k.id AS klient_id, k.vorname, k.nachname, k.aktenzeichen, k.amt,
+        `SELECT b.zimmer_id, b.einzug, k.id AS klient_id, k.vorname, k.nachname, k.aktenzeichen, (SELECT bezeichnung FROM amt WHERE id = k.amt_id) AS amt,
                 k.hzl_rhythmus, z.nummer AS zimmer_nummer
          FROM belegung b
          JOIN zimmer z ON z.id = b.zimmer_id

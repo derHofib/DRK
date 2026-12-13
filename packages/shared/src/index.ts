@@ -139,6 +139,8 @@ export interface EinstellungenRechteDto {
   kassenbuchUebernahme: boolean;
   /** Aufgabenregeln -- aufgaben.regeln-verwalten (migrations/0097). */
   aufgabenRegeln: boolean;
+  /** Ämterliste pflegen und zusammenführen -- klienten.aemter-verwalten (migrations/0102). */
+  aemter: boolean;
   /** Zimmer-Merkmale (und Zimmer-Vorlagen) unter Typen & Listen -- zimmer.bearbeiten (migrations/0110). */
   zimmer: boolean;
   /** Miete und Vermieter im Zimmer-Dialog -- zimmer.kosten-sehen (migrations/0111). */
@@ -994,7 +996,9 @@ export interface KlientListEintragDto {
   vorname: string;
   nachname: string;
   aktenzeichen: string;
+  /** Bezeichnung des Amts aus der Ämterliste (migrations/0102). */
   amt: string;
+  amtId: string;
   hzlRhythmus: HzlRhythmus;
   aktuellesZimmer:
     | {
@@ -1731,6 +1735,7 @@ export interface KostenuebernahmeDto {
   id: string;
   klientId: string;
   amt: string;
+  amtId: string;
   von: string;
   bis: string | null;
 }
@@ -3516,7 +3521,7 @@ export function formatMinutenAlsStunden(minuten: number): string {
   return `${vorzeichen}${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} h`;
 }
 
-// ===========================================================================
+// ====================================================================
 // Formular-Baukasten (Protokolle, migrations/0075)
 // ===========================================================================
 //
@@ -7264,6 +7269,144 @@ export interface DiagrammDatenDto {
   gesamt: number[] | null;
   /** Kein Recht fuer die Kennzahl: das Widget zeigt einen Hinweis statt Zahlen. */
   ohneRecht?: boolean;
+}
+
+// --- Ämterliste (migrations/0102) ---------------------------------------------
+
+export type AmtArt = "jugendamt" | "sozialamt" | "jobcenter" | "eingliederungshilfe" | "sonstiges";
+
+export const AMT_ART_LABEL: Record<AmtArt, string> = {
+  jugendamt: "Jugendamt",
+  sozialamt: "Sozialamt",
+  jobcenter: "Jobcenter",
+  eingliederungshilfe: "Eingliederungshilfe",
+  sonstiges: "Sonstiges",
+};
+
+export interface AmtDto {
+  id: string;
+  bezeichnung: string;
+  art: AmtArt;
+  adresse: string | null;
+  telefon: string | null;
+  email: string | null;
+  /** Nicht mehr für neue Einträge wählbar; bestehende Zuordnungen bleiben. */
+  ausgeblendet: boolean;
+  /** Frühere Schreibweisen: die Suche findet das Amt auch darüber. */
+  schreibweisen: string[];
+  anzahlKlienten: number;
+  anzahlKostenuebernahmen: number;
+}
+
+export interface AmtEingabe {
+  bezeichnung: string;
+  art: AmtArt;
+  adresse?: string | null;
+  telefon?: string | null;
+  email?: string | null;
+}
+
+export interface AmtAendernEingabe extends Partial<AmtEingabe> {
+  ausgeblendet?: boolean;
+}
+
+/** "gleich": derselbe Vergleichsschlüssel; "schreibweise": über eine frühere Schreibweise; "aehnlich": vermutlich dasselbe Amt. */
+export interface AmtTrefferDto {
+  amt: AmtDto;
+  grund: "gleich" | "schreibweise" | "aehnlich";
+  /** Bei "schreibweise": welche frühere Schreibweise gepasst hat. */
+  ueber: string | null;
+}
+
+export interface AmtDoppelungDto {
+  a: AmtDto;
+  b: AmtDto;
+}
+
+export interface AmtZusammenfuehrenEingabe {
+  quelleId: string;
+  zielId: string;
+  /** Je Kontaktfeld: wessen Angabe gilt, wenn beide eine haben (Standard: Ziel). */
+  kontakt?: Partial<Record<"adresse" | "telefon" | "email", "quelle" | "ziel">>;
+}
+
+/**
+ * Derselbe Vergleichsschlüssel wie amt_schluessel() in migrations/0102 --
+ * die Datenbank verlässt sich für die Dublettensperre auf ihre Fassung, die
+ * Oberfläche auf diese. Beide müssen gleich bleiben (Test in amt.e2e-spec).
+ */
+export function amtSchluessel(t: string): string {
+  return t
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+const AMT_KUERZEL: Record<string, string> = { ja: "jugendamt", jc: "jobcenter", lk: "landkreis", lkr: "landkreis", kr: "kreis", sa: "sozialamt" };
+const AMT_FUELLWOERTER = new Set(["stadt", "landkreis", "kreis", "der", "die", "des", "fuer", "und", "amt"]);
+
+/**
+ * Der "Kern" eines Amtsnamens für die Ähnlichkeitsfrage: Kürzel ausgeschrieben
+ * (JA = Jugendamt), Füllwörter wie "Stadt" oder "Kreis" weg, auch als
+ * Vorsilbe ("Kreisjugendamt"). Bewusst nur für die Nachfrage, nie zum
+ * automatischen Zusammenführen.
+ */
+export function amtKern(t: string): string {
+  return amtSchluessel(t)
+    .split(" ")
+    .map((w) => AMT_KUERZEL[w] ?? w)
+    .map((w) => w.replace(/^(stadt|kreis|landkreis)(?=jugendamt|sozialamt|jobcenter)/, ""))
+    .filter((w) => w && !AMT_FUELLWOERTER.has(w))
+    .join(" ");
+}
+
+function abstand(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  let vorher = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const jetzt = [i];
+    for (let j = 1; j <= b.length; j++) {
+      jetzt[j] = Math.min(vorher[j] + 1, jetzt[j - 1] + 1, vorher[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    vorher = jetzt;
+  }
+  return vorher[b.length];
+}
+
+/** Vermutlich dasselbe Amt? Gleicher Kern, oder höchstens ein (ab 12 Zeichen zwei) Buchstaben anders. */
+export function aemterAehnlich(a: string, b: string): boolean {
+  const ka = amtKern(a);
+  const kb = amtKern(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const erlaubt = Math.min(ka.length, kb.length) >= 12 ? 2 : 1;
+  return abstand(ka, kb) <= erlaubt;
+}
+
+/** Gleich vor frueherer Schreibweise vor aehnlich; je Amt nur der beste Grund. Server (Nachfrage) und Auswahl teilen sie. */
+export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
+  const s = amtSchluessel(name);
+  if (!s) return [];
+  const treffer: AmtTrefferDto[] = [];
+  for (const amt of alle) {
+    if (amtSchluessel(amt.bezeichnung) === s) {
+      treffer.push({ amt, grund: "gleich", ueber: null });
+      continue;
+    }
+    const sw = amt.schreibweisen.find((x) => amtSchluessel(x) === s);
+    if (sw) {
+      treffer.push({ amt, grund: "schreibweise", ueber: sw });
+      continue;
+    }
+    const aehnlicheSw = [amt.bezeichnung, ...amt.schreibweisen].find((x) => aemterAehnlich(x, name));
+    if (aehnlicheSw) treffer.push({ amt, grund: "aehnlich", ueber: aehnlicheSw === amt.bezeichnung ? null : aehnlicheSw });
+  }
+  const rang = { gleich: 0, schreibweise: 1, aehnlich: 2 } as const;
+  return treffer.sort((a, b) => rang[a.grund] - rang[b.grund] || b.amt.anzahlKlienten - a.amt.anzahlKlienten);
 }
 
 /**

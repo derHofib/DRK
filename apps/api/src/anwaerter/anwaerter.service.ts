@@ -3,6 +3,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { RechteService } from "../rechte/rechte.service";
 import { regelnAnstossen } from "../aufgaben/regel-anstoss";
+import { amtIdErmitteln } from "../aemter/amt-zuordnung";
 
 export type AnwaerterStatus = "offen" | "angenommen" | "abgelehnt";
 
@@ -158,7 +159,7 @@ export class AnwaerterService {
   // bleibt dagegen fuer alle Rollen offen, wie klient.anlegen() heute schon.
   async annehmen(
     id: string,
-    input: { aktenzeichen: string; amt: string; hzlRhythmus: "monatlich" | "woechentlich" }
+    input: { aktenzeichen: string; amtId?: string; amt?: string; hzlRhythmus: "monatlich" | "woechentlich" }
   ): Promise<{ id: string }> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("anwaerter", "entscheiden"))) {
@@ -175,9 +176,10 @@ export class AnwaerterService {
         throw new ConflictException("Über diese Anfrage wurde bereits entschieden.");
       }
       const anwaerterRow = anwaerterRows[0];
+      const amtId = await amtIdErmitteln(client, ctx.mandantId, input);
 
       const { rows: klientRows } = await client.query(
-        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt, hzl_rhythmus)
+        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id`,
         [
@@ -186,7 +188,7 @@ export class AnwaerterService {
           anwaerterRow.nachname,
           anwaerterRow.geburtsdatum,
           input.aktenzeichen,
-          input.amt,
+          amtId,
           input.hzlRhythmus,
         ]
       );

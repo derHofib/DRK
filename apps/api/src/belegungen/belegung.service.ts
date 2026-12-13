@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import type { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, klientIstArchiviert } from "../common/standort-restriction";
@@ -31,6 +32,44 @@ export interface BelegungDto {
   auszugGeplant: string | null;
 }
 
+/**
+ * Einzug innerhalb einer laufenden Transaktion -- geteilt zwischen
+ * einziehen() und dem Anlegen einer Klient:in mit Einzug (klient.service.ts),
+ * damit dort Klient:in, Belegung und Kostenuebernahme gemeinsam gelingen
+ * oder gemeinsam scheitern. Fehler der Datenbank uebersetzt belegungFehler().
+ */
+export async function belegungEinfuegen(
+  client: PoolClient,
+  ctx: { mandantId: string; benutzerId: string },
+  input: { zimmerId: string; klientId: string; einzug: string }
+): Promise<BelegungDto> {
+  const erlaubteStandorte = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
+  if (erlaubteStandorte) {
+    const { rows: zimmerRows } = await client.query("SELECT standort_id FROM zimmer WHERE id = $1", [input.zimmerId]);
+    if (zimmerRows.length === 0 || !erlaubteStandorte.includes(zimmerRows[0].standort_id)) {
+      throw new NotFoundException("Zimmer nicht gefunden.");
+    }
+  }
+  const { rows } = await client.query(
+    `INSERT INTO belegung (mandant_id, zimmer_id, klient_id, einzug, gebucht_von)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
+    [ctx.mandantId, input.zimmerId, input.klientId, input.einzug, ctx.benutzerId]
+  );
+  return zuDto(rows[0]);
+}
+
+/** Die zwei erwarteten Ablehnungen der Datenbank als 409, alles andere unveraendert. */
+export function belegungFehler(err: unknown): unknown {
+  if (isPgError(err) && err.code === KAPAZITAET_UEBERSCHRITTEN) {
+    return new ConflictException("Dieses Zimmer hat im gewählten Zeitraum keine freien Plätze mehr.");
+  }
+  if (isPgError(err) && err.code === EXCLUSION_VIOLATION) {
+    return new ConflictException("Dieser Klient ist im gewählten Zeitraum bereits einem anderen Zimmer zugeordnet.");
+  }
+  return err;
+}
+
 @Injectable()
 export class BelegungService {
   constructor(private readonly db: DatabaseService) {}
@@ -50,38 +89,16 @@ export class BelegungService {
     const { mandantId, benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
-        const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
-        if (erlaubteStandorte) {
-          const { rows: zimmerRows } = await client.query("SELECT standort_id FROM zimmer WHERE id = $1", [
-            input.zimmerId,
-          ]);
-          if (zimmerRows.length === 0 || !erlaubteStandorte.includes(zimmerRows[0].standort_id)) {
-            throw new NotFoundException("Zimmer nicht gefunden.");
-          }
-        }
         if (await klientIstArchiviert(client, input.klientId)) {
           throw new BadRequestException("Dieser Klient ist archiviert und kann nicht mehr bearbeitet werden.");
         }
-
-        const { rows } = await client.query(
-          `INSERT INTO belegung (mandant_id, zimmer_id, klient_id, einzug, gebucht_von)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, zimmer_id, klient_id, einzug, auszug, auszug_geplant`,
-          [mandantId, input.zimmerId, input.klientId, input.einzug, benutzerId]
-        );
-        return zuDto(rows[0]);
+        return belegungEinfuegen(client, { mandantId, benutzerId }, input);
       });
       // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
       await regelnAnstossen(this.db);
       return ergebnis;
     } catch (err) {
-      if (isPgError(err) && err.code === KAPAZITAET_UEBERSCHRITTEN) {
-        throw new ConflictException("Dieses Zimmer hat im gewählten Zeitraum keine freien Plätze mehr.");
-      }
-      if (isPgError(err) && err.code === EXCLUSION_VIOLATION) {
-        throw new ConflictException("Dieser Klient ist im gewählten Zeitraum bereits einem anderen Zimmer zugeordnet.");
-      }
-      throw err;
+      throw belegungFehler(err);
     }
   }
 

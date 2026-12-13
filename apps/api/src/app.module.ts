@@ -11,6 +11,7 @@ import { BenutzerModule } from "./benutzer/benutzer.module";
 import { StandortModule } from "./standorte/standort.module";
 import { ZimmerModule } from "./zimmer/zimmer.module";
 import { KlientModule } from "./klienten/klient.module";
+import { AmtModule } from "./aemter/amt.module";
 import { BelegungModule } from "./belegungen/belegung.module";
 import { KassenbuchungModule } from "./kassenbuch/kassenbuchung.module";
 import { HilfeplanModule } from "./hilfeplaene/hilfeplan.module";
@@ -69,6 +70,7 @@ import { KlientExportModule } from "./klient-export/klient-export.module";
     StandortModule,
     ZimmerModule,
     KlientModule,
+    AmtModule,
     BelegungModule,
     KassenbuchungModule,
     HilfeplanModule,

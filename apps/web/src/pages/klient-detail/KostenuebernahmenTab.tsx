@@ -2,6 +2,7 @@ import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import type { KostenuebernahmeDto } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { Leerzustand } from "../../components/Leerzustand";
+import { AmtAuswahl } from "../../components/AmtAuswahl";
 import {
   IAbbrechen,
   IBeenden,
@@ -14,8 +15,10 @@ import {
 import { formatDatum } from "../../format";
 import { Datumsfeld, Zeitraumfeld } from "../../components/Datumsfeld";
 
-export function KostenuebernahmenTab({ klientId }: { klientId: string }) {
+export function KostenuebernahmenTab({ klientId, amtId: klientAmtId }: { klientId: string; amtId?: string }) {
   const [liste, setListe] = useState<KostenuebernahmeDto[]>([]);
+  // Vorbelegt mit dem Amt der Klient:in -- der haeufigste Fall.
+  const [amtId, setAmtId] = useState<string | null>(klientAmtId ?? null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
   const [beendenId, setBeendenId] = useState<string | null>(null);
@@ -30,10 +33,14 @@ export function KostenuebernahmenTab({ klientId }: { klientId: string }) {
     const formElement = e.currentTarget;
     const form = new FormData(formElement);
     const bis = String(form.get("bis") ?? "");
+    if (!amtId) {
+      setFehler("Bitte ein Amt auswählen.");
+      return;
+    }
     try {
       await api.kostenuebernahmeAnlegen({
         klientId,
-        amt: String(form.get("amt")),
+        amtId,
         von: String(form.get("von")),
         bis: bis || undefined,
       });
@@ -81,7 +88,7 @@ export function KostenuebernahmenTab({ klientId }: { klientId: string }) {
           <div className="zv-field-row">
             <div className="zv-field">
               <label htmlFor="ku-amt">Amt</label>
-              <input id="ku-amt" name="amt" required />
+              <AmtAuswahl id="ku-amt" wert={amtId} onWaehlen={(a) => setAmtId(a.id)} required />
             </div>
             <Zeitraumfeld
               von={{ id: "ku-von", name: "von", label: "Von", required: true }}
