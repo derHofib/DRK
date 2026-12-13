@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { protokollKurzfassung, type AngeheftetesProtokollEingabe, type FeldWerte, type FormularDefinition } from "@zimmerakte/shared";
 import { DatabaseService } from "../database/database.service";
+import { RechteService } from "../rechte/rechte.service";
 import { ProtokollService } from "../protokolle/protokoll.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { dateiAusBase64 } from "../common/datei";
@@ -98,8 +99,14 @@ const AUSWAHL = `
 export class TagesberichtService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly protokolle: ProtokollService
+    private readonly protokolle: ProtokollService,
+    private readonly rechte: RechteService
   ) {}
+
+  /** Schreiben, Korrigieren und Anhaengen gehoeren alle zu tagesberichte.anlegen. */
+  private darfSchreiben(): Promise<void> {
+    return this.rechte.verlange("tagesberichte", "anlegen", "Tagesberichte schreiben darf nur, wer das Recht dazu hat.");
+  }
 
   /**
    * Ohne klientId: alle Tagesberichte des Mandanten (der allgemeine
@@ -151,6 +158,7 @@ export class TagesberichtService {
     dokumente?: { base64: string; dateiname: string; mimeType: string }[];
     protokolle?: AngeheftetesProtokollEingabe[];
   }): Promise<TagesberichtDto> {
+    await this.darfSchreiben();
     const { mandantId, benutzerId } = requireTenantContext();
     // ISO-Daten sind lexikographisch vergleichbar. Hier im Service, weil jeder
     // Weg zum INSERT daran vorbei muss, nicht nur der Controller.
@@ -204,6 +212,7 @@ export class TagesberichtService {
    * ein Trigger (Migration 0069), nicht dieser Code.
    */
   async bearbeiten(tagesberichtId: string, input: { text?: string; datum?: string }): Promise<TagesberichtDto> {
+    await this.darfSchreiben();
     const { benutzerId } = requireTenantContext();
     if (input.datum !== undefined && input.datum > heuteBerlin()) {
       throw new BadRequestException("Ein Tagesbericht darf nicht in der Zukunft liegen.");
@@ -272,6 +281,7 @@ export class TagesberichtService {
     tagesberichtId: string,
     dokument: { base64: string; dateiname: string; mimeType: string }
   ): Promise<TagesberichtDto> {
+    await this.darfSchreiben();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       const klientId = await klientIdDesBerichts(client, tagesberichtId);
@@ -318,6 +328,7 @@ export class TagesberichtService {
    * 0024): das aendert nur die Zuordnungstabelle, nie den Berichtstext.
    */
   async tagHinzufuegen(tagesberichtId: string, name: string): Promise<TagesberichtDto> {
+    await this.darfSchreiben();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       const klientId = await klientIdDesBerichts(client, tagesberichtId);
@@ -333,6 +344,7 @@ export class TagesberichtService {
   }
 
   async tagEntfernen(tagesberichtId: string, tagId: string): Promise<void> {
+    await this.darfSchreiben();
     const { benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       const klientId = await klientIdDesBerichts(client, tagesberichtId);

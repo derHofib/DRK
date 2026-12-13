@@ -12,7 +12,7 @@ import * as bcrypt from "bcryptjs";
 import { Client } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
-import { raeumeKontoMitRolleAuf } from "./support/konto-mit-rolle";
+import { raeumeKontoMitRolleAuf, rolleZuweisen } from "./support/konto-mit-rolle";
 
 const TEST_PDF_BASE64 = "data:application/pdf;base64,JVBERi0xLjQKJcOkw7zDtsO4CQ==";
 const TEST_PNG_BASE64 =
@@ -56,7 +56,7 @@ describe("Tagesberichte", () => {
     );
     mandantBId = mandantBRows[0].id;
 
-    await admin.query(
+    const { rows: bereichsleitungRows } = await admin.query<{ id: string }>(
       `INSERT INTO benutzer (mandant_id, email, name, passwort_hash)
        VALUES ($1, $2, 'Bereichsleitung Test', $3) RETURNING id`,
       [mandantId, `bereichsleitung-${suffix}@beispiel.test`, passwortHash]
@@ -67,11 +67,15 @@ describe("Tagesberichte", () => {
       [mandantId, `einrichtungsleitung-s1-${suffix}@beispiel.test`, passwortHash]
     );
     const einrichtungsleitungS1Id = einrichtungsleitungRows[0].id;
-    await admin.query(
+    const { rows: bereichsleitungBRows } = await admin.query<{ id: string }>(
       `INSERT INTO benutzer (mandant_id, email, name, passwort_hash)
-       VALUES ($1, $2, 'Bereichsleitung B Test', $3)`,
+       VALUES ($1, $2, 'Bereichsleitung B Test', $3) RETURNING id`,
       [mandantBId, `bereichsleitung-b-${suffix}@beispiel.test`, passwortHash]
     );
+    // Tagesberichte schreiben und Akten lesen brauchen seit 0109 ein Recht.
+    await rolleZuweisen(admin, { mandantId, rolle: "bereichsleitung", benutzerId: bereichsleitungRows[0].id });
+    await rolleZuweisen(admin, { mandantId, rolle: "einrichtungsleitung", benutzerId: einrichtungsleitungS1Id });
+    await rolleZuweisen(admin, { mandantId: mandantBId, rolle: "bereichsleitung", benutzerId: bereichsleitungBRows[0].id });
 
     const { rows: standort1Rows } = await admin.query<{ id: string }>(
       "INSERT INTO standort (mandant_id, name, adresse) VALUES ($1, 'Standort 1', 'Str. 1') RETURNING id",

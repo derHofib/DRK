@@ -591,6 +591,7 @@ export class StandortService {
    * Oberflaeche.
    */
   async steckbrief(id: string): Promise<StandortSteckbriefDto> {
+    await this.rechte.verlange("standorte", "ansehen", "Standortseiten sieht nur, wer Standorte ansehen darf.");
     const { benutzerId } = requireTenantContext();
     const darfBearbeiten = await this.rechte.hatRecht("standorte", "bearbeiten");
     const darfVereinbarungen = await this.rechte.hatRecht("standorte", "vereinbarungen");
@@ -645,6 +646,7 @@ export class StandortService {
    * Abfragen teilen sich einen PoolClient (siehe DashboardService).
    */
   async uebersicht(id: string): Promise<StandortUebersichtDto> {
+    await this.rechte.verlange("standorte", "ansehen", "Standortseiten sieht nur, wer Standorte ansehen darf.");
     const { benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       if (!(await standortIstErlaubt(client, benutzerId, id))) {

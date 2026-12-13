@@ -41,7 +41,17 @@ export class AnwaerterService {
     private readonly rechte: RechteService
   ) {}
 
+  /**
+   * Die Warteliste ist eine Liste von Menschen mit Anfrage auf einen Platz --
+   * ansehen, eintragen und pflegen gehoeren zusammen an anwaerter.ansehen.
+   * Annehmen und Ablehnen bleiben bei anwaerter.entscheiden.
+   */
+  private darfAnsehen(): Promise<void> {
+    return this.rechte.verlange("anwaerter", "ansehen", "Die Warteliste sieht nur, wer Anfragen ansehen darf.");
+  }
+
   async findeAlle(status: AnwaerterStatus = "offen"): Promise<AnwaerterEintrag[]> {
+    await this.darfAnsehen();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(`${LISTEN_SELECT} WHERE a.status = $1 ORDER BY a.erstellt_am DESC`, [
         status,
@@ -51,6 +61,7 @@ export class AnwaerterService {
   }
 
   async findeEinen(id: string): Promise<AnwaerterEintrag> {
+    await this.darfAnsehen();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(`${LISTEN_SELECT} WHERE a.id = $1`, [id]);
       if (rows.length === 0) throw new NotFoundException("Anfrage nicht gefunden.");
@@ -67,6 +78,7 @@ export class AnwaerterService {
     anfragendeStelle?: string;
     notiz?: string;
   }): Promise<AnwaerterEintrag> {
+    await this.darfAnsehen();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(
@@ -101,6 +113,7 @@ export class AnwaerterService {
       notiz?: string;
     }
   ): Promise<AnwaerterEintrag> {
+    await this.darfAnsehen();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(
         `UPDATE anwaerter SET
@@ -134,6 +147,7 @@ export class AnwaerterService {
   }
 
   async loeschen(id: string): Promise<void> {
+    await this.darfAnsehen();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query("DELETE FROM anwaerter WHERE id = $1 AND status = 'offen' RETURNING id", [
         id,

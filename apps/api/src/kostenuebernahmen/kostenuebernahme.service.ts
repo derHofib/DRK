@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
+import { RechteService } from "../rechte/rechte.service";
 import { amtIdErmitteln, hatAmt } from "../aemter/amt-zuordnung";
 import { requireTenantContext } from "../common/tenant-context";
 import { klientIstArchiviert, klientIstErlaubt } from "../common/standort-restriction";
@@ -51,7 +52,15 @@ export function kostenuebernahmeFehler(err: unknown): unknown {
 
 @Injectable()
 export class KostenuebernahmeService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly rechte: RechteService
+  ) {}
+
+  /** Anlegen und Beenden sind dieselbe Arbeit: die Bewilligung des Amts eintragen. */
+  private darfAnlegen(): Promise<void> {
+    return this.rechte.verlange("kostenuebernahmen", "anlegen", "Kostenübernahmen darf nur eintragen, wer sie anlegen darf.");
+  }
 
   async findeAlleFuerKlient(klientId: string): Promise<KostenuebernahmeDto[]> {
     const { benutzerId } = requireTenantContext();
@@ -79,6 +88,7 @@ export class KostenuebernahmeService {
    * waere es nicht.
    */
   async anlegen(input: { klientId: string; amtId?: string; amt?: string; von: string; bis?: string }): Promise<KostenuebernahmeDto> {
+    await this.darfAnlegen();
     const { mandantId, benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
@@ -104,6 +114,7 @@ export class KostenuebernahmeService {
   }
 
   async beenden(id: string, bis: string): Promise<KostenuebernahmeDto> {
+    await this.darfAnlegen();
     const { benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
