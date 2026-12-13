@@ -180,7 +180,7 @@ export function AufgabeFormular({
   const ortName = (() => {
     const [art, id] = ort.split(":");
     if (art === "raum") return raeume.find((r) => r.id === id)?.name;
-    if (art === "zimmer") return `Zimmer ${zimmer.find((z) => z.id === id)?.nummer ?? ""}`;
+    if (art === "zimmer") return zimmer.find((z) => z.id === id)?.nummer ?? "";
     return null;
   })();
   // Wer den Topf sieht, folgt der Standort-Sicht (0084): genau die Personen
@@ -255,7 +255,7 @@ export function AufgabeFormular({
                 <optgroup label="Zimmer und Wohnungen">
                   {zimmer.map((z) => (
                     <option key={z.id} value={`zimmer:${z.id}`}>
-                      Zimmer {z.nummer}
+                      {z.nummer}
                     </option>
                   ))}
                 </optgroup>

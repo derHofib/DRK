@@ -261,7 +261,7 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
                       .filter((z) => z.standortName === s)
                       .map((z) => (
                         <option key={z.id} value={z.id}>
-                          {`Zimmer ${z.nummer}${z.kapazitaet > 1 ? ` (${freiePlaetze(z)} von ${z.kapazitaet} frei)` : ""}`}
+                          {`${z.nummer}${z.kapazitaet > 1 ? ` (${freiePlaetze(z)} von ${z.kapazitaet} frei)` : ""}`}
                         </option>
                       ))}
                   </optgroup>
@@ -360,7 +360,7 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
             <strong>{name}</strong> wird angelegt
             {gewaehltesZimmer && einzug ? (
               <>
-                {" "}und zieht am <strong>{formatDatum(einzug)}</strong> in {gewaehltesZimmer.standortName}, Zimmer {gewaehltesZimmer.nummer} ein.
+                {" "}und zieht am <strong>{formatDatum(einzug)}</strong> in {gewaehltesZimmer.standortName}, {gewaehltesZimmer.nummer} ein.
                 {mitKu && amt && (
                   <>
                     {" "}Kostenübernahme <strong>{amt.bezeichnung}</strong> ab {formatDatum(einzug)}.

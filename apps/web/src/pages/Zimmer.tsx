@@ -532,14 +532,14 @@ export function Zimmer({
           </span>
           <div className="zv-akte-titel">
             <h2>
-              {ZIMMER_ART_LABEL[z.art]} {z.nummer}
+              {z.nummer}
               <span className={`zv-pill zv-pill-${z.status}`}>
                 <StatusIcon />
                 {ZIMMERSTATUS_LABEL[z.status]}
               </span>
             </h2>
             <p className="zv-akte-meta">
-              {[z.bezeichnung, z.standortName, z.etage, `${z.bewohner.length} von ${z.kapazitaet} ${z.kapazitaet === 1 ? "Platz" : "Plätzen"} belegt`]
+              {[ZIMMER_ART_LABEL[z.art], z.bezeichnung, z.standortName, z.etage, `${z.bewohner.length} von ${z.kapazitaet} ${z.kapazitaet === 1 ? "Platz" : "Plätzen"} belegt`]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
@@ -557,7 +557,7 @@ export function Zimmer({
               <INeu />
               Aufgabe
             </button>
-            <AktionsMenue label={`Weitere Aktionen zu Zimmer ${z.nummer}`}>
+            <AktionsMenue label={`Weitere Aktionen zu ${z.nummer}`}>
               <button
                 type="button"
                 role="menuitem"
@@ -710,7 +710,7 @@ export function Zimmer({
                   }}
                 >
                   <INeu />
-                  Aufgabe zu Zimmer {z.nummer} anlegen
+                  Aufgabe zu {z.nummer} anlegen
                 </button>
               ))}
           </section>
@@ -1047,7 +1047,7 @@ export function Zimmer({
             <KlientDetail
               key={akteKlientId}
               klientId={akteKlientId}
-              zurueckText={`Zurück zu Zimmer ${ausgewaehltesZimmer.nummer}`}
+              zurueckText={`Zurück zu ${ausgewaehltesZimmer.nummer}`}
               onZurueck={() => setAkteKlientId(null)}
             />
           ) : (

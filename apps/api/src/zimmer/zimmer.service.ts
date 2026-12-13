@@ -18,6 +18,7 @@ import type {
   ZimmerSerieEingabe,
   ZimmerSerieErgebnisDto,
 } from "@zimmerakte/shared";
+import { zimmerSerieNummern } from "@zimmerakte/shared";
 import { legeInventarAn, legeMieteAn, legeZaehlerAn, schreibeAngaben, setzeMerkmale } from "./zimmer-angaben";
 
 // SQLSTATE fuer eine verletzte UNIQUE-Constraint (zimmer_standort_id_nummer_key,
@@ -317,7 +318,7 @@ export class ZimmerService {
   }
 
   /**
-   * Mehrere Zimmer mit fortlaufenden Nummern ("101 bis 108"). Nummern, die
+   * Mehrere Zimmer mit fortlaufenden Nummern ("101 bis 108", "0.001 bis 0.012"). Nummern, die
    * es schon gibt -- aktiv ODER deaktiviert --, werden uebersprungen, nicht
    * ueberschrieben. Ein deaktiviertes Zimmer holt die Oberflaeche ueber
    * reaktivieren() zurueck, damit der Belegungsverlauf an einem Zimmer bleibt.
@@ -333,8 +334,9 @@ export class ZimmerService {
       await verlangeVorlage(client, input.vorlageId);
       const angelegt: string[] = [];
       const uebersprungen: string[] = [];
-      for (let n = input.von; n <= input.bis; n++) {
-        const nummer = String(n);
+      const serie = zimmerSerieNummern(input.von, input.bis);
+      if ("fehler" in serie) throw new BadRequestException(serie.fehler);
+      for (const nummer of serie.nummern) {
         const { rows } = await client.query<{ id: string }>(
           `INSERT INTO zimmer (mandant_id, standort_id, nummer, etage, kapazitaet, art)
            VALUES ($1, $2, $3, COALESCE($4, 'EG'), COALESCE($5, 1), $6)
@@ -435,9 +437,9 @@ export class ZimmerService {
     );
     if (rows.length === 0) return;
     if (!rows[0].aktiv) {
-      throw new ConflictException(`Zimmer ${rows[0].nummer} gibt es hier schon, es ist deaktiviert. Aktivieren Sie es wieder, statt es neu anzulegen.`);
+      throw new ConflictException(`„${rows[0].nummer}“ gibt es hier schon, es ist deaktiviert. Aktivieren Sie es wieder, statt es neu anzulegen.`);
     }
-    throw new ConflictException(`Zimmer ${rows[0].nummer} gibt es in diesem Standort bereits.`);
+    throw new ConflictException(`„${rows[0].nummer}“ gibt es in diesem Standort bereits.`);
   }
 
   /**

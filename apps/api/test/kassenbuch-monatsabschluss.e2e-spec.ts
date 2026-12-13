@@ -72,7 +72,7 @@ describe("Kassenbuch: Monatsabschluss als PDF", () => {
     tokenLeitung = await login(`l-${suffix}@beispiel.test`);
     tokenS1 = await login(`m-${suffix}@beispiel.test`);
 
-    const typ = (await admin.query<{ id: string }>("SELECT id FROM kassenbuchung_typ WHERE mandant_id = $1 AND NOT ist_hzl AND aktiv LIMIT 1", [mandantId])).rows[0].id;
+    const typ = (await admin.query<{ id: string }>("SELECT id FROM kassenbuchung_typ WHERE mandant_id = $1 AND NOT ist_hzl AND aktiv AND spartopf IS NULL AND hauskonto_art_id IS NULL ORDER BY bezeichnung LIMIT 1", [mandantId])).rows[0].id;
     // Einzahlungen (positiv) brauchen keine Unterschrift.
     for (const [datum, betrag] of [["2026-07-15", 5000], ["2026-08-03", 2000], ["2026-08-20", 1500]] as const) {
       const res = await request(app.getHttpServer())

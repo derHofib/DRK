@@ -1014,7 +1014,7 @@ async function ladeQuellen(client: PoolClient, klientId: string | null, benutzer
     "klient.bezugsbetreuung": r.bezugsbetreuung ?? null,
     "belegung.standort": r.standort ?? null,
     "belegung.zimmer": r.zimmer ?? null,
-    "belegung.wohnung": r.standort ? (r.zimmer ? `${r.standort}, Zimmer ${r.zimmer}` : r.standort) : null,
+    "belegung.wohnung": r.standort ? (r.zimmer ? `${r.standort}, ${r.zimmer}` : r.standort) : null,
     "ausfuellende.name": r.ausfuellende ?? null,
     "zeit.heute": heute,
     "zeit.jetzt": jetztBerlin(),

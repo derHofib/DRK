@@ -108,7 +108,7 @@ export function AuszugGeplant({ klient, onAufgabenGeaendert }: { klient: KlientD
         <p className="zv-auszug-datum">
           <strong>{formatDatum(datum)}</strong>
           <span className="zv-pill zv-pill-offen">{wochenBis(datum)}</span>
-          <span className="zv-sub-inline">Zimmer {zimmer.nummer} bleibt bis dahin belegt.</span>
+          <span className="zv-sub-inline">{zimmer.nummer} bleibt bis dahin belegt.</span>
         </p>
       ) : (
         <p className="zv-rand-leer">Noch kein Auszug geplant. Mit einem Datum legt hecaso die Aufgaben dazu von selbst an.</p>

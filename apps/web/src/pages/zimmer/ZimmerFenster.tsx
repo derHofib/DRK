@@ -80,7 +80,7 @@ export function KlientZuweisenFenster({
   const ohneZimmer = klienten.filter((k) => k.aktuellesZimmer === null);
 
   return (
-    <Modal titel={`Klient zuweisen — Zimmer ${zimmer.nummer}`} onClose={onSchliessen}>
+    <Modal titel={`Klient zuweisen — ${zimmer.nummer}`} onClose={onSchliessen}>
       <form onSubmit={klientZuweisen}>
         <FensterFehler text={zuweisungFehler} />
         {wartelistenKlient ? (
@@ -149,7 +149,7 @@ export function WartelisteFenster({
   }
 
   return (
-    <Modal titel={`Zur Warteliste — Zimmer ${zimmer.nummer}`} onClose={onSchliessen}>
+    <Modal titel={`Zur Warteliste — ${zimmer.nummer}`} onClose={onSchliessen}>
       <form onSubmit={wartelisteHinzufuegen}>
         <FensterFehler text={wartelisteFehler} />
         <div className="zv-field">
@@ -206,7 +206,7 @@ export function AuszugFenster({
   }
 
   return (
-    <Modal titel={`Auszug eintragen — Zimmer ${zimmer.nummer}`} onClose={onSchliessen}>
+    <Modal titel={`Auszug eintragen — ${zimmer.nummer}`} onClose={onSchliessen}>
       <form onSubmit={auszugEintragen}>
         <FensterFehler text={auszugFehler} />
         <p className="zv-sub" style={{ margin: "0 0 12px" }}>
@@ -310,7 +310,7 @@ export function KapazitaetFenster({
   }
 
   return (
-    <Modal titel={`Kapazität ändern — Zimmer ${zimmer.nummer}`} onClose={onSchliessen}>
+    <Modal titel={`Kapazität ändern — ${zimmer.nummer}`} onClose={onSchliessen}>
       <form onSubmit={kapazitaetAendern}>
         <FensterFehler text={kapazitaetFehler} />
         <p className="zv-sub" style={{ marginTop: 0 }}>

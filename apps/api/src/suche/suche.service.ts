@@ -119,7 +119,7 @@ export class SucheService {
         gruppe: "klienten",
         id: r.id,
         titel: await namen.name(r.id, r.vorname, r.nachname),
-        untertitel: [r.aktenzeichen, r.zimmer_nummer ? `Zimmer ${r.zimmer_nummer}` : null, r.standort_name].filter(Boolean).join(" · "),
+        untertitel: [r.aktenzeichen, r.zimmer_nummer, r.standort_name].filter(Boolean).join(" · "),
         standortId: r.standort_id,
         betragCent: null,
       });
@@ -149,7 +149,7 @@ export class SucheService {
     return rows.map((r) => ({
       gruppe: "zimmer" as const,
       id: r.id,
-      titel: `Zimmer ${r.nummer}`,
+      titel: r.nummer,
       untertitel: r.standort_name,
       standortId: r.standort_id,
       betragCent: null,

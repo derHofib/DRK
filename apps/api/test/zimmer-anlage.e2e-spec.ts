@@ -161,6 +161,24 @@ describe("Zimmer anlegen mit Angaben", () => {
     expect(zuViele.status).toBe(400);
   });
 
+  it("freie Beschriftung: 0.001 als einzelnes Zimmer, Serie 0.009 bis 0.012 behaelt Anfang und Stellen", async () => {
+    const einzeln = await request(http()).post("/zimmer").set(als(tokenLeitung)).send({ standortId, nummer: "0.001", etage: "EG" });
+    expect(einzeln.status).toBe(201);
+    expect(einzeln.body.nummer).toBe("0.001");
+    // "0.01" ist ein anderes Zimmer als "0.001" -- Punkte und Nullen zaehlen.
+    const aehnlich = await request(http()).post("/zimmer").set(als(tokenLeitung)).send({ standortId, nummer: "0.01", etage: "EG" });
+    expect(aehnlich.status).toBe(201);
+
+    const serie = await request(http()).post("/zimmer/serie").set(als(tokenLeitung)).send({ standortId, von: "0.009", bis: "0.012" });
+    expect(serie.status).toBe(201);
+    expect(serie.body).toEqual({ angelegt: ["0.009", "0.010", "0.011", "0.012"], uebersprungen: [] });
+
+    const andererAnfang = await request(http()).post("/zimmer/serie").set(als(tokenLeitung)).send({ standortId, von: "0.001", bis: "1.005" });
+    expect(andererAnfang.status).toBe(400);
+    const ohneZahl = await request(http()).post("/zimmer/serie").set(als(tokenLeitung)).send({ standortId, von: "A", bis: "C" });
+    expect(ohneZahl.status).toBe(400);
+  });
+
   it("Wohnung: Anschrift ist Pflicht, Zaehler mit Anfangsstand und Miete in einem Schritt", async () => {
     const ohne = await request(http()).post("/zimmer").set(als(tokenLeitung)).send({ standortId, nummer: "Wohnung Mühlenweg 4", art: "wohnung" });
     expect(ohne.status).toBe(400);

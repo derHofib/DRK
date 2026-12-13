@@ -226,7 +226,7 @@ describe("Protokolle", () => {
     protokollId = res.body.id;
     expect(res.body.abgeschlossen).toBe(false);
     expect(res.body.anzeige.klient_name).toBe("Maximilian Sonnenberg");
-    expect(res.body.werte.wohnung).toBe("Lindenweg, Zimmer 12");
+    expect(res.body.werte.wohnung).toBe("Lindenweg, 12");
     expect(res.body.quellen.wohnung).toBe("festgehalten");
     expect(res.body.quellen.datum).toBe("vorschlag");
     expect(res.body.bearbeitbar).toBe(true);
@@ -254,7 +254,7 @@ describe("Protokolle", () => {
       werte: { wohnung: "Gefälscht", vorfall: true, vorfall_art: "selbstgefaehrdung", vorfall_beginn: "23:10" },
     });
     expect(ok.status).toBe(200);
-    expect(ok.body.werte.wohnung).toBe("Lindenweg, Zimmer 12");
+    expect(ok.body.werte.wohnung).toBe("Lindenweg, 12");
     expect(ok.body.werte.vorfall_art).toBe("selbstgefaehrdung");
   });
 
@@ -328,7 +328,7 @@ describe("Protokolle", () => {
     const ok = await als(leitungA).post(`/protokolle/${protokollId}/korrektur`, { werte: neu, grund: "Uhrzeit laut Dienstbuch" });
     expect(ok.status).toBe(201);
     expect(ok.body.werte.vorfall_dauer).toBe(75);
-    expect(ok.body.werte.wohnung).toBe("Lindenweg, Zimmer 12");
+    expect(ok.body.werte.wohnung).toBe("Lindenweg, 12");
 
     const historie = await als(betreuerA).get(`/protokolle/${protokollId}/historie`);
     const felder = historie.body.map((h: { feldSchluessel: string }) => h.feldSchluessel).sort();

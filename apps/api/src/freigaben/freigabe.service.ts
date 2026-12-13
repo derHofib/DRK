@@ -186,7 +186,7 @@ export class FreigabeService {
       leer({
         art: "kapazitaet",
         id: r.id,
-        titel: `Kapazität Zimmer ${r.nummer}: ${r.alte_kapazitaet} → ${r.neue_kapazitaet} Plätze`,
+        titel: `Kapazität ${r.nummer}: ${r.alte_kapazitaet} → ${r.neue_kapazitaet} Plätze`,
         meta: r.standort_name,
         beantragtAm: r.beantragt_am,
         beantragtVonName: r.beantragt_von_name,

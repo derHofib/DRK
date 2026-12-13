@@ -20,6 +20,7 @@ import {
   ZIMMER_INVENTAR_ZUSTAND_LABEL,
   ZIMMER_ZAEHLER_ART_LABEL,
   ZIMMER_ZAEHLER_EINHEIT,
+  zimmerSerieNummern,
 } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { heuteBerlin } from "../../format";
@@ -46,8 +47,6 @@ import {
 /** Sentinel-Wert im Standort-Select fuer "einen neuen Standort anlegen". */
 export const NEUER_STANDORT = "__neu__";
 
-/** Muss zu SERIE_MAX in zimmer.schemas.ts passen; der Server prueft trotzdem selbst. */
-const SERIE_MAX = 50;
 /** Wie der Trigger in migrations/0111 -- hier nur, damit niemand neun Fotos auswaehlt und acht hochlaedt. */
 const FOTOS_MAX = 8;
 
@@ -205,9 +204,11 @@ export function ZimmerFormular({
   }, [nummer, standortId, serie, zimmer]);
 
   const wohnung = art === "wohnung";
-  const vonZahl = Number(von);
-  const bisZahl = Number(bis);
-  const serieAnzahl = von && bis && Number.isInteger(vonZahl) && Number.isInteger(bisZahl) && bisZahl >= vonZahl ? bisZahl - vonZahl + 1 : 0;
+  // Dieselbe Rechnung wie in der API: Vorschau und Anlage meinen dieselben Nummern.
+  const serienVorschau = von.trim() && bis.trim() ? zimmerSerieNummern(von, bis) : null;
+  const serienNummern = serienVorschau && "nummern" in serienVorschau ? serienVorschau.nummern : [];
+  const serienFehler = serienVorschau && "fehler" in serienVorschau ? serienVorschau.fehler : null;
+  const serieAnzahl = serienNummern.length;
   const standortName = standortId === NEUER_STANDORT ? neuerStandort.name.trim() : standorte.find((s) => s.id === standortId)?.name;
 
   const sichtbareMerkmale = useMemo(
@@ -297,7 +298,7 @@ export function ZimmerFormular({
     e.preventDefault();
     setFehler(null);
     if (treffer) {
-      setFehler(treffer.aktiv ? `Zimmer ${treffer.vorhandeneNummer} gibt es an diesem Standort schon.` : `Zimmer ${treffer.vorhandeneNummer} ist deaktiviert. Bitte wieder aktivieren statt neu anlegen.`);
+      setFehler(treffer.aktiv ? `„${treffer.vorhandeneNummer}“ gibt es an diesem Standort schon.` : `„${treffer.vorhandeneNummer}“ ist deaktiviert. Bitte wieder aktivieren statt neu anlegen.`);
       return;
     }
     setSpeichert(true);
@@ -314,13 +315,12 @@ export function ZimmerFormular({
         return;
       }
       if (serie) {
-        if (!serieAnzahl) throw new Error("Bitte „von“ und „bis“ als ganze Zahlen angeben, „bis“ nicht kleiner als „von“.");
-        if (serieAnzahl > SERIE_MAX) throw new Error(`Höchstens ${SERIE_MAX} Zimmer auf einmal.`);
+        if (!serieAnzahl) throw new Error(serienFehler ?? "Bitte „von“ und „bis“ angeben, z. B. 101 bis 112 oder 0.001 bis 0.012.");
         const ergebnis = await api.zimmerSerie({
           ...gemeinsam,
           standortId: await zielStandort(),
-          von: vonZahl,
-          bis: bisZahl,
+          von: von.trim(),
+          bis: bis.trim(),
           etage: etage.trim() || undefined,
           kapazitaet: Number(kapazitaet) || 1,
           inventar: inventarEingabe(),
@@ -355,7 +355,7 @@ export function ZimmerFormular({
         }
       }
       if (fehlgeschlagen.length) {
-        setFehler(`Zimmer ${neu.nummer} ist angelegt, aber ${fehlgeschlagen.length === 1 ? "ein Foto" : `${fehlgeschlagen.length} Fotos`} ließ sich nicht hochladen (${fehlgeschlagen.join(", ")}). Im Steckbrief erneut versuchen.`);
+        setFehler(`${neu.nummer} ist angelegt, aber ${fehlgeschlagen.length === 1 ? "ein Foto" : `${fehlgeschlagen.length} Fotos`} ließ sich nicht hochladen (${fehlgeschlagen.join(", ")}). Im Steckbrief erneut versuchen.`);
         setSerienErgebnis({ angelegt: [neu.nummer], uebersprungen: [] });
         return;
       }
@@ -382,7 +382,7 @@ export function ZimmerFormular({
 
   if (serienErgebnis) {
     return (
-      <Modal titel={serie ? "Zimmer angelegt" : `Zimmer ${serienErgebnis.angelegt[0]} angelegt`} onClose={() => onGespeichert(null)}>
+      <Modal titel={serie ? "Zimmer angelegt" : `${serienErgebnis.angelegt[0]} angelegt`} onClose={() => onGespeichert(null)}>
         {fehler && (
           <div className="zv-hinweis zv-hinweis-fehler" role="alert">
             <IFehler />
@@ -415,7 +415,7 @@ export function ZimmerFormular({
     );
   }
 
-  const titel = bearbeiten ? `Zimmer ${zimmer.nummer} bearbeiten` : "Neues Zimmer";
+  const titel = bearbeiten ? `${zimmer.nummer} bearbeiten` : "Neues Zimmer";
 
   return (
     <Modal titel={titel} onClose={onSchliessen}>
@@ -499,20 +499,38 @@ export function ZimmerFormular({
         </div>
 
         {serie ? (
-          <div className="zv-field-row">
-            <div className="zv-field">
-              <label htmlFor="zf-von">Nummern von</label>
-              <input id="zf-von" value={von} onChange={(e) => setVon(e.target.value)} inputMode="numeric" pattern="[0-9]+" placeholder="z. B. 101" required />
+          <>
+            <div className="zv-field-row">
+              <div className="zv-field">
+                <label htmlFor="zf-von">Beschriftung von</label>
+                <input id="zf-von" value={von} onChange={(e) => setVon(e.target.value)} placeholder="z. B. 0.001" required aria-describedby="zf-serie-hinweis" />
+              </div>
+              <div className="zv-field">
+                <label htmlFor="zf-bis">bis</label>
+                <input id="zf-bis" value={bis} onChange={(e) => setBis(e.target.value)} placeholder="z. B. 0.012" required aria-describedby="zf-serie-hinweis" />
+              </div>
             </div>
-            <div className="zv-field">
-              <label htmlFor="zf-bis">bis</label>
-              <input id="zf-bis" value={bis} onChange={(e) => setBis(e.target.value)} inputMode="numeric" pattern="[0-9]+" placeholder="z. B. 112" required />
-            </div>
-          </div>
+            <p id="zf-serie-hinweis" className="zv-sub">
+              Gezählt wird die Zahl am Ende, der Anfang bleibt: 0.001 bis 0.012 ergibt 0.001, 0.002 … 0.012.
+            </p>
+          </>
         ) : (
           <div className="zv-field">
-            <label htmlFor="zf-nummer">{wohnung ? "Nummer oder Kurzname" : "Zimmernummer"}</label>
-            <input id="zf-nummer" value={nummer} onChange={(e) => setNummer(e.target.value)} placeholder="z. B. 101" required autoFocus={standortId !== NEUER_STANDORT} aria-describedby={treffer ? "zf-nummer-treffer" : undefined} aria-invalid={treffer ? true : undefined} />
+            <label htmlFor="zf-nummer">Beschriftung</label>
+            <input
+              id="zf-nummer"
+              value={nummer}
+              onChange={(e) => setNummer(e.target.value)}
+              maxLength={80}
+              placeholder={wohnung ? "z. B. Whg. 3 oder Mühlenweg 4" : "z. B. 0.001 oder 101"}
+              required
+              autoFocus={standortId !== NEUER_STANDORT}
+              aria-describedby={treffer ? "zf-nummer-hinweis zf-nummer-treffer" : "zf-nummer-hinweis"}
+              aria-invalid={treffer ? true : undefined}
+            />
+            <p id="zf-nummer-hinweis" className="zv-sub">
+              Steht genau so in Listen, Raumplan und Akte, ohne „Zimmer“ davor.
+            </p>
           </div>
         )}
         {treffer && (
@@ -520,10 +538,10 @@ export function ZimmerFormular({
             <IInfo />
             <span>
               {treffer.aktiv ? (
-                <>Zimmer {treffer.vorhandeneNummer} gibt es an diesem Standort schon.</>
+                <>„{treffer.vorhandeneNummer}“ gibt es an diesem Standort schon.</>
               ) : (
                 <>
-                  Zimmer {treffer.vorhandeneNummer} gab es hier schon; es ist deaktiviert. Wieder aktivieren behält seine Belegungen und Aufgaben.
+                  „{treffer.vorhandeneNummer}“ gab es hier schon; es ist deaktiviert. Wieder aktivieren behält seine Belegungen und Aufgaben.
                 </>
               )}
             </span>
@@ -828,18 +846,16 @@ export function ZimmerFormular({
                     {serieAnzahl} {ZIMMER_ART_LABEL[art]}
                     {serieAnzahl === 1 ? "" : art === "zimmer" ? "" : "s"}
                   </strong>{" "}
-                  ({von}–{bis}) {standortName ? <>in {standortName}</> : null}
-                  {etage.trim() ? <>, {etage.trim()}</> : null}
-                  {serieAnzahl > SERIE_MAX ? <>. Höchstens {SERIE_MAX} auf einmal.</> : <>. Vorhandene Nummern werden übersprungen.</>}
+                  ({serienNummern[0]}
+                  {serieAnzahl > 1 ? <> bis {serienNummern[serieAnzahl - 1]}</> : null}) {standortName ? <>in {standortName}</> : null}
+                  {etage.trim() ? <>, {etage.trim()}</> : null}. Vorhandene Nummern werden übersprungen.
                 </>
               ) : (
-                <>Nummernbereich eingeben, z. B. 101 bis 112.</>
+                <>{serienFehler ?? "Bereich eingeben, z. B. 101 bis 112 oder 0.001 bis 0.012."}</>
               )
             ) : (
               <>
-                <strong>
-                  {ZIMMER_ART_LABEL[art]} {nummer.trim() || "…"}
-                </strong>{" "}
+                <strong>{nummer.trim() || "…"}</strong> ({ZIMMER_ART_LABEL[art]}){" "}
                 {standortName ? <>in {standortName}</> : null}
                 {etage.trim() ? <>, {etage.trim()}</> : null}, {Number(kapazitaet) === 1 ? "1 Platz" : `${Number(kapazitaet) || 1} Plätze`}
                 {merkmalIds.length > 0 ? <>, {merkmalIds.length} {merkmalIds.length === 1 ? "Merkmal" : "Merkmale"}</> : null}

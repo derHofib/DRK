@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ZIMMER_SERIE_MAX, zimmerSerieNummern } from "@zimmerakte/shared";
 
 /**
  * Eingaben rund um die Zimmer-Angaben (migrations/0110, 0111). Die Grenzen
@@ -64,21 +65,25 @@ export const anlegenSchema = angabenSchema.extend({
   vorlageId: z.uuid().nullable().optional(),
 });
 
-/** Hoechstens 50 Zimmer auf einmal -- ein Haus, kein Tippfehler mit 10.000 Zimmern. */
-export const SERIE_MAX = 50;
+export const SERIE_MAX = ZIMMER_SERIE_MAX;
+
+// Zahl bleibt erlaubt: aeltere App-Staende schicken von/bis als Zahl.
+const serienGrenze = z.union([z.string().trim().min(1).max(80), z.number().int().min(0).max(99999).transform(String)]);
 
 export const serieSchema = angabenSchema
   .extend({
     standortId: z.uuid(),
-    von: z.number().int().min(0).max(99999),
-    bis: z.number().int().min(0).max(99999),
+    von: serienGrenze,
+    bis: serienGrenze,
     etage: z.string().trim().min(1).max(40).optional(),
     kapazitaet: kapazitaetSchema.optional(),
     inventar: z.array(inventarEingabeSchema).max(100).optional(),
     vorlageId: z.uuid().nullable().optional(),
   })
-  .refine((s) => s.bis >= s.von, { message: "„bis“ muss größer oder gleich „von“ sein." })
-  .refine((s) => s.bis - s.von < SERIE_MAX, { message: `Höchstens ${SERIE_MAX} Zimmer auf einmal.` });
+  .superRefine((s, ctx) => {
+    const r = zimmerSerieNummern(s.von, s.bis);
+    if ("fehler" in r) ctx.addIssue({ code: "custom", path: ["bis"], message: r.fehler });
+  });
 
 // anschrift: eigene Wohnanschrift (Einzelwohnen, Migration 0079). Weglassen
 // = unveraendert, leer oder null = es gilt wieder die Anschrift des Standorts.

@@ -520,7 +520,7 @@ function Raumgrundriss({
     ...etage.zimmer.map((z) => ({
       art: "zimmer" as const,
       id: z.id,
-      titel: `Zimmer ${z.nummer}`,
+      titel: z.nummer,
       sub: z.bewohner.length === 0 ? "frei" : `${z.bewohner.length} / ${z.kapazitaet}`,
     })),
     ...etage.raeume.map((r) => ({ art: "raum" as const, id: r.id, titel: r.name, sub: "Gemeinschaft" })),
@@ -852,7 +852,7 @@ function ZimmerDetail({
   const fruehere = verlauf.filter((v) => !v.istAktuell && !v.geplant);
   return (
     <div>
-      <h2 style={{ margin: 0 }}>Zimmer {zimmer.nummer}</h2>
+      <h2 style={{ margin: 0 }}>{zimmer.nummer}</h2>
       <p className="zv-sub" style={{ margin: "2px 0 var(--zv-space-4)" }}>
         {standort} · {etage}
       </p>
@@ -960,7 +960,7 @@ function ZimmerDetail({
       {aufgabeOffen && (
         <form onSubmit={aufgabeAnlegen} style={{ marginTop: "var(--zv-space-4)" }}>
           <div className="zv-field">
-            <label htmlFor="zimmer-aufgabe-titel">Aufgabe für Zimmer {zimmer.nummer}</label>
+            <label htmlFor="zimmer-aufgabe-titel">Aufgabe für {zimmer.nummer}</label>
             <input
               id="zimmer-aufgabe-titel"
               value={aufgabeTitel}

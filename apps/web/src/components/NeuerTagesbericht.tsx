@@ -118,7 +118,7 @@ export function NeuerTagesberichtFenster({
                 {klienten.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.vorname} {k.nachname}
-                    {k.aktuellesZimmer ? ` · ${k.aktuellesZimmer.standortName}, Zimmer ${k.aktuellesZimmer.nummer}` : ""}
+                    {k.aktuellesZimmer ? ` · ${k.aktuellesZimmer.standortName}, ${k.aktuellesZimmer.nummer}` : ""}
                   </option>
                 ))}
               </select>
