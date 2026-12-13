@@ -1,0 +1,4 @@
+# hecaso ist eine interne Fachanwendung mit Anmeldung. Nichts davon gehoert
+# in einen Suchindex.
+User-agent: *
+Disallow: /

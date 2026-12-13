@@ -1,14 +1,15 @@
 import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
 import { z } from "zod";
+import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
 import { Authenticated } from "../common/authenticated.decorator";
 import { BenutzerService } from "./benutzer.service";
 
 const anlegenSchema = z.object({
   name: z.string().min(1),
   email: z.email(),
-  // Mindestlaenge wie bei jedem neu vergebenen Passwort -- die eigentliche
+  // Mindestlaenge wie bei jedem neu vergebenen Passwort (PASSWORT_MIN_LAENGE) -- die eigentliche
   // Staerkepruefung bleibt der Person ueberlassen, die es einrichtet.
-  passwort: z.string().min(8),
+  passwort: z.string().min(PASSWORT_MIN_LAENGE),
 });
 
 const standorteSetzenSchema = z.object({

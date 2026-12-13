@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useState } from "react";
 import { IBestaetigen, IErfolg, IFehler } from "./icons";
 import { MarkenZeichen } from "./MarkenZeichen";
 import { PasswortEingabe } from "./PasswortEingabe";
+import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
 
 export const LINK_UNGUELTIG =
   "Der Link ist ungültig oder abgelaufen. Bitte fordere bei deiner Betreuung einen neuen Link an.";
@@ -83,7 +84,7 @@ export function PasswortFestlegen({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setFehler(null);
-    if (texte.zuKurz && neuesPasswort.length < 8) {
+    if (texte.zuKurz && neuesPasswort.length < PASSWORT_MIN_LAENGE) {
       setFehler(texte.zuKurz);
       return;
     }
@@ -123,7 +124,7 @@ export function PasswortFestlegen({
               value={neuesPasswort}
               onChange={(e) => setNeuesPasswort(e.target.value)}
               autoComplete="new-password"
-              minLength={8}
+              minLength={PASSWORT_MIN_LAENGE}
               autoFocus
               required
             />
@@ -137,7 +138,7 @@ export function PasswortFestlegen({
               value={wiederholung}
               onChange={(e) => setWiederholung(e.target.value)}
               autoComplete="new-password"
-              minLength={8}
+              minLength={PASSWORT_MIN_LAENGE}
               required
             />
           </div>

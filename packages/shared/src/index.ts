@@ -3319,7 +3319,7 @@ export function formatMinutenAlsStunden(minuten: number): string {
   return `${vorzeichen}${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} h`;
 }
 
-// ===========================================================================
+// ====================================================================
 // Formular-Baukasten (Protokolle, migrations/0075)
 // ===========================================================================
 //
@@ -7206,3 +7206,14 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
   const rang = { gleich: 0, schreibweise: 1, aehnlich: 2 } as const;
   return treffer.sort((a, b) => rang[a.grund] - rang[b.grund] || b.amt.anzahlKlienten - a.amt.anzahlKlienten);
 }
+=======
+/**
+ * Mindestlaenge fuer jedes NEU vergebene Passwort (Pentest 13.12.2026, N4).
+ * Laenge statt Zeichenklassen-Regeln: sie bringt nachweislich mehr und
+ * zwingt niemanden zu "Passwort1!" (BSI ORP.4, NIST SP 800-63B).
+ * Bestehende Passwoerter gelten weiter -- die Anmeldung prueft die Laenge
+ * nicht, die Regel greift beim naechsten Aendern oder Zuruecksetzen. Ein
+ * erzwungener Wechsel aller Konten waere mehr Last als Gewinn.
+ * Server und Oberflaeche lesen denselben Wert.
+ */
+export const PASSWORT_MIN_LAENGE = 12;

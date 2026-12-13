@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { TotpEinrichtenResponse } from "@zimmerakte/shared";
+import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import {
   I2faAus,
@@ -65,7 +66,7 @@ function PasswortAendern() {
         </div>
         <div className="zv-field">
           <label>Neues Passwort</label>
-          <input name="neuesPasswort" type="password" autoComplete="new-password" minLength={8} required />
+          <input name="neuesPasswort" type="password" autoComplete="new-password" minLength={PASSWORT_MIN_LAENGE} required />
         </div>
         <button className="zv-btn" type="submit" disabled={wirdGespeichert}>
           <ISpeichern />

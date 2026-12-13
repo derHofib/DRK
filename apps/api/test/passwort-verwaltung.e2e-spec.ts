@@ -285,7 +285,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
       const res = await request(app.getHttpServer())
         .post("/auth/passwort-reset/einloesen")
-        .send({ token, neuesPasswort: "zu spaet" });
+        .send({ token, neuesPasswort: "zu spaet eingeloest" });
       expect(res.status).toBe(401);
     });
 

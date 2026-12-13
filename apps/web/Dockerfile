@@ -27,5 +27,8 @@ RUN pnpm --filter @zimmerakte/web build
 FROM nginx:1.30-alpine AS runtime
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+# Nicht nach conf.d: alles dort bindet nginx auf http-Ebene ein. Die Datei
+# wird gezielt in den Locations eingebunden (siehe ihr Kopfkommentar).
+COPY apps/web/sicherheit-header.conf /etc/nginx/sicherheit-header.conf
 
 EXPOSE 80
