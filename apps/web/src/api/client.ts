@@ -116,7 +116,12 @@ import type {
   AufgabePrioritaet,
   AufgabeWiederholung,
   BelegungsverlaufEintragDto,
+  BenutzerAehnlichDto,
+  BenutzerAngelegtDto,
   BenutzerListEintragDto,
+  EinladungDto,
+  EinladungInfoDto,
+  EinladungTotpDto,
   DashboardDto,
   StartseiteDto,
   StartseiteDatenDto,
@@ -697,6 +702,15 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ aktuellesPasswort, neuesPasswort }),
     }),
+  einladungInfo: (token: string) =>
+    request<EinladungInfoDto>("/auth/einladung/info", { method: "POST", body: JSON.stringify({ token }) }),
+  einladungTotp: (token: string) =>
+    request<EinladungTotpDto>("/auth/einladung/totp", { method: "POST", body: JSON.stringify({ token }) }),
+  einladungAnnehmen: (token: string, neuesPasswort: string, totp?: { secret: string; code: string }) =>
+    request<{ traegerKennung: string; email: string }>("/auth/einladung/annehmen", {
+      method: "POST",
+      body: JSON.stringify({ token, neuesPasswort, totp }),
+    }),
   passwortResetEinloesen: (token: string, neuesPasswort: string) =>
     request<{ ok: true }>("/auth/passwort-reset/einloesen", {
       method: "POST",
@@ -714,6 +728,8 @@ export const api = {
     request<MandantDto>("/mandant/me/klient-loeschfrist", { method: "PATCH", body: JSON.stringify({ tage }) }),
   mandantRueckmeldungWeitergabeSetzen: (aktiv: boolean) =>
     request<MandantDto>("/mandant/me/rueckmeldung-weitergabe", { method: "PATCH", body: JSON.stringify({ aktiv }) }),
+  mandantEinladung2faPflichtSetzen: (aktiv: boolean) =>
+    request<MandantDto>("/mandant/me/einladung-2fa-pflicht", { method: "PATCH", body: JSON.stringify({ aktiv }) }),
   protokolleRechte: () => request<ProtokolleRechteDto>("/protokolle/rechte"),
   formulare: () => request<FormularVerwaltungDto[]>("/formulare"),
   formular: (id: string) => request<FormularDetailDto>(`/formulare/${id}`),
@@ -867,8 +883,17 @@ export const api = {
   standortSichtVorschau: () => request<StandortSichtVorschauDto>("/benutzer/standort-sicht/vorschau"),
   standortRegelSetzen: (ausRang: boolean) =>
     request<StandortSichtVorschauDto>("/benutzer/standort-sicht/regel", { method: "PUT", body: JSON.stringify({ ausRang }) }),
-  benutzerAnlegen: (payload: { name: string; email: string; passwort: string }) =>
-    request<BenutzerListEintragDto>("/benutzer", { method: "POST", body: JSON.stringify(payload) }),
+  // Kein Initialpasswort mehr (Migration 0105): die Antwort traegt einmalig den Einladungslink.
+  benutzerAnlegen: (payload: { name: string; email: string; einladen: boolean }) =>
+    request<BenutzerAngelegtDto>("/benutzer", { method: "POST", body: JSON.stringify(payload) }),
+  benutzerAehnlich: (name: string, email: string) =>
+    request<BenutzerAehnlichDto[]>(`/benutzer/aehnlich?name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`),
+  einladungErneuern: (benutzerId: string) => request<EinladungDto>(`/benutzer/${benutzerId}/einladung`, { method: "POST" }),
+  einladungZurueckziehen: (benutzerId: string) => request<void>(`/benutzer/${benutzerId}/einladung`, { method: "DELETE" }),
+  benutzerEmailKorrigieren: (benutzerId: string, email: string) =>
+    request<{ id: string; email: string }>(`/benutzer/${benutzerId}/email`, { method: "PATCH", body: JSON.stringify({ email }) }),
+  benutzerReaktivierenMitEinladung: (benutzerId: string) =>
+    request<BenutzerAngelegtDto>(`/benutzer/${benutzerId}/reaktivieren`, { method: "POST" }),
   passwortResetErstellen: (benutzerId: string) =>
     request<{ token: string; laeuftAbAm: string }>(`/benutzer/${benutzerId}/passwort-reset`, { method: "POST" }),
   benutzerAktivSetzen: (benutzerId: string, aktiv: boolean) =>

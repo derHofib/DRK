@@ -87,7 +87,7 @@ const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof Einstel
   { wert: "erscheinungsbild", label: "Erscheinungsbild", icon: ITraeger, recht: "erscheinungsbild", beschreibung: "Trägerfarbe und Grundfarbe des dunklen Designs." },
   // Wer die Traegerfarbe pflegt, pflegt auch Logos und Angaben (gleiches Recht im Service).
   { wert: "dokumente", label: "Angaben für Dokumente", icon: IDokument, recht: "erscheinungsbild", beschreibung: "Logos und Trägerangaben, die PDF-Exporte verwenden können." },
-  { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Fristen, nach denen Daten endgültig gelöscht werden." },
+  { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Löschfristen und Zwei-Faktor-Anmeldung für neue Konten." },
   { wert: "stunden", label: "Stunden", icon: IStunden, recht: "stunden", beschreibung: "Ob Kalendertermine als Betreuungszeit gebucht werden dürfen." },
   { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit, recht: "arbeitszeit", beschreibung: "Regelwerk (Tarif, Betriebsvereinbarung), Dienstarten und Angaben für den Lohnexport." },
   { wert: "kassenbuch", label: "Kassenbuch", icon: IKassenbuch, recht: "kassenbuchUebernahme", beschreibung: "Spartopf-Freigabe, Startwerte und Import aus dem Vorsystem." },
@@ -301,6 +301,7 @@ export function Einstellungen({
           <div className="zv-einstellungen-raster">
             <ChatLoeschfrist mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />
             <KlientLoeschfrist mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />
+            <Einladung2faPflicht mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />
           </div>
         )}
         {aktuell.wert === "arbeitszeit" && azRechte && <ArbeitszeitEinstellungen rechte={azRechte} />}
@@ -1135,6 +1136,55 @@ function RueckmeldungWeitergabe({
       <label className="zv-checkbox-zeile">
         <input type="checkbox" checked={mandant.rueckmeldungWeitergabe} disabled={speichert} onChange={(e) => umschalten(e.target.checked)} />
         Freigegebene Rückmeldungen an den Hersteller weitergeben
+      </label>
+    </section>
+  );
+}
+
+/**
+ * Zwei-Faktor-Pflicht beim Annehmen einer Einladung (Migration 0105). Unter
+ * Datenschutz, weil es um den Schutz der Sozialdaten gegen ein erratenes
+ * Passwort geht -- gleiches Recht wie die Loeschfristen.
+ */
+function Einladung2faPflicht({
+  mandant,
+  onMandantAktualisiert,
+}: {
+  mandant: MandantDto;
+  onMandantAktualisiert: (m: MandantDto) => void;
+}) {
+  const [speichert, setSpeichert] = useState(false);
+  const [fehler, setFehler] = useState<string | null>(null);
+
+  async function umschalten(aktiv: boolean) {
+    if (speichert) return;
+    setSpeichert(true);
+    setFehler(null);
+    try {
+      onMandantAktualisiert(await api.mandantEinladung2faPflichtSetzen(aktiv));
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Speichern fehlgeschlagen.");
+    } finally {
+      setSpeichert(false);
+    }
+  }
+
+  return (
+    <section className="zv-einstellungen-abschnitt">
+      <h3>Zwei-Faktor-Anmeldung für neue Konten</h3>
+      <p className="zv-sub">
+        Neue Mitarbeitende legen ihr Passwort über einen Einladungslink selbst fest. Ist der Haken gesetzt, richten sie
+        dabei gleich die Bestätigung per Authenticator-App ein. Bestehende Konten betrifft das nicht.
+      </p>
+      {fehler && (
+        <div className="zv-hinweis zv-hinweis-fehler">
+          <IFehler />
+          {fehler}
+        </div>
+      )}
+      <label className="zv-checkbox-zeile">
+        <input type="checkbox" checked={mandant.einladung2faPflicht} disabled={speichert} onChange={(e) => umschalten(e.target.checked)} />
+        Beim Annehmen der Einladung Zwei-Faktor-Anmeldung verlangen
       </label>
     </section>
   );

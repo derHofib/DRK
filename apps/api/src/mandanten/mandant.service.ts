@@ -13,10 +13,11 @@ interface MandantZeile {
   rueckmeldungWeitergabe: boolean;
   terminStundenErlaubt: boolean;
   terminStundenVorauswahl: boolean;
+  einladung2faPflicht: boolean;
 }
 
 const MANDANT_SPALTEN =
-  'id, name, slug, akzentfarbe, dunkel_grundfarbe AS "dunkelGrundfarbe", chat_loeschfrist_tage AS "chatLoeschfristTage", klient_loeschfrist_tage AS "klientLoeschfristTage", rueckmeldung_weitergabe AS "rueckmeldungWeitergabe", termin_stunden_erlaubt AS "terminStundenErlaubt", termin_stunden_vorauswahl AS "terminStundenVorauswahl"';
+  'id, name, slug, akzentfarbe, dunkel_grundfarbe AS "dunkelGrundfarbe", chat_loeschfrist_tage AS "chatLoeschfristTage", klient_loeschfrist_tage AS "klientLoeschfristTage", rueckmeldung_weitergabe AS "rueckmeldungWeitergabe", termin_stunden_erlaubt AS "terminStundenErlaubt", termin_stunden_vorauswahl AS "terminStundenVorauswahl", einladung_2fa_pflicht AS "einladung2faPflicht"';
 
 /** Partielles Update -- mindestens ein Feld ist gesetzt, siehe Controller. */
 interface ErscheinungsbildPatch {
@@ -182,6 +183,25 @@ export class MandantService {
       const { rows } = await client.query<MandantZeile>(
         `UPDATE mandant SET rueckmeldung_weitergabe = $1 RETURNING ${MANDANT_SPALTEN}`,
         [aktiv]
+      );
+      return rows[0] ?? null;
+    });
+  }
+
+  /**
+   * Ob neue Konten beim Annehmen der Einladung 2FA einrichten muessen
+   * (migrations/0105). Gleiches Recht wie die anderen Datenschutz-Schalter:
+   * es geht darum, wie gut Sozialdaten gegen ein erratenes Passwort
+   * geschuetzt sind. Bestehende Konten betrifft der Schalter nicht.
+   */
+  async setzeEinladung2faPflicht(an: boolean) {
+    if (!(await this.rechte.hatRecht("mandanten", "datenschutz-bearbeiten"))) {
+      throw new ForbiddenException("Nur die Leitung darf die Zwei-Faktor-Pflicht für neue Konten ändern.");
+    }
+    return this.db.withTenant(async (client) => {
+      const { rows } = await client.query<MandantZeile>(
+        `UPDATE mandant SET einladung_2fa_pflicht = $1 RETURNING ${MANDANT_SPALTEN}`,
+        [an]
       );
       return rows[0] ?? null;
     });
