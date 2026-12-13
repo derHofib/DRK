@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import * as bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
@@ -7,7 +6,7 @@ import { neuerResetToken, resetTokenHash } from "../common/reset-token";
 import { isPgError } from "../common/pg-error";
 import { ermittleErlaubteStandortIds } from "../common/standort-restriction";
 import { ladeStandortSicht, siehtWeniger } from "../common/standort-sicht";
-import type { MitarbeiterZustaendigKurzDto, MitarbeiterZustaendigkeitDto, StandortSichtDto, StandortSichtVorschauDto } from "@zimmerakte/shared";
+import type { BenutzerAehnlichDto, BenutzerAngelegtDto, BenutzerZugang, EinladungDto, MitarbeiterZustaendigKurzDto, MitarbeiterZustaendigkeitDto, StandortSichtDto, StandortSichtVorschauDto } from "@zimmerakte/shared";
 import { ladeZustaendigKurz, ladeZustaendigkeit } from "./zustaendigkeit";
 import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
@@ -17,6 +16,28 @@ import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 // muendlich, ...) weiterzugeben, kurz genug, dass ein liegengelassener,
 // nicht eingeloester Link kein dauerhaftes Risiko bleibt.
 const RESET_GUELTIGKEIT_MINUTEN = 30;
+
+// Einladung (Konzept mitarbeiter-anlage, 13.12.2026): 7 Tage. 30 Minuten wie
+// beim Reset reichen nicht, wenn zwischen Vertrag und erstem Arbeitstag ein
+// Wochenende liegt; laenger bliebe ein ungenutzter Link zu lange gueltig.
+const EINLADUNG_GUELTIGKEIT_TAGE = 7;
+
+/**
+ * Vergleichsschluessel fuer Namen (gleiche Regel wie bei den Aemtern):
+ * Gross/klein, Leerzeichen, Satzzeichen und ae/oe/ue/ss zaehlen nicht. So
+ * findet "mira  hoffmann" auch "Mira Hoffmann".
+ */
+export function nameSchluessel(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
 
 export interface BenutzerListEintrag {
   id: string;
@@ -33,6 +54,15 @@ export interface BenutzerListEintrag {
   sicht: StandortSichtDto;
   zustaendig: MitarbeiterZustaendigKurzDto;
   bildVersion: string | null;
+  zugang: BenutzerZugang;
+  einladungBis: string | null;
+}
+
+function zugangAus(hatPasswort: boolean, bis: Date | null): { zugang: BenutzerZugang; einladungBis: string | null } {
+  if (hatPasswort) return { zugang: "aktiv", einladungBis: null };
+  if (!bis) return { zugang: "nicht_eingeladen", einladungBis: null };
+  if (bis.getTime() > Date.now()) return { zugang: "eingeladen", einladungBis: bis.toISOString() };
+  return { zugang: "einladung_abgelaufen", einladungBis: null };
 }
 
 // SQLSTATE fuer eine verletzte UNIQUE-Constraint (benutzer_mandant_id_email_key,
@@ -41,6 +71,8 @@ export interface BenutzerListEintrag {
 const UNIQUE_VIOLATION = "23505";
 // RAISE EXCEPTION ohne eigenen SQLSTATE (benutzer_vollzugriff_schutz, 0050).
 const RAISE_EXCEPTION = "P0001";
+// benutzer_email_nur_eingeladen (0105) meldet sich mit check_violation.
+const CHECK_VIOLATION = "23514";
 
 // Dieselbe Position (z. B. "Mitarbeiter") gibt es je Organisationseinheit,
 // und wer in mehreren Einheiten sitzt, hat mehrere Besetzungen davon. Fuer
@@ -81,6 +113,8 @@ export class BenutzerService {
         bild_version: string | null;
         standort_ids: string[];
         positionen: { positionId: string; titel: string; accountTypName: string }[];
+        hat_passwort: boolean;
+        einladung_bis: Date | null;
       }>(
         // farb_index: Position in der Anlagereihenfolge ALLER Konten des
         // Traegers -- daraus leitet die Oberflaeche die Personenfarbe ab
@@ -89,6 +123,8 @@ export class BenutzerService {
         // niemandes Farbe verschiebt. Deaktivierte Konten bleiben in der
         // Zaehlung (sie werden nie geloescht), also bleibt die Folge stabil.
         `SELECT b.id, b.email, b.name, b.aktiv,
+                b.passwort_hash IS NOT NULL AS hat_passwort,
+                ein.bis AS einladung_bis,
                 (row_number() OVER (ORDER BY b.erstellt_am, b.id) - 1) AS farb_index,
                 left(bp.inhalt_hash, 12) AS bild_version,
                 COALESCE(array_agg(DISTINCT bs.standort_id) FILTER (WHERE bs.standort_id IS NOT NULL), '{}') AS standort_ids,
@@ -98,6 +134,13 @@ export class BenutzerService {
                   '[]'
                 ) AS positionen
          FROM benutzer b
+         -- Offene Einladung (0105): der juengste nicht entwertete Link. Ob er
+         -- noch gilt, entscheidet unten der Vergleich mit jetzt -- abgeleitet,
+         -- nicht gespeichert.
+         LEFT JOIN LATERAL (
+           SELECT max(t.laeuft_ab_am) AS bis FROM benutzer_reset_token t
+           WHERE t.benutzer_id = b.id AND t.zweck = 'einladung' AND t.eingeloest_am IS NULL
+         ) ein ON b.passwort_hash IS NULL
          LEFT JOIN benutzer_profilbild bp ON bp.benutzer_id = b.id
          LEFT JOIN benutzer_standort bs ON bs.benutzer_id = b.id
          LEFT JOIN org_position_besetzung pb ON pb.benutzer_id = b.id
@@ -105,7 +148,7 @@ export class BenutzerService {
                 AND (pb.gueltig_bis IS NULL OR pb.gueltig_bis >= CURRENT_DATE)
          LEFT JOIN org_position p ON p.id = pb.position_id AND p.aktiv
          LEFT JOIN account_typ a ON a.id = p.account_typ_id
-         GROUP BY b.id, b.email, b.name, b.aktiv, b.erstellt_am, bp.inhalt_hash
+         GROUP BY b.id, b.email, b.name, b.aktiv, b.erstellt_am, bp.inhalt_hash, ein.bis
          ORDER BY b.name`
       );
       // Wo die Person laut Rang arbeitet: Heimat-Einheit, weitere Einheiten und
@@ -141,6 +184,7 @@ export class BenutzerService {
         positionen: eindeutigePositionen(r.positionen),
         zustaendig: zustaendigJeBenutzer.get(r.id) ?? { bezugsklienten: 0, vertritt: [], wirdVertretenVon: [] },
         bildVersion: r.bild_version,
+        ...zugangAus(r.hat_passwort, r.einladung_bis),
       }));
     });
   }
@@ -174,22 +218,38 @@ export class BenutzerService {
     return ergebnis;
   }
 
-  async anlegen(input: { name: string; email: string; passwort: string }) {
+  /**
+   * Neues Konto OHNE Passwort (Migration 0105): die Person legt es ueber den
+   * Einladungslink selbst fest. Die anlegende Leitung kennt es damit zu keinem
+   * Zeitpunkt -- frueher dachte sie sich ein Initialpasswort aus und gab es
+   * weiter. Der Link kommt genau einmal als Rueckgabewert zurueck (nur der
+   * Hash wird gespeichert); "einladen: false" legt das Konto ohne Link an,
+   * z. B. Wochen vor dem ersten Arbeitstag.
+   */
+  async anlegen(input: { name: string; email: string; einladen: boolean }): Promise<BenutzerAngelegtDto> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
       throw new ForbiddenException("Keine Berechtigung, neue Mitarbeitende anzulegen.");
     }
 
-    const passwortHash = await bcrypt.hash(input.passwort, 10);
     try {
       const neu = await this.db.withTenant(async (client) => {
-        const { rows } = await client.query(
+        const { rows } = await client.query<{ id: string; email: string; name: string; aktiv: boolean }>(
           `INSERT INTO benutzer (mandant_id, email, name, passwort_hash)
-           VALUES ($1, $2, $3, $4)
+           VALUES ($1, $2, $3, NULL)
            RETURNING id, email, name, aktiv`,
-          [ctx.mandantId, input.email, input.name, passwortHash]
+          [ctx.mandantId, input.email, input.name.trim()]
         );
-        return rows[0];
+        const b = rows[0];
+        await this.audit.protokollieren(client, {
+          modul: "mitarbeitende",
+          aktion: "anlegen",
+          objektTyp: "benutzer",
+          objektId: b.id,
+          nachher: { name: b.name, email: b.email, eingeladen: input.einladen },
+        });
+        const einladung = input.einladen ? await this.einladungAusstellen(client, b.id) : null;
+        return { ...b, einladung };
       });
       await regelnAnstossen(this.db);
       return neu;
@@ -199,6 +259,201 @@ export class BenutzerService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Entwertet offene Einladungen derselben Person und stellt eine neue aus
+   * -- es soll nie zwei gueltige Links geben (gleiche Ueberlegung wie beim
+   * Passwort-Reset). Laeuft in der Transaktion des Aufrufers.
+   */
+  private async einladungAusstellen(client: PoolClient, benutzerId: string): Promise<EinladungDto> {
+    const ctx = requireTenantContext();
+    const token = neuerResetToken();
+    await client.query(
+      "UPDATE benutzer_reset_token SET eingeloest_am = now() WHERE benutzer_id = $1 AND zweck = 'einladung' AND eingeloest_am IS NULL",
+      [benutzerId]
+    );
+    const { rows } = await client.query<{ laeuft_ab_am: Date }>(
+      `INSERT INTO benutzer_reset_token (mandant_id, benutzer_id, token_hash, erstellt_von, laeuft_ab_am, zweck)
+       VALUES ($1, $2, $3, $4, now() + make_interval(days => $5), 'einladung')
+       RETURNING laeuft_ab_am`,
+      [ctx.mandantId, benutzerId, resetTokenHash(token), ctx.benutzerId, EINLADUNG_GUELTIGKEIT_TAGE]
+    );
+    return { token, laeuftAbAm: new Date(rows[0].laeuft_ab_am).toISOString() };
+  }
+
+  /** Laedt ein Konto fuer die Einladungs-Aktionen; RLS macht fremde Konten zu "nicht gefunden". */
+  private async kontoFuerEinladung(client: PoolClient, benutzerId: string) {
+    const { rows } = await client.query<{ aktiv: boolean; hat_passwort: boolean; email: string }>(
+      "SELECT aktiv, passwort_hash IS NOT NULL AS hat_passwort, email FROM benutzer WHERE id = $1",
+      [benutzerId]
+    );
+    if (rows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
+    return rows[0];
+  }
+
+  /** "Einladung erneuern": neuer Link, der alte gilt ab sofort nicht mehr. */
+  async einladungErneuern(benutzerId: string): Promise<EinladungDto> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, Einladungen auszustellen.");
+    }
+    return this.db.withTenant(async (client) => {
+      const konto = await this.kontoFuerEinladung(client, benutzerId);
+      if (konto.hat_passwort) {
+        throw new ConflictException("Die Einladung ist schon angenommen. Für ein vergessenes Passwort gibt es „Passwort zurücksetzen“.");
+      }
+      if (!konto.aktiv) throw new ConflictException("Das Konto ist deaktiviert.");
+      const einladung = await this.einladungAusstellen(client, benutzerId);
+      await this.audit.protokollieren(client, { modul: "mitarbeitende", aktion: "einladung-erneuern", objektTyp: "benutzer", objektId: benutzerId });
+      return einladung;
+    });
+  }
+
+  /** "Einladung zurueckziehen": der offene Link gilt nicht mehr, das Konto bleibt. */
+  async einladungZurueckziehen(benutzerId: string): Promise<void> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, Einladungen zurückzuziehen.");
+    }
+    await this.db.withTenant(async (client) => {
+      const konto = await this.kontoFuerEinladung(client, benutzerId);
+      if (konto.hat_passwort) throw new ConflictException("Die Einladung ist schon angenommen.");
+      await client.query(
+        "UPDATE benutzer_reset_token SET eingeloest_am = now() WHERE benutzer_id = $1 AND zweck = 'einladung' AND eingeloest_am IS NULL",
+        [benutzerId]
+      );
+      await this.audit.protokollieren(client, { modul: "mitarbeitende", aktion: "einladung-zurueckziehen", objektTyp: "benutzer", objektId: benutzerId });
+    });
+  }
+
+  /**
+   * Tippfehler in der E-Mail korrigieren -- nur solange die Einladung nicht
+   * angenommen ist. Die Schranke steht im Trigger benutzer_email_nur_eingeladen
+   * (0105); hier wird sie nur in eine verstaendliche Meldung uebersetzt.
+   */
+  async emailKorrigieren(benutzerId: string, email: string): Promise<{ id: string; email: string }> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, die E-Mail zu ändern.");
+    }
+    try {
+      return await this.db.withTenant(async (client) => {
+        const konto = await this.kontoFuerEinladung(client, benutzerId);
+        await client.query("UPDATE benutzer SET email = $1 WHERE id = $2", [email, benutzerId]);
+        await this.audit.protokollieren(client, {
+          modul: "mitarbeitende",
+          aktion: "email-korrigieren",
+          objektTyp: "benutzer",
+          objektId: benutzerId,
+          vorher: { email: konto.email },
+          nachher: { email },
+        });
+        return { id: benutzerId, email };
+      });
+    } catch (err) {
+      if (isPgError(err) && err.code === UNIQUE_VIOLATION) {
+        throw new ConflictException("Diese E-Mail-Adresse ist in diesem Mandanten bereits vergeben.");
+      }
+      if (isPgError(err) && err.code === CHECK_VIOLATION) {
+        throw new ConflictException("Die E-Mail lässt sich nur ändern, solange die Einladung noch nicht angenommen ist.");
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Fruehere Konten, die zur Eingabe im Dialog passen (Konzept Abschnitt 3):
+   * gleiche E-Mail oder gleicher Name nach dem Vergleichsschluessel. Bei
+   * Mitarbeitenden ist die typische Doppelung die Rueckkehr -- dann soll das
+   * alte Konto wieder aktiv werden, damit Verlauf und Arbeitszeitkonto an
+   * einer Person bleiben. Ein Hinweis, keine Sperre: zwei Menschen koennen
+   * gleich heissen.
+   */
+  async aehnliche(name: string, email: string): Promise<BenutzerAehnlichDto[]> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, neue Mitarbeitende anzulegen.");
+    }
+    const schluessel = nameSchluessel(name);
+    const mail = email.trim().toLowerCase();
+    if (schluessel.length < 3 && !mail) return [];
+    return this.db.withTenant(async (client) => {
+      const { rows } = await client.query<{
+        id: string;
+        name: string;
+        email: string;
+        aktiv: boolean;
+        deaktiviert_seit: Date | null;
+        rang: string | null;
+      }>(
+        `SELECT b.id, b.name, b.email, b.aktiv,
+                (SELECT max(l.erstellt_am) FROM audit_log l
+                  WHERE l.objekt_typ = 'benutzer' AND l.objekt_id = b.id AND l.aktion = 'deaktivieren') AS deaktiviert_seit,
+                (SELECT a.name FROM org_position_besetzung pb
+                   JOIN org_position p ON p.id = pb.position_id
+                   JOIN account_typ a ON a.id = p.account_typ_id
+                  WHERE pb.benutzer_id = b.id
+                  ORDER BY pb.gueltig_ab DESC LIMIT 1) AS rang
+         FROM benutzer b`
+      );
+      const treffer: BenutzerAehnlichDto[] = [];
+      for (const r of rows) {
+        const grund = mail && r.email.toLowerCase() === mail ? "email" : schluessel.length >= 3 && nameSchluessel(r.name) === schluessel ? "name" : null;
+        if (!grund) continue;
+        treffer.push({
+          id: r.id,
+          name: r.name,
+          email: r.email,
+          aktiv: r.aktiv,
+          grund,
+          deaktiviertSeit: r.aktiv || !r.deaktiviert_seit ? null : new Date(r.deaktiviert_seit).toISOString(),
+          rang: r.rang,
+        });
+      }
+      return treffer;
+    });
+  }
+
+  /**
+   * "Altes Konto wieder aktivieren" aus dem Anlegen-Dialog. Anders als der
+   * schlichte Reaktivieren-Knopf beginnt der Zugang neu: altes Passwort und
+   * 2FA werden geloescht, die Person bekommt eine Einladung. Wer Monate weg
+   * war, soll nicht mit einem alten (vielleicht weitergegebenen) Passwort
+   * wieder hineinkommen. Verlauf, Tagesberichte und Arbeitszeitkonto bleiben
+   * an derselben Person -- deshalb ueberhaupt wieder aktivieren statt neu.
+   * Rechte wie beim Reaktivieren (aktivSetzen) plus Anlegen.
+   */
+  async reaktivierenMitEinladung(benutzerId: string): Promise<BenutzerAngelegtDto> {
+    const ctx = requireTenantContext();
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen")) || !(await this.rechte.hatRecht("mitarbeitende", "deaktivieren"))) {
+      throw new ForbiddenException("Keine Berechtigung, Mitarbeitende wieder zu aktivieren.");
+    }
+    if (benutzerId === ctx.benutzerId) throw new ForbiddenException("Das eigene Konto ist schon aktiv.");
+    const ergebnis = await this.db.withTenant(async (client) => {
+      const { rows } = await client.query<{ id: string; name: string; email: string; aktiv: boolean }>(
+        "SELECT id, name, email, aktiv FROM benutzer WHERE id = $1",
+        [benutzerId]
+      );
+      if (rows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
+      if (rows[0].aktiv) throw new ConflictException("Dieses Konto ist schon aktiv.");
+      if ((await this.rechte.istVollzugriff(client, benutzerId)) && !(await this.rechte.hatRecht("organigramm", "manage-permissions"))) {
+        throw new ForbiddenException("Ein Vollzugriff-Account lässt sich nur mit dem Recht „Rechte verwalten“ reaktivieren.");
+      }
+      await client.query(
+        `UPDATE benutzer SET aktiv = true, passwort_hash = NULL, totp_secret = NULL, totp_aktiviert = false, totp_letzter_schritt = NULL
+         WHERE id = $1`,
+        [benutzerId]
+      );
+      await this.audit.protokollieren(client, {
+        modul: "mitarbeitende",
+        aktion: "reaktivieren",
+        objektTyp: "benutzer",
+        objektId: benutzerId,
+        vorher: { aktiv: false },
+        nachher: { aktiv: true, zugangNeu: true },
+      });
+      const einladung = await this.einladungAusstellen(client, benutzerId);
+      return { ...rows[0], aktiv: true, einladung };
+    });
+    await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   /**
@@ -217,7 +472,15 @@ export class BenutzerService {
 
     const token = neuerResetToken();
     return this.db.withTenant(async (client) => {
-      const { rows: zielRows } = await client.query("SELECT id FROM benutzer WHERE id = $1", [zielBenutzerId]);
+      const { rows: zielRows } = await client.query<{ hat_passwort: boolean }>(
+        "SELECT passwort_hash IS NOT NULL AS hat_passwort FROM benutzer WHERE id = $1",
+        [zielBenutzerId]
+      );
+      if (zielRows.length > 0 && !zielRows[0].hat_passwort) {
+        // Ein eingeladenes Konto hat noch kein Passwort; ein Reset-Link
+        // waere ein Weg an der 2FA-Pflicht beim Annehmen vorbei (0105).
+        throw new ConflictException("Die Einladung ist noch nicht angenommen. Bitte „Einladung erneuern“ verwenden.");
+      }
       if (zielRows.length === 0) {
         // RLS liefert hier bereits null Zeilen fuer einen fremden Mandanten
         // -- "nicht gefunden" ist in beiden Faellen (existiert nicht /
@@ -230,7 +493,7 @@ export class BenutzerService {
       // entwertet -- sonst koennten mehrere gleichzeitig gueltige Links im
       // Umlauf sein, und niemand wüsste mehr, welcher der aktuelle ist.
       await client.query(
-        "UPDATE benutzer_reset_token SET eingeloest_am = now() WHERE benutzer_id = $1 AND eingeloest_am IS NULL",
+        "UPDATE benutzer_reset_token SET eingeloest_am = now() WHERE benutzer_id = $1 AND zweck = 'reset' AND eingeloest_am IS NULL",
         [zielBenutzerId]
       );
 

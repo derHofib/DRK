@@ -3,12 +3,15 @@ import { personFarbStil } from "../personFarbe";
 import type {
   AccountTypDto,
   BenutzerListEintragDto,
+  EinladungDto,
   OrgUnitDto,
   StandortDto,
   StandortSichtDto,
   StandortSichtVorschauDto,
 } from "@zimmerakte/shared";
-import { PASSWORT_MIN_LAENGE, STANDORT_SICHT_HERKUNFT_LABEL } from "@zimmerakte/shared";
+import { BENUTZER_ZUGANG_LABEL, STANDORT_SICHT_HERKUNFT_LABEL } from "@zimmerakte/shared";
+import { EinladungFenster } from "../components/mitarbeiter/EinladungFenster";
+import { NeuerMitarbeiterDialog } from "../components/mitarbeiter/NeuerMitarbeiterDialog";
 import { formatDatum } from "../format";
 import { api } from "../api/client";
 import { AktionsMenue } from "../components/AktionsMenue";
@@ -16,7 +19,7 @@ import { Filterleiste, OptionenFilter, trifftSuche } from "../components/Listenf
 import { Leerzustand } from "../components/Leerzustand";
 import { MitarbeiterDetail } from "../components/MitarbeiterDetail";
 import { Modal } from "../components/Modal";
-import { IAbbrechen, IAktivieren, IDeaktivieren, IFehler, IKopieren, IMitarbeitende, ILeerMitarbeitende, INeu, IPosition, IResetLink, ISpeichern, IStandort, IInfo, IVertretung, IAufklappen, IZuklappen } from "../components/icons";
+import { IAbbrechen, IAktivieren, IBearbeiten, IZurueckziehen, IDeaktivieren, IFehler, IKopieren, IMitarbeitende, ILeerMitarbeitende, INeu, IPosition, IResetLink, ISpeichern, IStandort, IInfo, IVertretung, IAufklappen, IZuklappen } from "../components/icons";
 
 type MitarbeitendeSortierung = "name-az" | "name-za" | "status";
 const MITARBEITENDE_SORTIERUNG_LABEL: Record<MitarbeitendeSortierung, string> = {
@@ -36,7 +39,11 @@ export function Mitarbeitende({
   const [standorte, setStandorte] = useState<StandortDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
-  const [formFehler, setFormFehler] = useState<string | null>(null);
+  // Einladungsfenster nach Anlegen/Erneuern; der Link ist nur in diesem State.
+  const [einladungAnzeige, setEinladungAnzeige] = useState<{ name: string; einladung: EinladungDto; neu: boolean } | null>(null);
+  const [traegerName, setTraegerName] = useState("");
+  const [emailZiel, setEmailZiel] = useState<BenutzerListEintragDto | null>(null);
+  const [emailFehler, setEmailFehler] = useState<string | null>(null);
   const [resetLink, setResetLink] = useState<{ name: string; url: string; laeuftAbAm: string } | null>(null);
   const [kopiert, setKopiert] = useState(false);
   const [standortZuweisung, setStandortZuweisung] = useState<BenutzerListEintragDto | null>(null);
@@ -126,6 +133,9 @@ export function Mitarbeitende({
   }
 
   useEffect(laden, []);
+  useEffect(() => {
+    api.eigenerMandant().then((m) => setTraegerName(m.name)).catch(() => {});
+  }, []);
 
   const [suche, setSuche] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -184,20 +194,39 @@ export function Mitarbeitende({
     }
   }
 
-  async function anlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setFormFehler(null);
+  // Einladung erneuern / zurueckziehen / E-Mail korrigieren (Migration 0105).
+  async function einladungErneuern(b: BenutzerListEintragDto) {
+    setFehler(null);
     try {
-      await api.benutzerAnlegen({
-        name: String(form.get("name")),
-        email: String(form.get("email")),
-        passwort: String(form.get("passwort")),
-      });
-      setFormularOffen(false);
+      const einladung = await api.einladungErneuern(b.id);
+      setEinladungAnzeige({ name: b.name, einladung, neu: false });
       laden();
     } catch (err) {
-      setFormFehler(err instanceof Error ? err.message : "Mitarbeiter konnte nicht angelegt werden.");
+      setFehler(err instanceof Error ? err.message : "Die Einladung konnte nicht erneuert werden.");
+    }
+  }
+
+  async function einladungZurueckziehen(b: BenutzerListEintragDto) {
+    setFehler(null);
+    try {
+      await api.einladungZurueckziehen(b.id);
+      laden();
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Die Einladung konnte nicht zurückgezogen werden.");
+    }
+  }
+
+  async function emailSpeichern(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!emailZiel) return;
+    const email = String(new FormData(e.currentTarget).get("email") ?? "");
+    setEmailFehler(null);
+    try {
+      await api.benutzerEmailKorrigieren(emailZiel.id, email);
+      setEmailZiel(null);
+      laden();
+    } catch (err) {
+      setEmailFehler(err instanceof Error ? err.message : "Die E-Mail konnte nicht geändert werden.");
     }
   }
 
@@ -252,10 +281,7 @@ export function Mitarbeitende({
         <h2>Mitarbeitende</h2>
         <button
           className="zv-btn"
-          onClick={() => {
-            setFormFehler(null);
-            setFormularOffen(true);
-          }}
+          onClick={() => setFormularOffen(true)}
         >
           <INeu />
           Neuer Mitarbeiter
@@ -263,37 +289,46 @@ export function Mitarbeitende({
       </div>
 
       {formularOffen && (
-        <Modal titel="Neuer Mitarbeiter" onClose={() => setFormularOffen(false)}>
-          <form onSubmit={anlegen}>
-            {formFehler && (
+        <NeuerMitarbeiterDialog
+          onClose={() => setFormularOffen(false)}
+          onAngelegt={(ergebnis) => {
+            setFormularOffen(false);
+            if (ergebnis.einladung) setEinladungAnzeige({ name: ergebnis.name, einladung: ergebnis.einladung, neu: true });
+            laden();
+          }}
+        />
+      )}
+
+      {einladungAnzeige && (
+        <EinladungFenster
+          name={einladungAnzeige.name}
+          traegerName={traegerName}
+          einladung={einladungAnzeige.einladung}
+          neuAngelegt={einladungAnzeige.neu}
+          onClose={() => setEinladungAnzeige(null)}
+        />
+      )}
+
+      {emailZiel && (
+        <Modal titel={`E-Mail korrigieren — ${emailZiel.name}`} onClose={() => setEmailZiel(null)}>
+          <form onSubmit={emailSpeichern}>
+            {emailFehler && (
               <div className="zv-hinweis zv-hinweis-fehler">
                 <IFehler />
-                {formFehler}
+                {emailFehler}
               </div>
             )}
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label>Name</label>
-                <input name="name" required autoFocus />
-              </div>
-              <div className="zv-field">
-                <label>E-Mail</label>
-                <input name="email" type="email" required />
-              </div>
-            </div>
-            <div className="zv-field-row">
-              <div className="zv-field">
-                <label>Initialpasswort</label>
-                <input name="passwort" type="password" required minLength={PASSWORT_MIN_LAENGE} />
-              </div>
-            </div>
-            <p className="zv-sub">
-              Rechte gibt es erst über eine Position im Organigramm -- direkt nach dem Anlegen hat {`der neue Account`}
-              {" "}noch keine.
+            <p className="zv-sub" style={{ marginTop: 0 }}>
+              Geht nur, solange {emailZiel.name} die Einladung noch nicht angenommen hat. Danach ist die E-Mail der
+              Anmeldename und ändert sich nicht mehr ohne die Person.
             </p>
+            <div className="zv-field">
+              <label htmlFor="email-korrektur">Dienstliche E-Mail</label>
+              <input id="email-korrektur" name="email" type="email" defaultValue={emailZiel.email} required autoFocus />
+            </div>
             <button className="zv-btn zv-btn-block" type="submit">
               <ISpeichern />
-              Anlegen
+              Speichern
             </button>
           </form>
         </Modal>
@@ -433,7 +468,10 @@ export function Mitarbeitende({
                 )}
               </span>
               <span className="zv-liste-zelle" data-label="Status">
-                <strong>{b.aktiv ? "Aktiv" : "Inaktiv"}</strong>
+                <strong>{!b.aktiv ? "Inaktiv" : BENUTZER_ZUGANG_LABEL[b.zugang]}</strong>
+                {b.aktiv && b.zugang === "eingeladen" && b.einladungBis && (
+                  <span className="zv-zugang-zeile">Link gilt bis {formatDatum(b.einladungBis.slice(0, 10))}</span>
+                )}
               </span>
               <span className="zv-liste-zelle" data-label="Zuständig für">
                 <ZustaendigZelle b={b} />
@@ -451,10 +489,37 @@ export function Mitarbeitende({
                     <IMitarbeitende />
                     Rang ändern
                   </button>
-                  <button role="menuitem" onClick={() => passwortZuruecksetzen(b)}>
-                    <IResetLink />
-                    Passwort zurücksetzen
-                  </button>
+                  {b.zugang === "aktiv" ? (
+                    <button role="menuitem" onClick={() => passwortZuruecksetzen(b)}>
+                      <IResetLink />
+                      Passwort zurücksetzen
+                    </button>
+                  ) : (
+                    b.aktiv && (
+                      <>
+                        <button role="menuitem" onClick={() => einladungErneuern(b)}>
+                          <IResetLink />
+                          {b.zugang === "nicht_eingeladen" ? "Einladen" : "Einladung erneuern"}
+                        </button>
+                        <button
+                          role="menuitem"
+                          onClick={() => {
+                            setEmailFehler(null);
+                            setEmailZiel(b);
+                          }}
+                        >
+                          <IBearbeiten />
+                          E-Mail korrigieren
+                        </button>
+                        {b.zugang === "eingeladen" && (
+                          <button role="menuitem" onClick={() => einladungZurueckziehen(b)}>
+                            <IZurueckziehen />
+                            Einladung zurückziehen
+                          </button>
+                        )}
+                      </>
+                    )
+                  )}
                   <button
                     role="menuitem"
                     onClick={() => {

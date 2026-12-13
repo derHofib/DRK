@@ -15,6 +15,7 @@ export function Login({
   onLoggedIn,
   sitzungAbgelaufen,
   startAlsKlient = false,
+  vorbelegung = null,
 }: {
   onLoggedIn: () => void;
   /** true, wenn App.tsx wegen eines abgelaufenen/ungueltigen Tokens hierher
@@ -23,10 +24,12 @@ export function Login({
   sitzungAbgelaufen?: boolean;
   /** Nach dem Einloesen eines Klient-Links: gleich die Klient-Anmeldung zeigen. */
   startAlsKlient?: boolean;
+  /** Nach dem Annehmen einer Einladung: Traeger-Kennung und E-Mail schon eingetragen. */
+  vorbelegung?: { traegerKennung: string; email: string } | null;
 }) {
   const [klient, setKlient] = useState(startAlsKlient);
-  const [mandantSlug, setMandantSlug] = useState("");
-  const [email, setEmail] = useState("");
+  const [mandantSlug, setMandantSlug] = useState(vorbelegung?.traegerKennung ?? "");
+  const [email, setEmail] = useState(vorbelegung?.email ?? "");
   const [passwort, setPasswort] = useState("");
   const [code, setCode] = useState("");
   const [pendingToken, setPendingToken] = useState<string | null>(null);

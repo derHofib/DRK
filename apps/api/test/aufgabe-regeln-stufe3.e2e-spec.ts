@@ -23,6 +23,7 @@ import { Client } from "pg";
 import request from "supertest";
 import { AUFGABE_REGEL_VORLAGEN, type AufgabeRegelEingabe } from "@zimmerakte/shared";
 import { AppModule } from "../src/app.module";
+import { anlegenUndAnnehmen } from "./support/einladung";
 import { AufgabeRegelLaufService } from "../src/aufgaben/aufgabe-regel-lauf.service";
 import { kontoMitAlterRolle, raeumeKontoMitRolleAuf } from "./support/konto-mit-rolle";
 
@@ -206,7 +207,7 @@ describe("Aufgaben nach Regeln, Stufe 3", () => {
     const regelId = await anlegenUndEinschalten(vorlage("einarbeitung"));
     expect(await regelAufgaben(regelId)).toHaveLength(0);
 
-    const neu = await als(tokenLeitung).post("/benutzer", { name: "Nele Neu", email: `nele-${suffix}@beispiel.test`, passwort });
+    const neu = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenLeitung, { name: "Nele Neu", email: `nele-${suffix}@beispiel.test` }, passwort);
     expect(neu.status).toBe(201);
     const aufgaben = await regelAufgaben(regelId);
     expect(aufgaben).toHaveLength(1);
