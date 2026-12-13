@@ -118,6 +118,9 @@ import type {
   BelegungsverlaufEintragDto,
   BenutzerAehnlichDto,
   BenutzerAngelegtDto,
+  BenutzerAnlegenDto,
+  BenutzerNamensaenderungDto,
+  MitarbeiterAnlegenRechteDto,
   BenutzerListEintragDto,
   EinladungDto,
   EinladungInfoDto,
@@ -852,8 +855,13 @@ export const api = {
   standortRegelSetzen: (ausRang: boolean) =>
     request<StandortSichtVorschauDto>("/benutzer/standort-sicht/regel", { method: "PUT", body: JSON.stringify({ ausRang }) }),
   // Kein Initialpasswort mehr (Migration 0105): die Antwort traegt einmalig den Einladungslink.
-  benutzerAnlegen: (payload: { name: string; email: string; einladen: boolean }) =>
+  benutzerAnlegen: (payload: BenutzerAnlegenDto) =>
     request<BenutzerAngelegtDto>("/benutzer", { method: "POST", body: JSON.stringify(payload) }),
+  benutzerAnlegenRechte: () => request<MitarbeiterAnlegenRechteDto>("/benutzer/anlegen-rechte"),
+  benutzerNameAendern: (benutzerId: string, name: string) =>
+    request<{ id: string; name: string }>(`/benutzer/${benutzerId}/name`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  benutzerNamensverlauf: (benutzerId: string) =>
+    request<BenutzerNamensaenderungDto[]>(`/benutzer/${benutzerId}/namensverlauf`),
   benutzerAehnlich: (name: string, email: string) =>
     request<BenutzerAehnlichDto[]>(`/benutzer/aehnlich?name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`),
   einladungErneuern: (benutzerId: string) => request<EinladungDto>(`/benutzer/${benutzerId}/einladung`, { method: "POST" }),
