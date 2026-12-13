@@ -663,3 +663,40 @@
     bottom: var(--zv-space-2);
   }
 }
+
+/* Reichweite (0113): eine Karte ueber den Bausteinen, weil sie fuer alle gilt. */
+.zv-rechte-reichweite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-3);
+  padding: var(--zv-space-3) var(--zv-space-4);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-l);
+  background: var(--zv-surface);
+}
+.zv-rechte-reichweite-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.zv-rechte-reichweite-text h4 {
+  margin: 0;
+}
+.zv-rechte-reichweite-text span {
+  color: var(--zv-text-muted);
+}
+.zv-rechte-reichweite > .zv-rechte-feldhinweis,
+.zv-rechte-reichweite > .zv-hinweis {
+  flex-basis: 100%;
+}
+@media (max-width: 760px) {
+  .zv-rechte-reichweite > .zv-segmented {
+    flex-basis: 100%;
+  }
+  .zv-rechte-reichweite > .zv-segmented > button {
+    flex: 1 1 0;
+  }
+}

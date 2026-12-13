@@ -2866,8 +2866,28 @@ export interface AccountTypDto {
   kategorie: AccountTypKategorie;
   istSystem: boolean;
   istVollzugriff: boolean;
+  /** Migration 0113: was die Person sieht. Extern immer "eigene". */
+  reichweite: AccountTypReichweite;
   rechte: AccountTypRechtDto[];
 }
+
+/**
+ * "standort": die Standort-Sicht (feste Sicht oder aus dem Rang).
+ * "eigene": nur Klient:innen, deren Bezugsbetreuung die Person hat.
+ */
+export type AccountTypReichweite = "standort" | "eigene";
+
+export const REICHWEITE_LABEL: Record<AccountTypReichweite, string> = {
+  // Kurz, damit beide Knoepfe auch auf dem Handy in eine Zeile passen; die
+  // Erklaerung daneben sagt den Rest.
+  standort: "Standort-Sicht",
+  eigene: "Nur eigene",
+};
+
+export const REICHWEITE_ERKLAERUNG: Record<AccountTypReichweite, string> = {
+  standort: "Sieht die Klient:innen, Zimmer und Häuser der Einrichtungen, an denen die Person arbeitet (oder die unter Mitarbeitende fest eingestellt sind).",
+  eigene: "Sieht nur Klient:innen, für die die Person als Bezugsbetreuung eingetragen ist. Keine Zimmer- oder Hauslisten. Für externe Account-Typen immer so.",
+};
 
 /**
  * Gespiegelt aus apps/api/src/rechte/registry.ts (GET /rechte/registry) --

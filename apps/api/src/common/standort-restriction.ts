@@ -45,13 +45,25 @@ export function klientStandortBedingung(
 ): string {
   if (!erlaubteStandorte) return "1=1";
   params.push(erlaubteStandorte);
-  return `EXISTS (
+  // Reichweite "nur eigene Klient:innen" (Migration 0113): solche Personen
+  // haben keine einzige Einrichtung, ihre Klient:innen kommen allein ueber die
+  // Bezugsbetreuung. Fuer alle anderen bleibt es beim Kommentar oben (Listen
+  // zeigen nur aktuell untergebrachte) -- deshalb an benutzer_nur_eigene()
+  // gebunden und nicht allgemein ergaenzt.
+  return `(EXISTS (
     SELECT 1 FROM belegung sb
     JOIN zimmer sz ON sz.id = sb.zimmer_id
     WHERE sb.klient_id = ${klientAlias}.id
       AND sb.auszug IS NULL AND sb.einzug <= CURRENT_DATE
       AND sz.standort_id = ANY($${params.length})
-  )`;
+  ) OR (
+    benutzer_nur_eigene(NULLIF(current_setting('app.benutzer_id', true), '')::uuid)
+    AND EXISTS (
+      SELECT 1 FROM klient_stammdaten se
+      WHERE se.klient_id = ${klientAlias}.id
+        AND se.bezugsbetreuer_id = NULLIF(current_setting('app.benutzer_id', true), '')::uuid
+    )
+  ))`;
 }
 
 /**

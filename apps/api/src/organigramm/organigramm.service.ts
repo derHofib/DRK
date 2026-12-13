@@ -63,6 +63,7 @@ export interface AccountTypDto {
   kategorie: "intern" | "extern";
   istSystem: boolean;
   istVollzugriff: boolean;
+  reichweite: "standort" | "eigene";
   rechte: AccountTypRechtDto[];
 }
 
@@ -167,6 +168,7 @@ function zuAccountTypDto(r: any): AccountTypDto {
     kategorie: r.kategorie,
     istSystem: r.ist_system,
     istVollzugriff: r.ist_vollzugriff,
+    reichweite: r.reichweite,
     rechte: r.rechte,
   };
 }
@@ -242,7 +244,7 @@ export class OrganigrammService {
   async findeAccountTypen(): Promise<AccountTypDto[]> {
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query(
-        `SELECT a.id, a.name, a.kategorie, a.ist_system, a.ist_vollzugriff,
+        `SELECT a.id, a.name, a.kategorie, a.ist_system, a.ist_vollzugriff, a.reichweite,
                 COALESCE(
                   jsonb_agg(
                     jsonb_build_object('modul', r.modul, 'aktion', r.aktion, 'scope', r.scope, 'erlaubt', r.erlaubt)
@@ -843,7 +845,7 @@ export class OrganigrammService {
 
   private async holeAccountTypRoh(client: PoolClient, id: string): Promise<any> {
     const { rows } = await client.query(
-      `SELECT a.id, a.name, a.kategorie, a.ist_system, a.ist_vollzugriff,
+      `SELECT a.id, a.name, a.kategorie, a.ist_system, a.ist_vollzugriff, a.reichweite,
               COALESCE(
                 jsonb_agg(
                   jsonb_build_object('modul', r.modul, 'aktion', r.aktion, 'scope', r.scope, 'erlaubt', r.erlaubt)
@@ -871,15 +873,20 @@ export class OrganigrammService {
    * ausschliesslich ueber den Seed-Trigger auf mandant (migrations/0048),
    * siehe Kommentar in migrations/0041.
    */
-  async legeAccountTypAn(input: { name: string; kategorie?: "intern" | "extern" }): Promise<AccountTypDto> {
+  async legeAccountTypAn(input: {
+    name: string;
+    kategorie?: "intern" | "extern";
+    reichweite?: "standort" | "eigene";
+  }): Promise<AccountTypDto> {
     const ctx = requireTenantContext();
     try {
       return await this.db.withTenant(async (client) => {
+        // Extern setzt der Trigger aus 0113 ohnehin auf "eigene".
         const { rows } = await client.query(
-          `INSERT INTO account_typ (mandant_id, name, kategorie)
-           VALUES ($1, $2, COALESCE($3::account_typ_kategorie, 'intern'))
+          `INSERT INTO account_typ (mandant_id, name, kategorie, reichweite)
+           VALUES ($1, $2, COALESCE($3::account_typ_kategorie, 'intern'), COALESCE($4, 'standort'))
            RETURNING id`,
-          [ctx.mandantId, input.name, input.kategorie ?? null]
+          [ctx.mandantId, input.name, input.kategorie ?? null, input.reichweite ?? null]
         );
         const nachher = await this.findeEinzelnenAccountTyp(client, rows[0].id);
         await this.audit.protokollieren(client, {
@@ -905,15 +912,22 @@ export class OrganigrammService {
    * (gepruefte Abwesenheit in migrations/0041_account_typ.sql) -- deshalb
    * hier im Service, VOR dem UPDATE.
    */
-  async aktualisiereAccountTyp(id: string, input: { name?: string }): Promise<AccountTypDto> {
+  async aktualisiereAccountTyp(id: string, input: { name?: string; reichweite?: "standort" | "eigene" }): Promise<AccountTypDto> {
     try {
       return await this.db.withTenant(async (client) => {
         const vorher = await this.findeEinzelnenAccountTyp(client, id);
-        if (vorher.istSystem) {
+        // Die Sperre gilt dem Namen; die Reichweite darf auch eine Systemvorlage aendern.
+        if (vorher.istSystem && input.name !== undefined) {
           throw new BadRequestException("Systemvorlagen können nicht umbenannt werden.");
+        }
+        if (input.reichweite !== undefined && vorher.kategorie === "extern" && input.reichweite !== "eigene") {
+          throw new BadRequestException("Externe Account-Typen sehen immer nur eigene Klient:innen.");
         }
         if (input.name !== undefined) {
           await client.query("UPDATE account_typ SET name = $1 WHERE id = $2", [input.name, id]);
+        }
+        if (input.reichweite !== undefined) {
+          await client.query("UPDATE account_typ SET reichweite = $1 WHERE id = $2", [input.reichweite, id]);
         }
         const nachher = await this.findeEinzelnenAccountTyp(client, id);
         await this.audit.protokollieren(client, {
