@@ -24,7 +24,7 @@ RUN pnpm install --frozen-lockfile --filter "@zimmerakte/web..."
 COPY . .
 RUN pnpm --filter @zimmerakte/web build
 
-FROM nginx:1.30-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 # Nicht nach conf.d: alles dort bindet nginx auf http-Ebene ein. Die Datei
