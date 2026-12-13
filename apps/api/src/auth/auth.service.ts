@@ -7,6 +7,7 @@ import { DatabaseService } from "../database/database.service";
 import { aktuellerTeilnehmer, requireTenantContext } from "../common/tenant-context";
 import { entschluesseln, verschluesseln } from "../common/geheimnis";
 import { resetTokenHash } from "../common/reset-token";
+import type { EinladungInfoDto, EinladungTotpDto } from "@zimmerakte/shared";
 
 // +-1 Zeitschritt (30s) Toleranz fuer Uhrendrift zwischen Server und
 // Authenticator-App -- Standardempfehlung, kein beliebig gewaehlter Wert.
@@ -35,7 +36,8 @@ interface LoginLookupRow {
   mandant_aktiv: boolean;
   email: string;
   name: string;
-  passwort_hash: string;
+  // NULL = eingeladen, Einladung noch nicht angenommen (0105).
+  passwort_hash: string | null;
   benutzer_aktiv: boolean;
   totp_aktiviert: boolean;
 }
@@ -93,7 +95,9 @@ export class AuthService {
     // Absichtlich dieselbe Fehlermeldung fuer "Mandant/E-Mail existiert
     // nicht" und "Passwort falsch" -- sonst laesst sich per Fehlermeldung
     // erraten, welche Logins existieren.
-    if (!row || !row.mandant_aktiv || !row.benutzer_aktiv) {
+    // Ohne Passwort (Einladung offen) gibt es keinen Login -- ausdruecklich
+    // geprueft, denn bcrypt.compare wirft bei NULL, statt abzulehnen.
+    if (!row || !row.mandant_aktiv || !row.benutzer_aktiv || !row.passwort_hash) {
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
 
@@ -323,6 +327,85 @@ export class AuthService {
     if (!erfolgreich) {
       throw new UnauthorizedException("Link ungültig oder abgelaufen.");
     }
+  }
+
+  /**
+   * Was die Annehmen-Seite zeigt. 404 fuer jeden ungueltigen Link (unbekannt,
+   * abgelaufen, schon angenommen, Konto deaktiviert) -- nicht zu
+   * unterscheiden, damit sich Links nicht erraten lassen. Der Lookup laeuft
+   * ueber die SECURITY DEFINER-Funktion einladung_info (0105), dieselbe
+   * dokumentierte Ausnahme wie login_lookup.
+   */
+  async einladungInfo(token: string): Promise<EinladungInfoDto> {
+    const row = await this.db.withoutTenant(async (client) => {
+      const { rows } = await client.query<{
+        name: string;
+        email: string;
+        mandant_name: string;
+        mandant_slug: string;
+        zwei_faktor_pflicht: boolean;
+      }>("SELECT * FROM einladung_info($1)", [resetTokenHash(token)]);
+      return rows[0] ?? null;
+    });
+    if (!row) throw new NotFoundException("Link ungültig oder abgelaufen.");
+    return {
+      name: row.name,
+      email: row.email,
+      traegerName: row.mandant_name,
+      traegerKennung: row.mandant_slug,
+      zweiFaktorPflicht: row.zwei_faktor_pflicht,
+    };
+  }
+
+  /**
+   * Neues 2FA-Geheimnis fuer die Annehmen-Seite. Gespeichert wird hier
+   * nichts: die Seite schickt Geheimnis und Code beim Annehmen zurueck, erst
+   * dann landet es (verschluesselt) am Konto. So bleibt kein halb
+   * eingerichtetes Geheimnis an einem Konto haengen, wenn jemand die Seite
+   * schliesst.
+   */
+  async einladungTotpVorbereiten(token: string): Promise<EinladungTotpDto> {
+    const info = await this.einladungInfo(token);
+    const secret = totpFuer().generateSecret();
+    const otpauthUrl = totpFuer(secret).toURI({ issuer: "Zimmerakte", label: `${info.traegerKennung}:${info.email}` });
+    return { secret, qrCodeDataUrl: await QRCode.toDataURL(otpauthUrl) };
+  }
+
+  /**
+   * Einladung annehmen: Passwort (und je nach Traeger 2FA) in einem Schritt.
+   * Den TOTP-Code prueft otplib hier; dass bei 2FA-Pflicht ueberhaupt ein
+   * Geheimnis mitkommt, erzwingt die Datenbankfunktion einladung_annehmen
+   * (0105) zusaetzlich -- ein vergessener Check hier schaltet trotzdem kein
+   * Konto ohne 2FA frei.
+   */
+  async einladungAnnehmen(
+    token: string,
+    neuesPasswort: string,
+    totp: { secret: string; code: string } | null
+  ): Promise<{ traegerKennung: string; email: string }> {
+    const info = await this.einladungInfo(token).catch(() => null);
+    if (!info) throw new UnauthorizedException("Link ungültig oder abgelaufen.");
+    if (info.zweiFaktorPflicht && !totp) {
+      throw new BadRequestException("Bitte richten Sie die Zwei-Faktor-Anmeldung ein.");
+    }
+    let schritt: number | null = null;
+    if (totp) {
+      const ergebnis = await totpFuer(totp.secret).verify(totp.code, { epochTolerance: ZEIT_TOLERANZ_SEKUNDEN });
+      if (!ergebnis.valid) throw new BadRequestException("Der Code aus der App stimmt nicht. Bitte den aktuellen Code eingeben.");
+      schritt = ergebnis.timeStep;
+    }
+    const neuerHash = await bcrypt.hash(neuesPasswort, 10);
+    const erfolgreich = await this.db.withoutTenant(async (client) => {
+      const { rows } = await client.query<{ ok: boolean }>("SELECT einladung_annehmen($1, $2, $3, $4) AS ok", [
+        resetTokenHash(token),
+        neuerHash,
+        totp ? verschluesseln(totp.secret) : null,
+        schritt,
+      ]);
+      return rows[0].ok;
+    });
+    if (!erfolgreich) throw new UnauthorizedException("Link ungültig oder abgelaufen.");
+    return { traegerKennung: info.traegerKennung, email: info.email };
   }
 
   /**

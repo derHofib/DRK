@@ -3,6 +3,7 @@ import { aufSitzungAbgelaufen, clearToken, getToken, istKlientToken } from "./ap
 import { ChatEreignisProvider } from "./components/chat/ereignisse";
 import { Login } from "./pages/Login";
 import { PasswortZuruecksetzen } from "./pages/PasswortZuruecksetzen";
+import { EinladungAnnehmen } from "./pages/EinladungAnnehmen";
 import { HzlUebergabe, UebergabeStart, uebergabeLesen, uebergabeMerken } from "./pages/HzlUebergabe";
 import { zuletztLoeschen } from "./components/Befehlspalette";
 import { Shell } from "./pages/Shell";
@@ -11,7 +12,7 @@ import { KlientEmailAendern } from "./pages/klient/KlientEmailAendern";
 import { KlientShell } from "./pages/klient/KlientShell";
 
 /** Query-Parameter, die einen Link-Einstieg kennzeichnen; nach dem Einloesen werden sie aus der URL entfernt. */
-const LINK_PARAMETER = ["reset", "klient-einladung", "klient-email"];
+const LINK_PARAMETER = ["reset", "einladung", "klient-einladung", "klient-email"];
 
 /**
  * Die Schichtübergabe ist entfernt, ihr Entwurf kann aber noch im
@@ -39,6 +40,10 @@ export function App() {
   const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
   // Link-Einstiege lesen ihren Token einmal beim Start; danach steht er nur noch im State.
   const [klientEinladung, setKlientEinladung] = useState(() => new URLSearchParams(window.location.search).get("klient-einladung"));
+  // Einladung fuer Mitarbeitende (Migration 0105).
+  const [einladung, setEinladung] = useState(() => new URLSearchParams(window.location.search).get("einladung"));
+  // Nach dem Annehmen: Traeger-Kennung und E-Mail in der Anmeldung vorbelegen.
+  const [loginVorbelegung, setLoginVorbelegung] = useState<{ traegerKennung: string; email: string } | null>(null);
   const [klientEmail, setKlientEmail] = useState(() => new URLSearchParams(window.location.search).get("klient-email"));
   const [startAlsKlient, setStartAlsKlient] = useState(false);
   // Uebergabemodus ERSETZT die Shell (statt sie zu verdecken): die Navigation
@@ -78,6 +83,23 @@ export function App() {
     setStartAlsKlient(true);
   }
 
+  if (einladung) {
+    return (
+      <EinladungAnnehmen
+        token={einladung}
+        onFertig={(vorbelegung) => {
+          parameterEntfernen();
+          // Eine noch gespeicherte fremde Sitzung (z. B. die der Leitung am
+          // selben Gerät) wuerde die Anmeldung verdecken.
+          clearToken();
+          setAngemeldet(false);
+          setStartAlsKlient(false);
+          setLoginVorbelegung(vorbelegung);
+          setEinladung(null);
+        }}
+      />
+    );
+  }
   if (klientEinladung) return <KlientEinladung token={klientEinladung} onFertig={zurKlientAnmeldung} />;
   if (klientEmail) return <KlientEmailAendern token={klientEmail} onFertig={zurKlientAnmeldung} />;
 
@@ -90,6 +112,7 @@ export function App() {
         }}
         sitzungAbgelaufen={sitzungAbgelaufen}
         startAlsKlient={startAlsKlient}
+        vorbelegung={loginVorbelegung}
       />
     );
   }

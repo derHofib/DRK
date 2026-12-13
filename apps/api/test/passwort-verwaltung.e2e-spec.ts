@@ -22,6 +22,7 @@ import * as bcrypt from "bcryptjs";
 import { Client } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
+import { anlegenUndAnnehmen } from "./support/einladung";
 import { kontoMitAlterRolle, raeumeKontoMitRolleAuf } from "./support/konto-mit-rolle";
 
 describe("Passwort aendern + Passwort-Reset per Link", () => {
@@ -121,7 +122,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
   describe("PATCH /auth/passwort -- eingeloggt selbst aendern", () => {
     it("aendert das Passwort bei korrektem aktuellen Passwort; danach funktioniert nur noch das neue", async () => {
       const email = `aendern-erfolg-${suffix}@beispiel.test`;
-      await als(tokenBereichsleitungA).post("/benutzer", { name: "Aendert Passwort", email, rolle: "betreuer", passwort });
+      await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, { name: "Aendert Passwort", email, rolle: "betreuer", passwort });
       const eigenerToken = await request(app.getHttpServer())
         .post("/auth/login")
         .send({ mandantSlug: mandantASlug, email, passwort })
@@ -143,7 +144,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("lehnt ein falsches aktuelles Passwort mit 401 ab und aendert nichts", async () => {
       const email = `aendern-falsch-${suffix}@beispiel.test`;
-      await als(tokenBereichsleitungA).post("/benutzer", { name: "Falsches Altes", email, rolle: "betreuer", passwort });
+      await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, { name: "Falsches Altes", email, rolle: "betreuer", passwort });
       const eigenerToken = await request(app.getHttpServer())
         .post("/auth/login")
         .send({ mandantSlug: mandantASlug, email, passwort })
@@ -171,7 +172,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
   describe("POST /benutzer/:id/passwort-reset -- nur Bereichs-/Einrichtungsleitung, liefert nie ein Passwort", () => {
     it("liefert als Bereichsleitung einen Token samt Ablaufzeit, aber kein Passwort in der Antwort", async () => {
       const email = `reset-ziel-1-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", {
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, {
         name: "Reset-Ziel",
         email,
         rolle: "betreuer",
@@ -190,7 +191,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("lehnt den Aufruf durch Betreuer mit 403 ab", async () => {
       const email = `betreuer-darf-nicht-${suffix}@beispiel.test`;
-      const angelegterBetreuer = await als(tokenBereichsleitungA).post("/benutzer", {
+      const angelegterBetreuer = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, {
         name: "Betreuer",
         email,
         rolle: "betreuer",
@@ -207,7 +208,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("Mandantentrennung: Bereichsleitung B kann keinen Reset fuer einen Benutzer aus Mandant A ausloesen", async () => {
       const email = `nur-in-a-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", { name: "Nur A", email, rolle: "betreuer", passwort });
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, { name: "Nur A", email, rolle: "betreuer", passwort });
 
       const res = await als(tokenBereichsleitungB).post(`/benutzer/${angelegt.body.id}/passwort-reset`);
       expect(res.status).toBe(404);
@@ -217,7 +218,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
   describe("POST /auth/passwort-reset/einloesen -- oeffentlich, kein Login noetig", () => {
     it("setzt mit gueltigem Token ein neues Passwort, das dann funktioniert", async () => {
       const email = `reset-einloesen-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", {
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, {
         name: "Loest Reset ein",
         email,
         rolle: "betreuer",
@@ -240,7 +241,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("ist einmalig: eine zweite Einloesung desselben Tokens schlaegt fehl", async () => {
       const email = `reset-einmalig-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", { name: "Einmalig", email, rolle: "betreuer", passwort });
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, { name: "Einmalig", email, rolle: "betreuer", passwort });
       const erstellt = await als(tokenBereichsleitungA).post(`/benutzer/${angelegt.body.id}/passwort-reset`);
       const token = erstellt.body.token as string;
 
@@ -269,7 +270,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("lehnt einen abgelaufenen Token ab", async () => {
       const email = `reset-abgelaufen-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", {
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, {
         name: "Abgelaufen",
         email,
         rolle: "betreuer",
@@ -291,7 +292,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("ein neuer Reset entwertet einen vorherigen, noch offenen Link derselben Person", async () => {
       const email = `reset-ueberschrieben-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", {
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, {
         name: "Zwei Links",
         email,
         rolle: "betreuer",
@@ -316,7 +317,7 @@ describe("Passwort aendern + Passwort-Reset per Link", () => {
 
     it("lehnt ein zu kurzes neues Passwort mit 400 ab", async () => {
       const email = `reset-kurz-${suffix}@beispiel.test`;
-      const angelegt = await als(tokenBereichsleitungA).post("/benutzer", { name: "Kurz", email, rolle: "betreuer", passwort });
+      const angelegt = await anlegenUndAnnehmen(app.getHttpServer(), admin, tokenBereichsleitungA, { name: "Kurz", email, rolle: "betreuer", passwort });
       const erstellt = await als(tokenBereichsleitungA).post(`/benutzer/${angelegt.body.id}/passwort-reset`);
 
       const res = await request(app.getHttpServer())

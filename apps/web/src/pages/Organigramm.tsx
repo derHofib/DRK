@@ -488,7 +488,7 @@ export function Organigramm() {
               {registryFehler}
             </div>
           )}
-          <AccountTypenAnsicht accountTypen={accountTypen} registry={registry} onAktualisiert={laden} />
+          <AccountTypenAnsicht accountTypen={accountTypen} registry={registry} positionen={positionen} onAktualisiert={laden} />
         </>
       ) : ansicht === "simulation" ? (
         <SimulationAnsicht benutzerListe={benutzerListe} positionen={positionen} orgUnitNamen={orgUnitNamen} />
