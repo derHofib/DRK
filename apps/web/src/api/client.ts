@@ -207,6 +207,8 @@ import type {
   ZimmerSerieEingabe,
   ZimmerSerieErgebnisDto,
   ZimmerSteckbriefDto,
+  ZimmerVorlageDto,
+  ZimmerVorlageEingabe,
   ZimmerZaehlerDto,
   ZimmerZaehlerEingabe,
   ZimmerZaehlerstandAnlass,
@@ -1025,6 +1027,12 @@ export const api = {
   zimmerMerkmaleReihenfolge: (ids: string[]) =>
     request<ZimmerMerkmalDto[]>("/zimmer/merkmale/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
   zimmerMerkmalLoeschen: (id: string) => request<ZimmerMerkmalDto[]>(`/zimmer/merkmale/${id}`, { method: "DELETE" }),
+  zimmerVorlagen: () => request<ZimmerVorlageDto[]>("/zimmer/vorlagen"),
+  zimmerVorlageAnlegen: (payload: ZimmerVorlageEingabe) =>
+    request<ZimmerVorlageDto[]>("/zimmer/vorlagen", { method: "POST", body: JSON.stringify(payload) }),
+  zimmerVorlageAendern: (id: string, payload: ZimmerVorlageEingabe) =>
+    request<ZimmerVorlageDto[]>(`/zimmer/vorlagen/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
+  zimmerVorlageLoeschen: (id: string) => request<ZimmerVorlageDto[]>(`/zimmer/vorlagen/${id}`, { method: "DELETE" }),
   zimmerInventarVorschlaege: () => request<string[]>("/zimmer/inventar-vorschlaege"),
   zimmerInventarHinzufuegen: (id: string, payload: ZimmerInventarEingabe) =>
     request<ZimmerInventarDto[]>(`/zimmer/${id}/inventar`, { method: "POST", body: JSON.stringify(payload) }),

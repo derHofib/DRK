@@ -8,6 +8,8 @@ import type {
   ZimmerMerkmalDto,
   ZimmerMieteEingabe,
   ZimmerSteckbriefDto,
+  ZimmerVorlageDto,
+  ZimmerVorlageEingabe,
   ZimmerZaehlerDto,
   ZimmerZaehlerEingabe,
   ZimmerZaehlerstandAnlass,
@@ -342,6 +344,71 @@ export class ZimmerSteckbriefService {
   }
 
   // -------------------------------------------------------------------------
+  // Zimmer-Vorlagen (migrations/0112)
+  // -------------------------------------------------------------------------
+
+  /** Lesen darf jede:r im Traeger -- Vorlagen enthalten nichts Personenbezogenes. */
+  async vorlagen(): Promise<ZimmerVorlageDto[]> {
+    return this.db.withTenant((client) => ladeVorlagen(client));
+  }
+
+  async vorlageSpeichern(id: string | null, e: ZimmerVorlageEingabe): Promise<ZimmerVorlageDto[]> {
+    const ctx = await this.verlangeBearbeiten();
+    try {
+      return await this.db.withTenant(async (client) => {
+        let vorlageId = id;
+        const werte = [e.name.trim(), e.art, e.kapazitaet, e.flaecheQm, e.barrierefreiheit, e.schluesselAnzahl];
+        if (vorlageId) {
+          const { rowCount } = await client.query(
+            `UPDATE zimmer_vorlage SET name = $2, art = $3, kapazitaet = $4, flaeche_qm = $5, barrierefreiheit = $6, schluessel_anzahl = $7 WHERE id = $1`,
+            [vorlageId, ...werte]
+          );
+          if (!rowCount) throw new NotFoundException("Vorlage nicht gefunden.");
+          // Merkmale und Inventar ganz ersetzen: die Vorlage ist kein Nachweis, ein Verlauf braeuchte niemand.
+          await client.query("DELETE FROM zimmer_vorlage_merkmal WHERE vorlage_id = $1", [vorlageId]);
+          await client.query("DELETE FROM zimmer_vorlage_inventar WHERE vorlage_id = $1", [vorlageId]);
+        } else {
+          const { rows } = await client.query<{ id: string }>(
+            `INSERT INTO zimmer_vorlage (mandant_id, name, art, kapazitaet, flaeche_qm, barrierefreiheit, schluessel_anzahl, reihenfolge)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT COALESCE(max(reihenfolge), -1) + 1 FROM zimmer_vorlage)) RETURNING id`,
+            [ctx.mandantId, ...werte]
+          );
+          vorlageId = rows[0].id;
+        }
+        for (const merkmalId of new Set(e.merkmalIds)) {
+          await client.query("INSERT INTO zimmer_vorlage_merkmal (mandant_id, vorlage_id, merkmal_id) VALUES ($1, $2, $3)", [ctx.mandantId, vorlageId, merkmalId]);
+        }
+        for (const [i, inv] of e.inventar.entries()) {
+          await client.query(
+            "INSERT INTO zimmer_vorlage_inventar (mandant_id, vorlage_id, bezeichnung, anzahl, zustand, reihenfolge) VALUES ($1, $2, $3, $4, $5, $6)",
+            [ctx.mandantId, vorlageId, inv.bezeichnung.trim(), inv.anzahl, inv.zustand, i]
+          );
+        }
+        await this.audit.protokollieren(client, { modul: "zimmer", aktion: id ? "vorlage-aendern" : "vorlage-anlegen", objektTyp: "zimmer_vorlage", objektId: vorlageId, nachher: e });
+        return ladeVorlagen(client);
+      });
+    } catch (err) {
+      if (isPgError(err)) {
+        if (err.code === UNIQUE_VIOLATION) throw new ConflictException("Eine Vorlage mit diesem Namen gibt es schon.");
+        // Fremdes oder geloeschtes Merkmal: der zusammengesetzte FK greift.
+        if (err.code === FOREIGN_KEY_VIOLATION) throw new BadRequestException("Ein gewähltes Merkmal gibt es nicht (mehr).");
+      }
+      throw err;
+    }
+  }
+
+  /** Loeschen geht immer: kein Zimmer zeigt auf eine Vorlage (siehe migrations/0112). */
+  async vorlageLoeschen(id: string): Promise<ZimmerVorlageDto[]> {
+    await this.verlangeBearbeiten();
+    return this.db.withTenant(async (client) => {
+      const { rowCount } = await client.query("DELETE FROM zimmer_vorlage WHERE id = $1", [id]);
+      if (!rowCount) throw new NotFoundException("Vorlage nicht gefunden.");
+      await this.audit.protokollieren(client, { modul: "zimmer", aktion: "vorlage-loeschen", objektTyp: "zimmer_vorlage", objektId: id });
+      return ladeVorlagen(client);
+    });
+  }
+
+  // -------------------------------------------------------------------------
 
   private async verlangeBearbeiten() {
     const ctx = requireTenantContext();
@@ -440,7 +507,28 @@ async function ladeMerkmale(client: PoolClient): Promise<ZimmerMerkmalDto[]> {
 function merkmalFehler(err: unknown): never {
   if (isPgError(err)) {
     if (err.code === UNIQUE_VIOLATION) throw new ConflictException("Ein Merkmal mit dieser Bezeichnung gibt es schon.");
-    if (err.code === FOREIGN_KEY_VIOLATION) throw new ConflictException("Dieses Merkmal steht schon an Zimmern. Blenden Sie es aus, statt es zu löschen.");
+    if (err.code === FOREIGN_KEY_VIOLATION) throw new ConflictException("Dieses Merkmal steht schon an Zimmern oder Vorlagen. Blenden Sie es aus, statt es zu löschen.");
   }
   throw err;
+}
+
+async function ladeVorlagen(client: PoolClient): Promise<ZimmerVorlageDto[]> {
+  const { rows } = await client.query(
+    `SELECT v.id, v.name, v.art, v.kapazitaet, v.flaeche_qm, v.barrierefreiheit, v.schluessel_anzahl,
+       COALESCE((SELECT array_agg(vm.merkmal_id) FROM zimmer_vorlage_merkmal vm WHERE vm.vorlage_id = v.id), '{}') AS merkmal_ids,
+       COALESCE((SELECT json_agg(json_build_object('bezeichnung', vi.bezeichnung, 'anzahl', vi.anzahl, 'zustand', vi.zustand) ORDER BY vi.reihenfolge)
+                 FROM zimmer_vorlage_inventar vi WHERE vi.vorlage_id = v.id), '[]') AS inventar
+     FROM zimmer_vorlage v ORDER BY v.reihenfolge, v.name`
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    art: r.art,
+    kapazitaet: r.kapazitaet,
+    flaecheQm: r.flaeche_qm === null ? null : Number(r.flaeche_qm),
+    barrierefreiheit: r.barrierefreiheit,
+    schluesselAnzahl: r.schluessel_anzahl,
+    merkmalIds: r.merkmal_ids,
+    inventar: r.inventar,
+  }));
 }

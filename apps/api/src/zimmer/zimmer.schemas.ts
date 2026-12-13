@@ -119,3 +119,15 @@ export const merkmalAendernSchema = z.object({
 });
 
 export const reihenfolgeSchema = z.object({ ids: z.array(z.uuid()).max(200) });
+
+/** Zimmer-Vorlage (migrations/0112): keine Wohnung, siehe Kopf der Migration. */
+export const vorlageEingabeSchema = z.object({
+  name: z.string().trim().min(1, "Bitte einen Namen eingeben.").max(60),
+  art: z.enum(["zimmer", "appartement"]),
+  kapazitaet: kapazitaetSchema,
+  flaecheQm: z.number().positive().max(9999).nullable(),
+  barrierefreiheit: z.enum(["barrierefrei", "teilweise", "nicht"]).nullable(),
+  schluesselAnzahl: z.number().int().min(0).max(99).nullable(),
+  merkmalIds: z.array(z.uuid()).max(50),
+  inventar: z.array(inventarEingabeSchema).max(100),
+});

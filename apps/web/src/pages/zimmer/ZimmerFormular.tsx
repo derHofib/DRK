@@ -10,6 +10,7 @@ import type {
   ZimmerMieteEingabe,
   ZimmerNummerTrefferDto,
   ZimmerSerieErgebnisDto,
+  ZimmerVorlageDto,
   ZimmerZaehlerArt,
   ZimmerZaehlerEingabe,
 } from "@zimmerakte/shared";
@@ -145,6 +146,8 @@ export function ZimmerFormular({
 
   const [fotos, setFotos] = useState<File[]>([]);
   const [hinweise, setHinweise] = useState("");
+  const [vorlagen, setVorlagen] = useState<ZimmerVorlageDto[]>([]);
+  const [vorlageId, setVorlageId] = useState<string | null>(null);
 
   const [treffer, setTreffer] = useState<ZimmerNummerTrefferDto | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
@@ -157,7 +160,10 @@ export function ZimmerFormular({
 
   useEffect(() => {
     api.zimmerMerkmale().then(setMerkmale).catch(() => setMerkmale([]));
-    if (!bearbeiten) api.zimmerInventarVorschlaege().then(setInventarVorschlaege).catch(() => {});
+    if (!bearbeiten) {
+      api.zimmerInventarVorschlaege().then(setInventarVorschlaege).catch(() => {});
+      api.zimmerVorlagen().then(setVorlagen).catch(() => {});
+    }
     if (zimmer) {
       api
         .zimmerSteckbrief(zimmer.id)
@@ -208,6 +214,22 @@ export function ZimmerFormular({
     () => merkmale.filter((m) => m.aktiv || merkmalIds.includes(m.id)),
     [merkmale, merkmalIds],
   );
+
+  /**
+   * Vorlage (migrations/0112) fuellt nur vor -- alles bleibt danach im Dialog
+   * aenderbar, und das Zimmer merkt sich die Vorlage nicht. Ausgeblendete
+   * Merkmale fallen weg, weil ein neues Zimmer sie nicht mehr bekommen darf.
+   */
+  function vorlageAnwenden(v: ZimmerVorlageDto) {
+    setVorlageId(v.id);
+    setArt(v.art);
+    setKapazitaet(String(v.kapazitaet));
+    setFlaeche(v.flaecheQm != null ? String(v.flaecheQm).replace(".", ",") : "");
+    setBarrierefreiheit(v.barrierefreiheit ?? "");
+    setSchluesselAnzahl(v.schluesselAnzahl != null ? String(v.schluesselAnzahl) : "");
+    setMerkmalIds(v.merkmalIds.filter((id) => merkmale.some((m) => m.id === id && m.aktiv)));
+    setInventar(v.inventar.map((i) => ({ schluessel: naechsterSchluessel++, bezeichnung: i.bezeichnung, anzahl: String(i.anzahl), zustand: i.zustand })));
+  }
 
   function merkmalUmschalten(id: string) {
     setMerkmalIds((alt) => (alt.includes(id) ? alt.filter((x) => x !== id) : [...alt, id]));
@@ -302,6 +324,7 @@ export function ZimmerFormular({
           etage: etage.trim() || undefined,
           kapazitaet: Number(kapazitaet) || 1,
           inventar: inventarEingabe(),
+          vorlageId,
         });
         setSerienErgebnis(ergebnis);
         return;
@@ -319,6 +342,7 @@ export function ZimmerFormular({
         inventar: inv,
         zaehler: zae,
         miete: mie,
+        vorlageId,
       });
       // Fotos erst nach dem Zimmer: sie brauchen seine id, und ein
       // fehlgeschlagenes Foto soll das Zimmer nicht zuruecknehmen.
@@ -407,6 +431,20 @@ export function ZimmerFormular({
                 {s ? "Mehrere (Serie)" : "Ein Zimmer"}
               </button>
             ))}
+          </div>
+        )}
+
+        {!bearbeiten && vorlagen.length > 0 && (
+          <div className="zv-field">
+            <span className="zv-field-label" id="zf-vorlage-label">Vorlage</span>
+            <div className="zv-regel-chips" role="group" aria-labelledby="zf-vorlage-label">
+              {vorlagen.map((v) => (
+                <button key={v.id} type="button" className="zv-regel-chip" aria-pressed={vorlageId === v.id} onClick={() => vorlageAnwenden(v)}>
+                  {vorlageId === v.id && <IBestaetigen />}
+                  {v.name}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -535,7 +573,7 @@ export function ZimmerFormular({
           </div>
         )}
 
-        <details className="zv-klient-neu-gruppe" open={bearbeiten || undefined}>
+        <details className="zv-klient-neu-gruppe" open={bearbeiten || vorlageId ? true : undefined}>
           <summary className="zv-klient-neu-abschnitt">
             <IBarrierefrei /> Ausstattung <span className="zv-optional">(optional)</span>
           </summary>
@@ -581,7 +619,7 @@ export function ZimmerFormular({
           </div>
         </details>
 
-        <details className="zv-klient-neu-gruppe" open={bearbeiten || undefined}>
+        <details className="zv-klient-neu-gruppe" open={bearbeiten || vorlageId ? true : undefined}>
           <summary className="zv-klient-neu-abschnitt">
             <IInventar /> {bearbeiten ? "Schlüssel" : "Inventar und Schlüssel"} <span className="zv-optional">(optional)</span>
           </summary>
