@@ -6,7 +6,7 @@
 # buendelt dessen TypeScript-Quellcode direkt mit ein, ein separater
 # "shared bauen"-Schritt ist nicht noetig (siehe packages/shared/package.json:
 # "build" ist dort nur ein Typecheck, kein Compile-Schritt).
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 RUN corepack enable
 WORKDIR /repo
 # Erst nur die Manifeste, dann installieren, dann den Quellcode: so bleibt
