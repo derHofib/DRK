@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type { RechtHerkunft, SimulationZelleDto } from "@zimmerakte/shared";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
@@ -79,6 +79,14 @@ export class RechteService {
       const delegiertes = await this.delegierteAufloesung(client, ctx.benutzerId, modul, aktion);
       return delegiertes?.eigenerGrant ?? false;
     });
+  }
+
+  /**
+   * Wirft 403, wenn das Recht fehlt. Bewusst VOR withTenant() der Aufrufer
+   * aufrufen: hatRecht() oeffnet eine eigene Verbindung.
+   */
+  async verlange(modul: string, aktion: string, meldung: string): Promise<void> {
+    if (!(await this.hatRecht(modul, aktion))) throw new ForbiddenException(meldung);
   }
 
   /**

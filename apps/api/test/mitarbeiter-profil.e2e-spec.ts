@@ -17,7 +17,7 @@ import { Client } from "pg";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
 import { klientToken, legeKlientZugangAn } from "./support/klient-zugang";
-import { kontoMitAlterRolle, raeumeKontoMitRolleAuf } from "./support/konto-mit-rolle";
+import { kontoMitAlterRolle, raeumeKontoMitRolleAuf, rolleZuweisen } from "./support/konto-mit-rolle";
 
 describe("Mitarbeiter-Profil", () => {
   let app: INestApplication;
@@ -61,6 +61,8 @@ describe("Mitarbeiter-Profil", () => {
       "INSERT INTO benutzer (mandant_id, email, name, passwort_hash) VALUES ($1, $2, $3, $4) RETURNING id",
       [mandantId, `${kurz}-${suffix}@beispiel.test`, name, hash]
     );
+    // Akte lesen, Tagesberichte usw. brauchen seit 0109 ein Recht.
+    await rolleZuweisen(admin, { mandantId, rolle: "betreuer", benutzerId: rows[0].id });
     return rows[0].id;
   }
 

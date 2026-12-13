@@ -72,7 +72,7 @@ export class MandantService {
    * beim Speichern: was hier true ist, darf auch gespeichert werden.
    */
   async einstellungenRechte() {
-    const [erscheinungsbild, standortAnlegen, standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, klientVorlagen, zimmer, zimmerKosten] = await Promise.all([
+    const [erscheinungsbild, standortAnlegen, standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, mitarbeiterVorlagen, klientVorlagen, zimmer, zimmerKosten] = await Promise.all([
       this.rechte.hatRecht("mandanten", "branding-bearbeiten"),
       this.rechte.hatRecht("standorte", "anlegen"),
       this.rechte.hatRecht("standorte", "bearbeiten"),
@@ -86,11 +86,12 @@ export class MandantService {
       this.rechte.hatRecht("kassenbuch", "startwert"),
       this.rechte.hatRecht("aufgaben", "regeln-verwalten"),
       this.rechte.hatRecht("klienten", "aemter-verwalten"),
+      this.rechte.hatRecht("organigramm", "manage-permissions"),
       this.rechte.hatRecht("klienten", "vorlagen-verwalten"),
       this.rechte.hatRecht("zimmer", "bearbeiten"),
       this.rechte.hatRecht("zimmer", "kosten-sehen"),
     ]);
-    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, klientVorlagen, zimmer, zimmerKosten };
+    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, mitarbeiterVorlagen, klientVorlagen, zimmer, zimmerKosten };
   }
 
   /**

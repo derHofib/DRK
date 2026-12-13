@@ -125,6 +125,8 @@ import type {
   BenutzerAnlegenDto,
   BenutzerNamensaenderungDto,
   MitarbeiterAnlegenRechteDto,
+  MitarbeiterVorlageDto,
+  MitarbeiterVorlageEingabe,
   BenutzerListEintragDto,
   EinladungDto,
   EinladungInfoDto,
@@ -632,6 +634,9 @@ export function abonniereChatEreignisse(onEreignis: (e: ChatEreignis) => void): 
           sitzungBeenden();
           return;
         }
+        // 403: der Chat ist fuer dieses Konto ausgeschaltet (chat.kanal-zugriff).
+        // Nicht weiter anklopfen -- das aendert sich erst mit einer neuen Sitzung.
+        if (res.status === 403) return;
         if (!res.ok || !res.body) throw new Error(`Stream abgelehnt (${res.status})`);
         wartezeit = SSE_BACKOFF_START_MS;
         if (schonVerbunden) onEreignis({ chatId: null, art: "resync" });
@@ -893,6 +898,13 @@ export const api = {
   // Kein Initialpasswort mehr (Migration 0105): die Antwort traegt einmalig den Einladungslink.
   benutzerAnlegen: (payload: BenutzerAnlegenDto) =>
     request<BenutzerAngelegtDto>("/benutzer", { method: "POST", body: JSON.stringify(payload) }),
+  mitarbeiterVorlagen: (alle = false) => request<MitarbeiterVorlageDto[]>(`/mitarbeiter-vorlagen${alle ? "?alle=1" : ""}`),
+  mitarbeiterVorlageAnlegen: (e: MitarbeiterVorlageEingabe) =>
+    request<MitarbeiterVorlageDto>("/mitarbeiter-vorlagen", { method: "POST", body: JSON.stringify(e) }),
+  mitarbeiterVorlageAendern: (id: string, e: MitarbeiterVorlageEingabe) =>
+    request<MitarbeiterVorlageDto>(`/mitarbeiter-vorlagen/${id}`, { method: "PUT", body: JSON.stringify(e) }),
+  mitarbeiterVorlageAktiv: (id: string, aktiv: boolean) =>
+    request<MitarbeiterVorlageDto>(`/mitarbeiter-vorlagen/${id}/aktiv`, { method: "PATCH", body: JSON.stringify({ aktiv }) }),
   benutzerAnlegenRechte: () => request<MitarbeiterAnlegenRechteDto>("/benutzer/anlegen-rechte"),
   benutzerNameAendern: (benutzerId: string, name: string) =>
     request<{ id: string; name: string }>(`/benutzer/${benutzerId}/name`, { method: "PATCH", body: JSON.stringify({ name }) }),

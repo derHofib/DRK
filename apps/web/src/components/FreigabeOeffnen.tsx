@@ -27,6 +27,7 @@ export const FREIGABE_AKTION_LABEL: Record<FreigabeArt, string> = {
   unterschrift: "Unterschreiben",
   rueckmeldung: "Ansehen",
   rechnung: "Prüfen",
+  rang: "Rang vergeben",
 };
 
 export function useFreigabeOeffnen(navigation: FreigabeNavigation, nachUnterschrift: () => void): {
@@ -50,6 +51,9 @@ export function useFreigabeOeffnen(navigation: FreigabeNavigation, nachUnterschr
           return;
         case "rueckmeldung":
           navigation.zu("rueckmeldungen");
+          return;
+        case "rang":
+          navigation.zu("mitarbeitende");
           return;
         case "rechnung":
           navigation.zu("klienten", f.klientId ? { klientId: f.klientId } : {});

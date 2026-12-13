@@ -10,6 +10,7 @@ const anlegenSchema = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.email(),
   einladen: z.boolean().default(true),
+  vorlageId: z.uuid().optional(),
   rang: z
     .object({ accountTypId: z.uuid(), einheitIds: z.array(z.uuid()).max(200).optional() })
     .optional(),

@@ -213,6 +213,18 @@ export class AufgabeService {
     return this.rechte.hatRecht("aufgaben", "koordinieren");
   }
 
+  /**
+   * Anlegen, Aendern, Uebernehmen, Abhaken: alles, was eine Aufgabe veraendert,
+   * braucht aufgaben.bearbeiten. Koordinieren schliesst es ein -- wer fremde
+   * Aufgaben verteilen darf, darf erst recht die eigenen abhaken. Was wessen
+   * Aufgabe ist, pruefen die Methoden danach wie bisher.
+   */
+  private async darfBearbeiten(): Promise<void> {
+    if (await this.rechte.hatRecht("aufgaben", "bearbeiten")) return;
+    if (await this.rechte.hatRecht("aufgaben", "koordinieren")) return;
+    throw new ForbiddenException("Aufgaben ändern darf nur, wer Aufgaben bearbeiten darf.");
+  }
+
   async findeAlle(filter: AufgabeFilter): Promise<AufgabeEintrag[]> {
     const ctx = requireTenantContext();
     // Vor withTenant: hatRecht() oeffnet eine eigene Verbindung.
@@ -379,6 +391,7 @@ export class AufgabeService {
     zustaendigIds?: string[];
     schritte?: string[];
   }): Promise<AufgabeEintrag> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     pruefeTerminAngaben(input.faelligAm ?? null, input.faelligUm ?? null, input.wiederholung ?? null);
     if ([input.zimmerId, input.standortId, input.raumId, input.klientId].filter(Boolean).length > 1) {
@@ -469,6 +482,7 @@ export class AufgabeService {
       topf?: boolean;
     }
   ): Promise<AufgabeEintrag | null> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
@@ -595,6 +609,7 @@ export class AufgabeService {
    * fuer alle erledigt, der zweite Haken bekommt den 409.
    */
   async erledigen(id: string): Promise<AufgabeEintrag> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
@@ -622,6 +637,7 @@ export class AufgabeService {
    * spaeter ein Haken mit einer Zeit nach dem Erledigen da.
    */
   async schrittSetzen(aufgabeId: string, schrittId: string, erledigt: boolean): Promise<AufgabeEintrag> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
@@ -652,6 +668,7 @@ export class AufgabeService {
    * noch einmal fest, falls ein anderer Weg hier vorbeifuehrt.
    */
   async uebernehmen(id: string): Promise<AufgabeEintrag> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
@@ -680,6 +697,7 @@ export class AufgabeService {
    * wenn jemand krank ist oder die Aufgabe liegen laesst.
    */
   async zurueckgeben(id: string): Promise<AufgabeEintrag | null> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     return this.db.withTenant(async (client) => {
@@ -748,6 +766,7 @@ export class AufgabeService {
   }
 
   async loeschen(id: string): Promise<void> {
+    await this.darfBearbeiten();
     const ctx = requireTenantContext();
     const darfKoordinieren = await this.rechte.hatRecht("aufgaben", "koordinieren");
     await this.db.withTenant(async (client) => {

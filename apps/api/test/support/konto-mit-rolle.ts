@@ -62,6 +62,8 @@ const MITARBEITER_RECHTE: readonly RechtEintrag[] = [
   { modul: "rechnungen", aktion: "ansehen", scope: "einrichtung" },
   // Spiegel von Migration 0090.
   { modul: "arbeitszeit", aktion: "erfassen", scope: "einrichtung" },
+  // Spiegel von Migration 0109: der Chat braucht seitdem ein Recht.
+  { modul: "chat", aktion: "kanal-zugriff", scope: "einrichtung" },
 ];
 
 const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
@@ -183,16 +185,27 @@ export async function kontoMitAlterRolle(
     [params.mandantId, params.email, params.name, params.passwortHash]
   );
   const benutzerId = benRows[0].id;
+  await rolleZuweisen(admin, { mandantId: params.mandantId, rolle: params.rolle, benutzerId });
+  return benutzerId;
+}
 
+/**
+ * Fuer Specs, die ihre Benutzer selbst per SQL anlegen: gibt einem schon
+ * vorhandenen Benutzer denselben Umfang wie kontoMitAlterRolle(). Noetig,
+ * seit Akte, Tagesberichte, Chat usw. ein Recht brauchen (Migration 0109) --
+ * ein Konto ganz ohne Rang durfte das vorher, jetzt nicht mehr.
+ */
+export async function rolleZuweisen(
+  admin: Client,
+  params: { mandantId: string; rolle: AlteRolle; benutzerId: string }
+): Promise<void> {
   const accountTypId = await sicherAccountTyp(admin, params.mandantId, params.rolle);
   const positionId = await sicherPosition(admin, params.mandantId, accountTypId, params.rolle);
   await admin.query("INSERT INTO org_position_besetzung (mandant_id, position_id, benutzer_id) VALUES ($1, $2, $3)", [
     params.mandantId,
     positionId,
-    benutzerId,
+    params.benutzerId,
   ]);
-
-  return benutzerId;
 }
 
 /**

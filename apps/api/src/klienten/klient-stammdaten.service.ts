@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
+import { RechteService } from "../rechte/rechte.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { klientIstArchiviert, klientIstErlaubt } from "../common/standort-restriction";
 import { KlientKontakt, KlientStammdaten, zuKontaktDto, zuStammdatenDto } from "./klient.service";
@@ -56,7 +57,15 @@ export interface KlientKontaktInput {
 
 @Injectable()
 export class KlientStammdatenService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly rechte: RechteService
+  ) {}
+
+  /** Stammdaten und Kontakte sind beide „Angaben zur Person und Betreuung“. */
+  private darfBearbeiten(): Promise<void> {
+    return this.rechte.verlange("klienten", "bearbeiten", "Stammdaten und Kontakte ändern darf nur, wer Klient:innen bearbeiten darf.");
+  }
 
   /**
    * Ein Feld, das im Body fehlt (undefined), bleibt unveraendert -- ein
@@ -70,6 +79,7 @@ export class KlientStammdatenService {
    * werden fehlende Felder einfach NULL, was fuer eine neue Zeile richtig ist.
    */
   async setzen(klientId: string, input: KlientStammdatenInput): Promise<KlientStammdaten> {
+    await this.darfBearbeiten();
     const { mandantId, benutzerId } = requireTenantContext();
     const ergebnis = await this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) {
@@ -157,6 +167,7 @@ export class KlientStammdatenService {
   }
 
   async kontaktHinzufuegen(klientId: string, input: { beziehung?: string; name: string; adresse?: string; email?: string; telefon?: string }): Promise<KlientKontakt> {
+    await this.darfBearbeiten();
     const { mandantId, benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) {
@@ -185,6 +196,7 @@ export class KlientStammdatenService {
   }
 
   async kontaktAktualisieren(klientId: string, kontaktId: string, input: KlientKontaktInput): Promise<KlientKontakt> {
+    await this.darfBearbeiten();
     const { benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) {
@@ -215,6 +227,7 @@ export class KlientStammdatenService {
   }
 
   async kontaktLoeschen(klientId: string, kontaktId: string): Promise<void> {
+    await this.darfBearbeiten();
     const { benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) {
