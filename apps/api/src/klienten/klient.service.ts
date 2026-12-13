@@ -1,5 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { amtIdErmitteln } from "../aemter/amt-zuordnung";
+import { belegungEinfuegen, belegungFehler } from "../belegungen/belegung.service";
+import { kostenuebernahmeEinfuegen, kostenuebernahmeFehler } from "../kostenuebernahmen/kostenuebernahme.service";
+import { regelnAnstossen } from "../aufgaben/regel-anstoss";
 import { isPgError } from "../common/pg-error";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
@@ -145,6 +148,13 @@ export class KlientService {
     });
   }
 
+  /**
+   * Neue Klient:in -- auf Wunsch mit Einzug, Kostenuebernahme ab Einzug und
+   * den ersten Stammdaten in EINER Transaktion (Konzept 13.12.2026, Stufe 2).
+   * Ist das Zimmer inzwischen voll oder ueberschneidet sich etwas, entsteht
+   * gar nichts: keine Klient:in ohne Zimmer, die danach doppelt angelegt wird.
+   * Kapazitaet und Ueberlappung prueft weiter die Datenbank (belegung.service.ts).
+   */
   async anlegen(input: {
     vorname: string;
     nachname: string;
@@ -153,35 +163,81 @@ export class KlientService {
     amtId?: string;
     amt?: string;
     hzlRhythmus: "monatlich" | "woechentlich";
+    telefon?: string;
+    jugendamtSachbearbeiter?: string;
+    bezugsbetreuerId?: string;
+    betreuungsstunden?: string;
+    hzlAuszahlungsart?: "bar" | "ueberweisung";
+    einzug?: { zimmerId: string; datum: string; kostenuebernahme: boolean; kostenuebernahmeBis?: string };
   }) {
-    const { mandantId } = requireTenantContext();
-    return this.db.withTenant(async (client) => {
-      const amtId = await amtIdErmitteln(client, mandantId, input);
-      const { rows } = await client.query(
-        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus,
-           (SELECT bezeichnung FROM amt WHERE id = $6) AS amt`,
-        [mandantId, input.vorname, input.nachname, input.geburtsdatum, input.aktenzeichen, amtId, input.hzlRhythmus]
-      );
-      const { amt_id, hzl_rhythmus, ...rest } = rows[0];
-      return {
-        ...rest,
-        amtId: amt_id,
-        hzlRhythmus: hzl_rhythmus,
-        aktuellesZimmer: null,
-        anonymisiertAm: null,
-        archiviertAm: null,
-        bildVersion: null,
-        aufnahmeAm: null,
-        entlassenAm: null,
-        stammdaten: null,
-        kontakte: [],
-        archiviertVonName: null,
-        archivPdfs: [],
-        wartelisten: [],
-      };
-    });
+    const { mandantId, benutzerId } = requireTenantContext();
+    const ctx = { mandantId, benutzerId };
+    let ergebnis;
+    try {
+      ergebnis = await this.db.withTenant(async (client) => {
+        const amtId = await amtIdErmitteln(client, mandantId, input);
+        const { rows } = await client.query(
+          `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [mandantId, input.vorname, input.nachname, input.geburtsdatum, input.aktenzeichen, amtId, input.hzlRhythmus]
+        );
+        const klientId: string = rows[0].id;
+
+        const stammdaten: [string, string | undefined][] = [
+          ["telefon", input.telefon],
+          ["jugendamt_sachbearbeiter", input.jugendamtSachbearbeiter],
+          ["bezugsbetreuer_id", input.bezugsbetreuerId],
+          ["betreuungsstunden", input.betreuungsstunden],
+          ["hzl_auszahlungsart", input.hzlAuszahlungsart],
+        ];
+        const gesetzt = stammdaten.filter(([, w]) => w !== undefined && w !== "");
+        if (gesetzt.length) {
+          if (input.bezugsbetreuerId) {
+            const { rows: b } = await client.query("SELECT 1 FROM benutzer WHERE id = $1", [input.bezugsbetreuerId]);
+            if (b.length === 0) throw new NotFoundException("Bezugsbetreuer:in nicht gefunden.");
+          }
+          const spalten = ["mandant_id", "klient_id", ...gesetzt.map(([sp]) => sp), "aktualisiert_von"];
+          const werte = [mandantId, klientId, ...gesetzt.map(([, w]) => w), benutzerId];
+          await client.query(
+            `INSERT INTO klient_stammdaten (${spalten.join(", ")}) VALUES (${werte.map((_, i) => `$${i + 1}`).join(", ")})`,
+            werte
+          );
+        }
+
+        if (input.einzug) {
+          const belegung = await belegungEinfuegen(client, ctx, { zimmerId: input.einzug.zimmerId, klientId, einzug: input.einzug.datum });
+          if (input.einzug.kostenuebernahme) {
+            await kostenuebernahmeEinfuegen(client, ctx, { klientId, amtId, von: belegung.einzug, bis: input.einzug.kostenuebernahmeBis ?? null });
+          }
+        }
+        // Dieselbe Sicht wie GET /klienten/:id -- dann zeigt die Akte nach dem
+        // Anlegen sofort Zimmer und Stammdaten, ohne zweiten Abruf. Wer auf
+        // Einrichtungen beschraenkt ist, sieht eine Klient:in ohne Zimmer dort
+        // nicht (standort-restriction.ts); dann nur die Kopfdaten wie bisher.
+        const detail = await this.holeDetail(client, benutzerId, klientId);
+        if (detail) return detail;
+        return {
+          id: klientId,
+          vorname: input.vorname,
+          nachname: input.nachname,
+          geburtsdatum: input.geburtsdatum,
+          aktenzeichen: input.aktenzeichen,
+          amtId,
+          amt: (await client.query("SELECT bezeichnung FROM amt WHERE id = $1", [amtId])).rows[0].bezeichnung,
+          hzlRhythmus: input.hzlRhythmus,
+          aktuellesZimmer: null,
+        };
+      });
+    } catch (err) {
+      if (isPgError(err) && err.code === "23505") {
+        throw new ConflictException("Dieses Aktenzeichen ist schon vergeben.");
+      }
+      throw kostenuebernahmeFehler(belegungFehler(err));
+    }
+    // Aufgabenregeln (Auslöser Einzug, Bezugsbetreuung) sofort, nicht erst im stuendlichen Lauf.
+    if (input.einzug || input.bezugsbetreuerId) await regelnAnstossen(this.db);
+    return ergebnis;
   }
 
   async findeEinen(id: string): Promise<KlientDetail> {

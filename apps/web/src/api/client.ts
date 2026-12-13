@@ -961,6 +961,12 @@ export const api = {
     aktenzeichen: string;
     amtId: string;
     hzlRhythmus: "monatlich" | "woechentlich";
+    telefon?: string;
+    jugendamtSachbearbeiter?: string;
+    bezugsbetreuerId?: string;
+    betreuungsstunden?: string;
+    hzlAuszahlungsart?: "bar" | "ueberweisung";
+    einzug?: { zimmerId: string; datum: string; kostenuebernahme: boolean; kostenuebernahmeBis?: string };
   }) => request<KlientDetailDto>("/klienten", { method: "POST", body: JSON.stringify(payload) }),
   klientZuordnungAendern: (id: string, payload: { amtId?: string; aktenzeichen?: string }) =>
     request<KlientDetailDto>(`/klienten/${id}/zuordnung`, { method: "PATCH", body: JSON.stringify(payload) }),

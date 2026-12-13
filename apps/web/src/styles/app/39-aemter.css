@@ -305,3 +305,51 @@
   color: var(--zv-text-muted);
   overflow-wrap: anywhere;
 }
+
+/* ---------- Neue Klient:in in Abschnitten (Stufe 2) ---------- */
+
+.zv-klient-neu-abschnitt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: var(--zv-space-4) 0 var(--zv-space-3);
+  padding-top: var(--zv-space-3);
+  border-top: 1px solid var(--zv-border);
+  font-size: var(--zv-text-xs);
+  font-weight: var(--zv-weight-semibold);
+  letter-spacing: var(--zv-laufweite-label);
+  text-transform: uppercase;
+  color: var(--zv-text-muted);
+}
+.zv-klient-neu > .zv-klient-neu-abschnitt:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.zv-klient-neu-abschnitt .zv-optional {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: normal;
+}
+summary.zv-klient-neu-abschnitt {
+  cursor: pointer;
+  list-style: none;
+}
+summary.zv-klient-neu-abschnitt::-webkit-details-marker {
+  display: none;
+}
+.zv-optional {
+  font-weight: normal;
+  color: var(--zv-text-muted);
+}
+.zv-klient-neu-ku {
+  margin-bottom: var(--zv-space-3);
+}
+.zv-klient-neu .zv-segmented {
+  display: flex;
+  width: 100%;
+}
+.zv-klient-neu .zv-segmented button {
+  flex: 1;
+}
