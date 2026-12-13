@@ -7385,8 +7385,9 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         rechte: [
           r("klienten.ansehen", "Klient:innen in der Suche finden", "Zeigt Klient:innen in der Suche oben. Welche Akten jemand öffnen kann, regelt die Standort-Zuordnung.", "ansehen"),
           r("klienten.lesen-akte", "Akte lesen", "Ganze Akte mit Stammdaten, Dokumenten und Berichten.", "mitarbeiten", OHNE),
-          r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an.", "mitarbeiten", OHNE),
-          r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Angaben zur Person und zur Betreuung.", "mitarbeiten", OHNE),
+          r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein noch fehlendes Amt in die Ämterliste aufnehmen.", "mitarbeiten"),
+          r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Angaben zur Person und zur Betreuung.", "mitarbeiten"),
+          r("klienten.aemter-verwalten", "Ämterliste pflegen", "Benennt Ämter um und führt doppelte Schreibweisen zusammen. Das wirkt auf alle Akten mit diesem Amt.", "verwalten"),
           r("klienten.archivieren", "Archivieren", "Beendet die Betreuung in der App und holt Akten aus dem Archiv zurück. Die Akte bleibt bis zur Löschfrist lesbar.", "verwalten"),
           r("klienten.anonymisieren", "Anonymisieren", "Entfernt Name und Geburtsdatum aus einer Akte. Das lässt sich nicht zurücknehmen.", "besonders"),
           r("klienten.exportieren", "Akte exportieren", "Lädt die Akte als ZIP oder PDF herunter. Die Daten verlassen damit die App.", "besonders"),
