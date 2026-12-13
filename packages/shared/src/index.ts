@@ -1098,6 +1098,23 @@ export interface ZimmerNummerTrefferDto {
   aktiv: boolean;
 }
 
+/** Zimmer-Vorlage (migrations/0112): fuellt den Dialog vor, ein Zimmer merkt sich keine Vorlage. */
+export interface ZimmerVorlageEingabe {
+  name: string;
+  /** Keine Wohnung: deren Anschrift, Zaehler und Miete lassen sich nicht vorbelegen. */
+  art: Exclude<ZimmerArt, "wohnung">;
+  kapazitaet: number;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  schluesselAnzahl: number | null;
+  merkmalIds: string[];
+  inventar: ZimmerInventarEingabe[];
+}
+
+export interface ZimmerVorlageDto extends ZimmerVorlageEingabe {
+  id: string;
+}
+
 export interface ZimmerAktualisierenEingabe extends ZimmerAngabenEingabe {
   nummer: string;
   etage?: string;

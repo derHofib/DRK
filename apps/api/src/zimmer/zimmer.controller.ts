@@ -29,6 +29,7 @@ import {
   kapazitaetSchema,
   merkmalAendernSchema,
   merkmalEingabeSchema,
+  vorlageEingabeSchema,
   mieteEingabeSchema,
   pruefenSchema,
   reihenfolgeSchema,
@@ -78,6 +79,26 @@ export class ZimmerController {
   async pruefen(@Body() body: unknown) {
     const { standortId, nummern } = pruefenSchema.parse(body);
     return this.zimmer.nummernPruefen(standortId, nummern);
+  }
+
+  @Get("vorlagen")
+  async vorlagen() {
+    return this.steckbrief.vorlagen();
+  }
+
+  @Post("vorlagen")
+  async vorlageAnlegen(@Body() body: unknown) {
+    return this.steckbrief.vorlageSpeichern(null, vorlageEingabeSchema.parse(body));
+  }
+
+  @Put("vorlagen/:vorlageId")
+  async vorlageAendern(@Param("vorlageId", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
+    return this.steckbrief.vorlageSpeichern(id, vorlageEingabeSchema.parse(body));
+  }
+
+  @Delete("vorlagen/:vorlageId")
+  async vorlageLoeschen(@Param("vorlageId", new ParseUUIDPipe()) id: string) {
+    return this.steckbrief.vorlageLoeschen(id);
   }
 
   @Get("merkmale")

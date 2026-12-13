@@ -287,6 +287,7 @@ export class ZimmerService {
     try {
       return await this.db.withTenant(async (client) => {
         await this.verlangeStandort(client, ctx.benutzerId, input.standortId);
+        await verlangeVorlage(client, input.vorlageId);
         await this.verlangeFreieNummer(client, input.standortId, input.nummer);
         const { rows } = await client.query<{ id: string }>(
           `INSERT INTO zimmer (mandant_id, standort_id, nummer, etage, kapazitaet, anschrift, art)
@@ -329,6 +330,7 @@ export class ZimmerService {
     if (input.art === "wohnung") throw new BadRequestException("Wohnungen bitte einzeln anlegen, jede hat ihre eigene Anschrift.");
     return this.db.withTenant(async (client) => {
       await this.verlangeStandort(client, ctx.benutzerId, input.standortId);
+      await verlangeVorlage(client, input.vorlageId);
       const angelegt: string[] = [];
       const uebersprungen: string[] = [];
       for (let n = input.von; n <= input.bis; n++) {
@@ -782,4 +784,15 @@ export class ZimmerService {
       return this.findeEinzelnes(client, benutzerId, zimmerId);
     });
   }
+}
+
+/**
+ * Die Vorlage steht nur im Audit-Log (kein FK, siehe migrations/0112) --
+ * deshalb hier pruefen, dass sie im eigenen Traeger existiert, sonst stuende
+ * eine beliebige oder fremde id im Protokoll.
+ */
+async function verlangeVorlage(client: PoolClient, vorlageId: string | null | undefined): Promise<void> {
+  if (!vorlageId) return;
+  const { rowCount } = await client.query("SELECT 1 FROM zimmer_vorlage WHERE id = $1", [vorlageId]);
+  if (!rowCount) throw new BadRequestException("Diese Vorlage gibt es nicht (mehr).");
 }

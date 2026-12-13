@@ -342,4 +342,71 @@ describe("Zimmer anlegen mit Angaben", () => {
     const betreuer = await request(http()).post("/zimmer/merkmale").set(als(tokenBetreuer)).send({ bezeichnung: "X" });
     expect(betreuer.status).toBe(403);
   });
+
+  describe("Zimmer-Vorlagen (migrations/0112)", () => {
+    const vorlage = (merkmalIds: string[]) => ({
+      name: "Standardzimmer",
+      art: "zimmer",
+      kapazitaet: 1,
+      flaecheQm: 16,
+      barrierefreiheit: null,
+      schluesselAnzahl: 2,
+      merkmalIds,
+      inventar: [
+        { bezeichnung: "Bett", anzahl: 1, zustand: "neu" },
+        { bezeichnung: "Stuhl", anzahl: 2, zustand: "gut" },
+      ],
+    });
+    let vorlageId: string;
+
+    it("Leitung legt eine Vorlage mit Merkmalen und Inventar an und ändert sie", async () => {
+      const [bad] = await merkmale();
+      const neu = await request(http()).post("/zimmer/vorlagen").set(als(tokenLeitung)).send(vorlage([bad.id]));
+      expect(neu.status).toBe(201);
+      vorlageId = neu.body[0].id;
+      expect(neu.body[0]).toMatchObject({ name: "Standardzimmer", flaecheQm: 16, schluesselAnzahl: 2, merkmalIds: [bad.id] });
+      expect(neu.body[0].inventar.map((i: { bezeichnung: string }) => i.bezeichnung)).toEqual(["Bett", "Stuhl"]);
+      const geaendert = await request(http()).put(`/zimmer/vorlagen/${vorlageId}`).set(als(tokenLeitung)).send({ ...vorlage([]), name: "Standardzimmer klein", inventar: [] });
+      expect(geaendert.status).toBe(200);
+      expect(geaendert.body[0]).toMatchObject({ name: "Standardzimmer klein", merkmalIds: [], inventar: [] });
+      const doppelt = await request(http()).post("/zimmer/vorlagen").set(als(tokenLeitung)).send({ ...vorlage([]), name: "standardzimmer KLEIN" });
+      expect(doppelt.status).toBe(409);
+    });
+
+    it("keine Wohnung als Vorlage, Betreuer:in darf lesen, aber nicht anlegen", async () => {
+      expect((await request(http()).post("/zimmer/vorlagen").set(als(tokenLeitung)).send({ ...vorlage([]), name: "W", art: "wohnung" })).status).toBe(400);
+      expect((await request(http()).post("/zimmer/vorlagen").set(als(tokenBetreuer)).send({ ...vorlage([]), name: "B" })).status).toBe(403);
+      const lesen = await request(http()).get("/zimmer/vorlagen").set(als(tokenBetreuer));
+      expect(lesen.status).toBe(200);
+      expect(lesen.body).toHaveLength(1);
+    });
+
+    it("eine Vorlage von A kann kein Merkmal von B tragen, und B sieht die Vorlagen von A nicht", async () => {
+      const res = await request(http()).post("/zimmer/vorlagen").set(als(tokenLeitung)).send({ ...vorlage([fremdesMerkmalId]), name: "Fremd" });
+      expect(res.status).toBe(400);
+      await expect(
+        admin.query("INSERT INTO zimmer_vorlage_merkmal (mandant_id, vorlage_id, merkmal_id) VALUES ($1, $2, $3)", [mandantId, vorlageId, fremdesMerkmalId])
+      ).rejects.toThrow(/foreign key/);
+      const vonB = await request(http()).get("/zimmer/vorlagen").set(als(tokenFremd));
+      expect(vonB.body).toEqual([]);
+      expect((await request(http()).delete(`/zimmer/vorlagen/${vorlageId}`).set(als(tokenFremd))).status).toBe(404);
+    });
+
+    it("Anlegen nennt die Vorlage im audit_log; eine unbekannte Vorlage wird abgelehnt", async () => {
+      const ok = await request(http()).post("/zimmer").set(als(tokenLeitung)).send({ standortId, nummer: "V1", vorlageId });
+      expect(ok.status).toBe(201);
+      const log = await admin.query("SELECT nachher FROM audit_log WHERE objekt_id = $1 AND aktion = 'anlegen'", [ok.body.id]);
+      expect(log.rows[0].nachher.vorlageId).toBe(vorlageId);
+      const fremd = await request(http()).post("/zimmer").set(als(tokenLeitung)).send({ standortId, nummer: "V2", vorlageId: randomUUID() });
+      expect(fremd.status).toBe(400);
+      expect((await admin.query("SELECT 1 FROM zimmer WHERE standort_id = $1 AND nummer = 'V2'", [standortId])).rowCount).toBe(0);
+    });
+
+    it("Löschen geht immer, das angelegte Zimmer bleibt", async () => {
+      const weg = await request(http()).delete(`/zimmer/vorlagen/${vorlageId}`).set(als(tokenLeitung));
+      expect(weg.status).toBe(200);
+      expect(weg.body).toEqual([]);
+      expect((await admin.query("SELECT 1 FROM zimmer WHERE standort_id = $1 AND nummer = 'V1'", [standortId])).rowCount).toBe(1);
+    });
+  });
 });
