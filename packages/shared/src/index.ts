@@ -147,6 +147,10 @@ export interface EinstellungenRechteDto {
   klientVorlagen: boolean;
   /** Mitarbeiter-Vorlagen pflegen -- organigramm.manage-permissions (migrations/0107). */
   mitarbeiterVorlagen: boolean;
+  /** Zimmer-Merkmale (und Zimmer-Vorlagen) unter Typen & Listen -- zimmer.bearbeiten (migrations/0110). */
+  zimmer: boolean;
+  /** Miete und Vermieter im Zimmer-Dialog -- zimmer.kosten-sehen (migrations/0111). */
+  zimmerKosten: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -900,6 +904,204 @@ export interface ZimmerListEintragDto {
   bewohner: ZimmerBewohnerDto[];
   warteliste: ZimmerWartelisteEintragDto[];
   offenerKapazitaetsantrag: OffenerKapazitaetsantragDto | null;
+  /** Angaben aus migrations/0110 -- in der Liste, weil Karte und Filter sie brauchen. */
+  art: ZimmerArt;
+  bezeichnung: string | null;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  merkmalIds: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Zimmer-Angaben (migrations/0110, 0111; Konzept "Neues Zimmer" 13.12.2026)
+// ---------------------------------------------------------------------------
+
+/** Steuert nur, was abgefragt wird: Zaehler und Miete gibt es nur bei Wohnungen. */
+export type ZimmerArt = "zimmer" | "appartement" | "wohnung";
+export const ZIMMER_ART_LABEL: Record<ZimmerArt, string> = {
+  zimmer: "Zimmer",
+  appartement: "Appartement",
+  wohnung: "Wohnung",
+};
+
+export type ZimmerInventarZustand = "neu" | "gut" | "gebraucht" | "beschaedigt";
+export const ZIMMER_INVENTAR_ZUSTAND_LABEL: Record<ZimmerInventarZustand, string> = {
+  neu: "Neu",
+  gut: "Gut",
+  gebraucht: "Gebraucht",
+  beschaedigt: "Beschädigt",
+};
+
+export type ZimmerZaehlerArt = "strom" | "wasser_kalt" | "wasser_warm" | "heizung" | "gas";
+export const ZIMMER_ZAEHLER_ART_LABEL: Record<ZimmerZaehlerArt, string> = {
+  strom: "Strom",
+  wasser_kalt: "Wasser kalt",
+  wasser_warm: "Wasser warm",
+  heizung: "Heizung",
+  gas: "Gas",
+};
+export const ZIMMER_ZAEHLER_EINHEIT: Record<ZimmerZaehlerArt, string> = {
+  strom: "kWh",
+  wasser_kalt: "m³",
+  wasser_warm: "m³",
+  heizung: "Einheiten",
+  gas: "m³",
+};
+
+export type ZimmerZaehlerstandAnlass = "anfang" | "einzug" | "auszug" | "ablesung" | "korrektur";
+export const ZIMMER_ZAEHLERSTAND_ANLASS_LABEL: Record<ZimmerZaehlerstandAnlass, string> = {
+  anfang: "Anfangsstand",
+  einzug: "Einzug",
+  auszug: "Auszug",
+  ablesung: "Ablesung",
+  korrektur: "Korrektur",
+};
+
+export interface ZimmerMerkmalDto {
+  id: string;
+  bezeichnung: string;
+  aktiv: boolean;
+  reihenfolge: number;
+  /** Anzahl Zimmer mit diesem Merkmal -- ein benutztes Merkmal laesst sich nur ausblenden. */
+  zimmerAnzahl: number;
+}
+
+export interface ZimmerInventarDto {
+  id: string;
+  bezeichnung: string;
+  anzahl: number;
+  zustand: ZimmerInventarZustand;
+}
+
+export interface ZimmerZaehlerstandDto {
+  id: string;
+  stand: number;
+  abgelesenAm: string;
+  anlass: ZimmerZaehlerstandAnlass;
+  bemerkung: string | null;
+  erfasstVonName: string | null;
+}
+
+export interface ZimmerZaehlerDto {
+  id: string;
+  art: ZimmerZaehlerArt;
+  nummer: string | null;
+  /** Neueste zuerst; Staende werden nie geaendert (0111). */
+  staende: ZimmerZaehlerstandDto[];
+}
+
+export interface ZimmerMieteDto {
+  kaltmieteCent: number;
+  nebenkostenCent: number;
+  giltAb: string;
+  vermieter: string | null;
+  vermieterKontakt: string | null;
+}
+
+export interface ZimmerFotoDto {
+  id: string;
+  beschriftung: string | null;
+  /** Teil der Bild-URL, damit ein ersetztes Foto nicht aus dem Cache kommt. */
+  version: string;
+}
+
+/** Alles, was das Zimmer-Panel ueber den Raum zeigt (GET /zimmer/:id/steckbrief). */
+export interface ZimmerSteckbriefDto {
+  id: string;
+  art: ZimmerArt;
+  bezeichnung: string | null;
+  anschrift: string | null;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  barrierefreiheitHinweis: string | null;
+  schluesselAnzahl: number | null;
+  schluesselKennung: string | null;
+  hinweise: string | null;
+  merkmale: { id: string; bezeichnung: string }[];
+  inventar: ZimmerInventarDto[];
+  zaehler: ZimmerZaehlerDto[];
+  /** Gilt heute (bzw. zuletzt erfasst); null ohne Recht zimmer.kosten-sehen oder ohne Eintrag. */
+  miete: ZimmerMieteDto | null;
+  /** zimmer.kosten-sehen -- ohne das Recht fehlt die Miete ganz, nicht nur in der Anzeige. */
+  darfKostenSehen: boolean;
+  fotos: ZimmerFotoDto[];
+}
+
+export interface ZimmerInventarEingabe {
+  bezeichnung: string;
+  anzahl: number;
+  zustand: ZimmerInventarZustand;
+}
+
+export interface ZimmerZaehlerEingabe {
+  art: ZimmerZaehlerArt;
+  nummer?: string | null;
+  /** Anfangsstand beim Anlegen; ohne Stand wird nur der Zaehler angelegt. */
+  stand?: number | null;
+  abgelesenAm?: string | null;
+}
+
+export interface ZimmerMieteEingabe {
+  kaltmieteCent: number;
+  nebenkostenCent: number;
+  giltAb: string;
+  vermieter?: string | null;
+  vermieterKontakt?: string | null;
+}
+
+/** Angaben, die Anlegen, Serie und Bearbeiten gemeinsam haben. */
+export interface ZimmerAngabenEingabe {
+  art?: ZimmerArt;
+  bezeichnung?: string | null;
+  flaecheQm?: number | null;
+  barrierefreiheit?: StandortBarrierefreiheit | null;
+  barrierefreiheitHinweis?: string | null;
+  schluesselAnzahl?: number | null;
+  schluesselKennung?: string | null;
+  hinweise?: string | null;
+  merkmalIds?: string[];
+}
+
+export interface ZimmerAnlegenEingabe extends ZimmerAngabenEingabe {
+  standortId: string;
+  nummer: string;
+  etage?: string;
+  kapazitaet?: number;
+  anschrift?: string | null;
+  inventar?: ZimmerInventarEingabe[];
+  zaehler?: ZimmerZaehlerEingabe[];
+  miete?: ZimmerMieteEingabe | null;
+  vorlageId?: string | null;
+}
+
+export interface ZimmerSerieEingabe extends ZimmerAngabenEingabe {
+  standortId: string;
+  von: number;
+  bis: number;
+  etage?: string;
+  kapazitaet?: number;
+  inventar?: ZimmerInventarEingabe[];
+  vorlageId?: string | null;
+}
+
+export interface ZimmerSerieErgebnisDto {
+  angelegt: string[];
+  /** Nummern, die es schon gibt (aktiv oder deaktiviert) -- nichts daran geaendert. */
+  uebersprungen: string[];
+}
+
+/** Antwort auf "gibt es diese Nummer schon?" -- auch deaktivierte, damit der Dialog Wieder-Aktivieren anbieten kann. */
+export interface ZimmerNummerTrefferDto {
+  nummer: string;
+  zimmerId: string;
+  vorhandeneNummer: string;
+  aktiv: boolean;
+}
+
+export interface ZimmerAktualisierenEingabe extends ZimmerAngabenEingabe {
+  nummer: string;
+  etage?: string;
+  anschrift?: string | null;
 }
 
 export interface BelegungsverlaufEintragDto {
@@ -7579,6 +7781,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("zimmer.bearbeiten", "Zimmer anlegen und ändern", "Legt Zimmer an, ändert sie und nimmt sie außer Betrieb.", "verwalten"),
           r("zimmer.voller-verlauf", "Volle Namen im Belegungsverlauf", "Ohne dieses Recht zeigt der Verlauf früherer Belegungen nur Initialen.", "besonders"),
           r("zimmer.kapazitaet-entscheiden", "Kapazitätsänderung bestätigen", "Bestätigt als zweite Person, wenn sich die Platzzahl eines Zimmers ändert.", "besonders"),
+          r("zimmer.kosten-sehen", "Miete sehen", "Sieht und erfasst Miete und Vermieter:in von Wohnungen.", "besonders"),
         ],
       },
       {

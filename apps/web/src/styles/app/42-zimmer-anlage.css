@@ -1,0 +1,177 @@
+/*
+ * Neues Zimmer und Zimmer-Steckbrief (Konzept 13.12.2026, migrations/0110,
+ * 0111). Nummer 42: 39 Ämter, 40 Mitarbeiter-Anlage, 41 Rechte-Editor
+ * (abgesprochen). Der Dialog benutzt die Abschnitts-Klassen der Klient:innen-
+ * Anlage (39-aemter.css) mit, damit beide „Neu“-Dialoge gleich aussehen;
+ * hier steht nur, was ein Zimmer zusaetzlich braucht.
+ */
+
+.zv-zimmer-formular-wahl {
+  margin-bottom: var(--zv-space-3);
+}
+
+.zv-zimmer-treffer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+}
+.zv-zimmer-treffer > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* Inventar- und Zaehlerzeilen: Bezeichnung | Anzahl | Zustand | Entfernen.
+   Feste schmale Spalten fuer Anzahl und Zustand, sonst wird die Bezeichnung
+   im 440-px-Dialog zuerst zusammengedrueckt -- und die ist das Wichtige. */
+.zv-zimmer-inventar-zeilen {
+  list-style: none;
+  margin: 0 0 var(--zv-space-2);
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-2);
+}
+.zv-zimmer-inventar-zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 7.5rem auto;
+  gap: var(--zv-space-2);
+  align-items: center;
+}
+.zv-zimmer-zaehler-zeile {
+  grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.zv-zimmer-inventar-zeile > input,
+.zv-zimmer-inventar-zeile > select {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 420px) {
+  /* Auf dem Handy: Bezeichnung oben ueber die ganze Breite, darunter der Rest. */
+  .zv-zimmer-inventar-zeile,
+  .zv-zimmer-zaehler-zeile {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .zv-zimmer-inventar-zeile > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.zv-zimmer-formular-plus {
+  margin-bottom: var(--zv-space-3);
+}
+.zv-zimmer-label-icon {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  vertical-align: -2px;
+}
+.zv-zimmer-formular-unterkopf {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: var(--zv-space-3) 0 var(--zv-space-2);
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-semibold);
+}
+
+/* ---------- Steckbrief im Zimmer-Panel ---------- */
+
+.zv-zimmer-fakten {
+  margin: 0 0 var(--zv-space-1);
+  font-weight: var(--zv-weight-medium);
+  overflow-wrap: anywhere;
+}
+.zv-zimmer-merkmale {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1);
+  margin: var(--zv-space-2) 0 0;
+  padding: 0;
+}
+.zv-zimmer-merkmale .zv-regel-chip {
+  cursor: default;
+}
+.zv-zimmer-steckbrief-teil {
+  margin-top: var(--zv-space-4);
+}
+.zv-zimmer-steckbrief-teil h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2);
+  margin: 0 0 var(--zv-space-2);
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-semibold);
+}
+.zv-zimmer-steckbrief-teil h4 svg {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  color: var(--zv-text-muted);
+}
+.zv-zimmer-hinweise {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Fotos als Raster kleiner Kacheln; Seitenverhaeltnis fest, damit das
+   Panel beim Nachladen der Bilder nicht springt. */
+.zv-zimmer-fotos {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: var(--zv-space-2);
+  margin: 0 0 var(--zv-space-2);
+  padding: 0;
+}
+.zv-zimmer-foto {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--zv-radius-m);
+  overflow: hidden;
+  background: var(--zv-surface-2);
+}
+.zv-zimmer-foto img,
+.zv-zimmer-foto-platz {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.zv-zimmer-foto-weg {
+  position: absolute;
+  top: var(--zv-space-1);
+  right: var(--zv-space-1);
+  background: var(--zv-surface);
+  border-radius: var(--zv-radius-pill);
+  box-shadow: var(--zv-shadow-1);
+}
+.zv-zimmer-datei {
+  cursor: pointer;
+}
+.zv-zimmer-datei:focus-within {
+  box-shadow: var(--zv-ring);
+  border-radius: var(--zv-radius-s);
+}
+
+.zv-zimmer-zustand {
+  width: auto;
+  min-height: var(--zv-steuer-hoehe-kompakt);
+  font-size: var(--zv-text-s);
+}
+/* Zaehler: das Formular fuer den neuen Stand steht unter der Zeile, nicht daneben. */
+.zv-zimmer-zaehler {
+  flex-wrap: wrap;
+}
+.zv-zimmer-stand-neu {
+  flex: 1 1 100%;
+}
+.zv-zimmer-steckbrief .zv-zimmer-aufgabe-neu > input:first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.zv-zimmer-steckbrief .zv-zimmer-aufgabe-neu > input,
+.zv-zimmer-steckbrief .zv-zimmer-aufgabe-neu > select {
+  min-width: 0;
+  flex: 1 1 7rem;
+}

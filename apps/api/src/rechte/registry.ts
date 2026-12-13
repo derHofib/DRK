@@ -53,6 +53,10 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   // selbst ueber die Account-Typ-Rechte fest. Selbstbestaetigung bleibt
   // unabhaengig davon im Service ausgeschlossen.
   { modul: "zimmer", aktion: "kapazitaet-entscheiden" },
+  // Miete und Vermieter von Wohnungen (migrations/0111). Geschaeftsdaten des
+  // Traegers, keine Personendaten -- deshalb nicht "sensibel". Ohne das
+  // Recht fehlt die Miete im JSON ganz.
+  { modul: "zimmer", aktion: "kosten-sehen" },
 
   { modul: "kassenbuch", aktion: "ansehen" },
   { modul: "kassenbuch", aktion: "buchen", sensibel: true },

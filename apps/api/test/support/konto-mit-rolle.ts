@@ -108,6 +108,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   // kapazitaetEntscheiden()) -- die "andere Leitungsrolle" von frueher ist
   // jetzt dieses eigene Recht.
   { modul: "zimmer", aktion: "kapazitaet-entscheiden", scope: "einrichtung" },
+  // Spiegel von Migration 0111: wer Zimmer bearbeitet, sieht die Miete von Wohnungen.
+  { modul: "zimmer", aktion: "kosten-sehen", scope: "einrichtung" },
   // Spiegel von Migration 0090.
   { modul: "arbeitszeit", aktion: "team-sehen", scope: "einrichtung" },
   { modul: "arbeitszeit", aktion: "korrigieren", scope: "einrichtung" },
