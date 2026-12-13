@@ -211,6 +211,25 @@ describe("POST /benutzer -- Mitarbeitende anlegen", () => {
     expect(kurzesPasswort.status).toBe(400);
   });
 
+  // Grenze genau an PASSWORT_MIN_LAENGE (12, Pentest 13.12.2026): 11 Zeichen
+  // abgelehnt, 12 angenommen. Beide Seiten, damit der Test nicht nur "alles
+  // wird abgelehnt" oder "alles geht durch" beweisen kann.
+  it("verlangt mindestens 12 Zeichen: 11 Zeichen 400, 12 Zeichen 201", async () => {
+    const elf = await als(tokenBereichsleitungA).post("/benutzer", {
+      name: "Elf Zeichen",
+      email: `elf-${suffix}@beispiel.test`,
+      passwort: "a".repeat(11),
+    });
+    expect(elf.status).toBe(400);
+
+    const zwoelf = await als(tokenBereichsleitungA).post("/benutzer", {
+      name: "Zwoelf Zeichen",
+      email: `zwoelf-${suffix}@beispiel.test`,
+      passwort: "a".repeat(12),
+    });
+    expect(zwoelf.status).toBe(201);
+  });
+
   it("das gesetzte Passwort funktioniert wirklich -- der neue Benutzer kann sich einloggen", async () => {
     const email = `einlogg-${suffix}@beispiel.test`;
     const eigenesPasswort = "ein ganz eigenes passwort";

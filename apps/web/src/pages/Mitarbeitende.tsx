@@ -8,7 +8,7 @@ import type {
   StandortSichtDto,
   StandortSichtVorschauDto,
 } from "@zimmerakte/shared";
-import { STANDORT_SICHT_HERKUNFT_LABEL } from "@zimmerakte/shared";
+import { PASSWORT_MIN_LAENGE, STANDORT_SICHT_HERKUNFT_LABEL } from "@zimmerakte/shared";
 import { formatDatum } from "../format";
 import { api } from "../api/client";
 import { AktionsMenue } from "../components/AktionsMenue";
@@ -284,7 +284,7 @@ export function Mitarbeitende({
             <div className="zv-field-row">
               <div className="zv-field">
                 <label>Initialpasswort</label>
-                <input name="passwort" type="password" required minLength={8} />
+                <input name="passwort" type="password" required minLength={PASSWORT_MIN_LAENGE} />
               </div>
             </div>
             <p className="zv-sub">

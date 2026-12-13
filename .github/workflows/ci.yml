@@ -226,3 +226,43 @@ jobs:
           status=$(curl -s -o /dev/null -w "%{http_code}" --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8080/)
           echo "GET / : $status"
           test "$status" = "200" || { docker logs web; exit 1; }
+
+      # Pentest 13.12.2026 (M1, N1, N2): was der Bericht von aussen gemessen
+      # hat, wird hier am echten Image gemessen. Jede Zeile kann rot werden:
+      # fehlt ein Header in sicherheit-header.conf oder das include in einer
+      # Location, schlaegt der Lauf fehl.
+      - name: Sicherheits-Header, robots.txt, echtes 404, kein Versionsbanner
+        run: |
+          fehler=0
+          for pfad in / /sw.js /robots.txt; do
+            kopf=$(curl -sSI "http://localhost:8080$pfad")
+            for h in content-security-policy strict-transport-security x-content-type-options referrer-policy x-frame-options; do
+              echo "$kopf" | grep -qi "^$h:" || { echo "FEHLT: $h auf $pfad"; fehler=1; }
+            done
+          done
+          curl -sSI http://localhost:8080/ | grep -i "^server:" | grep -q "[0-9]" && { echo "Server-Header nennt eine Version"; fehler=1; }
+          curl -sS http://localhost:8080/robots.txt | grep -qx "Disallow: /" || { echo "robots.txt fehlt oder sperrt nicht"; fehler=1; }
+          status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/gibt-es-nicht)
+          test "$status" = "404" || { echo "Unbekannter Pfad liefert $status statt 404"; fehler=1; }
+          exit $fehler
+
+  # Pentest 13.12.2026, Ticket 6: versehentlich committete Zugangsdaten sofort
+  # sehen, nicht erst beim naechsten Audit. Ganze Historie (fetch-depth 0),
+  # damit auch ein Geheimnis auffaellt, das in einem Zwischen-Commit eines
+  # PRs steckt und spaeter wieder geloescht wurde. Binary mit festgehaltener
+  # Pruefsumme statt der gitleaks-Action: die verlangt fuer Organisationen
+  # eine Lizenz und zieht sonst ungeprueft die neueste Version.
+  # Bekannte Beispielwerte (.env.example, CI) stehen mit Begruendung in
+  # .gitleaksignore.
+  geheimnisse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks (ganze Historie)
+        run: |
+          curl -sSfL -o gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+          ./gitleaks git --no-banner --redact --verbose .
