@@ -1,0 +1,16 @@
+# Bekannte Treffer von gitleaks, die KEINE Geheimnisse sind (siehe CI-Job
+# "geheimnisse"). Je Zeile ein Fingerabdruck: Commit:Datei:Regel:Zeile.
+# Nur Beispiel- und Testwerte, die in keiner echten Umgebung gelten duerfen:
+#  - TOTP_ENCRYPTION_KEY in ci.yml/.env.example: base64 von
+#    "this_is_a_dev_only_key_32bytes!1", nur fuer lokale Laeufe und CI.
+#  - JWT_SECRET in .env.example: Beispielwert fuer die lokale Entwicklung.
+#    Der Pentest vom 13.12.2026 hat live geprueft, dass Produktion ihn
+#    nicht verwendet (damit signierte Tokens werden mit 401 abgewiesen).
+# Neue Eintraege nur mit Begruendung. Ein echtes Geheimnis wird nicht hier
+# eingetragen, sondern ausgetauscht.
+
+54b1c3ea6deec8505ff04b8e5c9784702de8fa23:.github/workflows/ci.yml:generic-api-key:38
+10b310dd3c1edef10964b3b88095a2a2e6f11bc6:.env.example:generic-api-key:14
+5641fac967af6028dd56fbbf310c97b03844a69a:.github/workflows/ci.yml:generic-api-key:30
+5641fac967af6028dd56fbbf310c97b03844a69a:.github/workflows/ci.yml:generic-api-key:101
+6ffffb494f6c9064adb51c8542b4ab68b7349f5c:.env.example:generic-api-key:20

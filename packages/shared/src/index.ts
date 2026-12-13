@@ -7063,3 +7063,14 @@ export interface DiagrammDatenDto {
   /** Kein Recht fuer die Kennzahl: das Widget zeigt einen Hinweis statt Zahlen. */
   ohneRecht?: boolean;
 }
+
+/**
+ * Mindestlaenge fuer jedes NEU vergebene Passwort (Pentest 13.12.2026, N4).
+ * Laenge statt Zeichenklassen-Regeln: sie bringt nachweislich mehr und
+ * zwingt niemanden zu "Passwort1!" (BSI ORP.4, NIST SP 800-63B).
+ * Bestehende Passwoerter gelten weiter -- die Anmeldung prueft die Laenge
+ * nicht, die Regel greift beim naechsten Aendern oder Zuruecksetzen. Ein
+ * erzwungener Wechsel aller Konten waere mehr Last als Gewinn.
+ * Server und Oberflaeche lesen denselben Wert.
+ */
+export const PASSWORT_MIN_LAENGE = 12;

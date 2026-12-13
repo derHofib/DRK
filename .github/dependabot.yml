@@ -1,0 +1,41 @@
+# Pentest 13.12.2026, Ticket 6 (Bonus): Sicherheitsupdates nicht erst beim
+# naechsten grossen Aufraeumen (PR #86 brauchte 71 offene Luecken).
+#
+# Woechentlich und gebuendelt: ein PR je Bereich statt Dutzender einzelner,
+# damit die CI (Ziel < 1 min) und die parallel arbeitenden Threads nicht
+# im Update-Rauschen untergehen. Hauptversionen bleiben einzeln und ohne
+# Buendel: sie brechen gern etwas (NestJS 12 bricht Jest/ESM, siehe PR #86)
+# und brauchen einen eigenen Blick.
+# Sicherheitswarnungen von GitHub erzeugen ihre PRs unabhaengig davon sofort,
+# sobald "Dependabot security updates" in den Repo-Einstellungen an ist.
+version: 2
+updates:
+  - package-ecosystem: npm # deckt pnpm-lock.yaml ab
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    groups:
+      klein:
+        update-types: [minor, patch]
+    ignore:
+      # Siehe Kopf: NestJS 12 erst, wenn Jest/ESM geklaert ist.
+      - dependency-name: "@nestjs/*"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Berlin
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

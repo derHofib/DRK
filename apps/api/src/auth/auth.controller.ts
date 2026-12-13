@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
+import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
 import { Authenticated, TeilnehmerAuthenticated } from "../common/authenticated.decorator";
 import { AuthService } from "./auth.service";
 
@@ -27,17 +28,17 @@ const totpCodeSchema = z.object({
 
 const passwortAendernSchema = z.object({
   aktuellesPasswort: z.string().min(1),
-  neuesPasswort: z.string().min(8),
+  neuesPasswort: z.string().min(PASSWORT_MIN_LAENGE),
 });
 
 const passwortResetEinloesenSchema = z.object({
   token: z.string().min(1),
-  neuesPasswort: z.string().min(8),
+  neuesPasswort: z.string().min(PASSWORT_MIN_LAENGE),
 });
 
 const klientEinladungEinloesenSchema = z.object({
   token: z.string().min(1),
-  neuesPasswort: z.string().min(8),
+  neuesPasswort: z.string().min(PASSWORT_MIN_LAENGE),
 });
 
 const klientEmailAendernSchema = z.object({
