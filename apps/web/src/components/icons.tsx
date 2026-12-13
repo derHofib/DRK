@@ -15,6 +15,11 @@
  * brauchen daher zwingend ein eigenes aria-label am <button>.
  */
 import {
+  Gauge,
+  Ruler,
+  Package,
+  Euro,
+  Accessibility,
   Stamp,
   UsersRound,
   AlignCenter,
@@ -481,3 +486,11 @@ export const IEinfuegen = baue(ClipboardPaste);
 // Stufe 4 Formular-Editor: "Als eigenen Baustein merken" / "Als Startvorlage merken" und die gemerkten Eintraege.
 export const IMerken = baue(BookmarkPlus);
 export const IGemerkt = baue(Bookmark);
+
+// Zimmer-Angaben (Konzept „Neues Zimmer“, migrations/0110/0111).
+export const ISchluessel = baue(KeyRound);
+export const IZaehler = baue(Gauge);
+export const IFlaeche = baue(Ruler);
+export const IInventar = baue(Package);
+export const IMiete = baue(Euro);
+export const IBarrierefrei = baue(Accessibility);

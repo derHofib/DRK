@@ -7,10 +7,26 @@ import { BenutzerService } from "./benutzer.service";
 // Einladungslink selbst fest. Ein mitgeschicktes "passwort" wird von zod
 // verworfen, nicht stillschweigend gespeichert.
 const anlegenSchema = z.object({
-  name: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(200),
   email: z.email(),
   einladen: z.boolean().default(true),
+  vorlageId: z.uuid().optional(),
+  rang: z
+    .object({ accountTypId: z.uuid(), einheitIds: z.array(z.uuid()).max(200).optional() })
+    .optional(),
+  vertrag: z
+    .object({
+      giltAb: z.iso.date(),
+      // Gleiche Grenzen wie die CHECKs in 0090: lieber 400 als 500.
+      wochenminuten: z.number().int().min(0).max(3600).nullable(),
+      personalnummer: z.string().trim().regex(/^[0-9A-Za-z-]{1,20}$/).nullable(),
+      minijob: z.boolean().default(false),
+      jugendlich: z.boolean().default(false),
+    })
+    .optional(),
 });
+
+const nameSchema = z.object({ name: z.string().trim().min(1).max(200) });
 
 const emailSchema = z.object({ email: z.email() });
 
@@ -65,6 +81,11 @@ export class BenutzerController {
   }
 
   // Fruehere Konten zur Eingabe im Anlegen-Dialog (vor den ":id"-Routen).
+  @Get("anlegen-rechte")
+  async anlegenRechte() {
+    return this.benutzer.anlegenRechte();
+  }
+
   @Get("aehnlich")
   async aehnlich(@Query("name") name?: string, @Query("email") email?: string) {
     return this.benutzer.aehnliche(String(name ?? "").slice(0, 200), String(email ?? "").slice(0, 320));
@@ -78,6 +99,16 @@ export class BenutzerController {
   @Post()
   async anlegen(@Body() body: unknown) {
     return this.benutzer.anlegen(anlegenSchema.parse(body));
+  }
+
+  @Patch(":id/name")
+  async nameAendern(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
+    return this.benutzer.nameAendern(id, nameSchema.parse(body).name);
+  }
+
+  @Get(":id/namensverlauf")
+  async namensverlauf(@Param("id", new ParseUUIDPipe()) id: string) {
+    return this.benutzer.namensverlauf(id);
   }
 
   @Post(":id/einladung")

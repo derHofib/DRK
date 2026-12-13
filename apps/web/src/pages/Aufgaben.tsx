@@ -442,6 +442,7 @@ const FREIGABE_PILL: Record<FreigabeArt, string> = {
   unterschrift: "zv-pill-info",
   rueckmeldung: "zv-pill-info",
   rechnung: "zv-pill-offen",
+  rang: "zv-pill-info",
 };
 
 function FreigabeZeile({ freigabe: f, onOeffnen }: { freigabe: FreigabeDto; onOeffnen: () => void }) {

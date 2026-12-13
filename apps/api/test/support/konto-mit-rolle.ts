@@ -100,6 +100,7 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "klienten", aktion: "anonymisieren", scope: "einrichtung" },
   // Spiegel von Migration 0102: wer anonymisieren darf, verwaltet die Aemter.
   { modul: "klienten", aktion: "aemter-verwalten", scope: "einrichtung" },
+  { modul: "klienten", aktion: "vorlagen-verwalten", scope: "einrichtung" },
   { modul: "klienten", aktion: "zugang-verwalten", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "anlegen", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "standort-zuweisen", scope: "einrichtung" },
@@ -107,6 +108,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   // kapazitaetEntscheiden()) -- die "andere Leitungsrolle" von frueher ist
   // jetzt dieses eigene Recht.
   { modul: "zimmer", aktion: "kapazitaet-entscheiden", scope: "einrichtung" },
+  // Spiegel von Migration 0111: wer Zimmer bearbeitet, sieht die Miete von Wohnungen.
+  { modul: "zimmer", aktion: "kosten-sehen", scope: "einrichtung" },
   // Spiegel von Migration 0090.
   { modul: "arbeitszeit", aktion: "team-sehen", scope: "einrichtung" },
   { modul: "arbeitszeit", aktion: "korrigieren", scope: "einrichtung" },

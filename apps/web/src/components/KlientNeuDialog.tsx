@@ -1,13 +1,32 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { BenutzerListEintragDto, HzlRhythmus, KlientDetailDto, ZimmerListEintragDto } from "@zimmerakte/shared";
+import type { BenutzerListEintragDto, HzlRhythmus, KlientDetailDto, KlientVorlageDto, KlientVorlageZusatzfeld, ZimmerListEintragDto } from "@zimmerakte/shared";
+import { KLIENT_VORLAGE_ZUSATZFELDER } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { formatDatum, heuteBerlin } from "../format";
 import { AmtAuswahl, useAemter } from "./AmtAuswahl";
 import { Datumsfeld } from "./Datumsfeld";
 import { Modal } from "./Modal";
-import { IAmt, IBestaetigen, IFehler, IKlienten, IPerson, IZimmer } from "./icons";
+import { IAmt, IBestaetigen, IDokument, IFehler, IKlienten, IPerson, IRegel, IZimmer } from "./icons";
 
 type Auszahlung = "bar" | "ueberweisung";
+
+/** Was eine Vorlage vorbelegt hat -- solange der Wert noch gleich ist, steht „aus Vorlage“ daneben. */
+interface Vorbelegt {
+  zimmerId?: string;
+  amtId?: string;
+  stunden?: string;
+  hzl?: HzlRhythmus;
+  auszahlung?: Auszahlung;
+}
+
+function AusVorlage({ an }: { an: boolean }) {
+  if (!an) return null;
+  return (
+    <span className="zv-aus-vorlage">
+      <IRegel /> aus Vorlage
+    </span>
+  );
+}
 
 /** Ein Zimmer ist für den Einzug wählbar, wenn heute noch ein Platz frei ist. */
 function freiePlaetze(z: ZimmerListEintragDto) {
@@ -30,6 +49,10 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
   const { aemter } = useAemter();
   const [zimmer, setZimmer] = useState<ZimmerListEintragDto[] | null>(null);
   const [kolleg, setKolleg] = useState<BenutzerListEintragDto[]>([]);
+  const [vorlagen, setVorlagen] = useState<KlientVorlageDto[]>([]);
+  const [vorlage, setVorlage] = useState<KlientVorlageDto | null>(null);
+  const [vb, setVb] = useState<Vorbelegt>({});
+  const [zusatz, setZusatz] = useState<Partial<Record<KlientVorlageZusatzfeld, string>>>({});
 
   const [vorname, setVorname] = useState("");
   const [nachname, setNachname] = useState("");
@@ -51,6 +74,7 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
   useEffect(() => {
     api.zimmerListe().then(setZimmer).catch(() => setZimmer([]));
     api.benutzerListe().then(setKolleg).catch(() => {});
+    api.klientVorlagen().then(setVorlagen).catch(() => {});
   }, []);
 
   const freieZimmer = useMemo(
@@ -64,6 +88,45 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
   const gewaehltesZimmer = freieZimmer.find((z) => z.id === zimmerId) ?? null;
   const amt = aemter?.find((a) => a.id === amtId) ?? null;
   const name = `${vorname.trim()} ${nachname.trim()}`.trim();
+
+  /**
+   * Vorlage anwenden: füllt nur, was sie vorgibt, und lässt Person,
+   * Aktenzeichen und schon Getipptes sonst in Ruhe. „Ohne Vorlage“ nimmt die
+   * Vorbelegungen wieder heraus, soweit sie noch unverändert sind.
+   */
+  function vorlageWaehlen(v: KlientVorlageDto | null) {
+    const zurueck = <T,>(aktuell: T, vorher: T | undefined, leer: T) => (vorher !== undefined && aktuell === vorher ? leer : aktuell);
+    const zZ = zurueck(zimmerId, vb.zimmerId, "");
+    const zA = zurueck(amtId, vb.amtId, null);
+    const zS = zurueck(stunden, vb.stunden, "");
+    const zH = zurueck(hzl, vb.hzl, "monatlich");
+    const zP = zurueck(auszahlung, vb.auszahlung, null);
+    setVorlage(v);
+    if (!v) {
+      setZimmerId(zZ);
+      setAmtId(zA);
+      setStunden(zS);
+      setHzl(zH);
+      setAuszahlung(zP);
+      setVb({});
+      return;
+    }
+    const neu: Vorbelegt = {};
+    // Einrichtung: das erste freie Zimmer dort vorschlagen.
+    const zimmerVorschlag = v.standortId ? freieZimmer.find((z) => z.standortId === v.standortId)?.id : undefined;
+    setZimmerId(zimmerVorschlag ?? zZ);
+    if (zimmerVorschlag) neu.zimmerId = zimmerVorschlag;
+    setAmtId(v.amtId ?? zA);
+    if (v.amtId) neu.amtId = v.amtId;
+    setStunden(v.betreuungsstunden ?? zS);
+    if (v.betreuungsstunden) neu.stunden = v.betreuungsstunden;
+    setHzl(v.hzlRhythmus ?? zH);
+    if (v.hzlRhythmus) neu.hzl = v.hzlRhythmus;
+    setAuszahlung(v.hzlAuszahlungsart ?? zP);
+    if (v.hzlAuszahlungsart) neu.auszahlung = v.hzlAuszahlungsart;
+    setMitKu(v.kuAbEinzug);
+    setVb(neu);
+  }
 
   async function anlegen(e: FormEvent) {
     e.preventDefault();
@@ -95,6 +158,9 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
         betreuungsstunden: stunden.trim() || undefined,
         hzlAuszahlungsart: auszahlung ?? undefined,
         einzug: zimmerId ? { zimmerId, datum: einzug, kostenuebernahme: mitKu } : undefined,
+        // Nur die Felder der gewählten Vorlage -- was beim Wechsel der Vorlage liegen blieb, geht nicht mit.
+        zusatz: vorlage ? Object.fromEntries(vorlage.zusatzfelder.map((k) => [k, zusatz[k]?.trim()]).filter(([, w]) => w)) : undefined,
+        vorlageId: vorlage?.id,
       });
       onAngelegt(klient);
     } catch (err) {
@@ -107,6 +173,29 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
   return (
     <Modal titel="Neue Klient:in" onClose={onClose}>
       <form className="zv-klient-neu" onSubmit={anlegen}>
+        {vorlagen.length > 0 && (
+          <div className="zv-vorlage-leiste" role="radiogroup" aria-label="Vorlage">
+            <div className="zv-vorlage-leiste-kopf">
+              <strong>Vorlage</strong>
+              <small>füllt Einrichtung, Amt und Betreuung vor, alles bleibt änderbar</small>
+            </div>
+            <div className="zv-vorlage-chips">
+              {[null, ...vorlagen].map((v) => (
+                <button
+                  key={v?.id ?? "ohne"}
+                  type="button"
+                  role="radio"
+                  aria-checked={(vorlage?.id ?? null) === (v?.id ?? null)}
+                  className={`zv-vorlage-chip${(vorlage?.id ?? null) === (v?.id ?? null) ? " aktiv" : ""}`}
+                  onClick={() => vorlageWaehlen(v)}
+                >
+                  {(vorlage?.id ?? null) === (v?.id ?? null) && v && <IBestaetigen />}
+                  {v?.bezeichnung ?? "Ohne Vorlage"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <h3 className="zv-klient-neu-abschnitt">
           <IPerson /> Person
         </h3>
@@ -137,7 +226,9 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
           <IAmt /> Zuständiges Amt
         </h3>
         <div className="zv-field">
-          <label htmlFor="kn-amt">Amt</label>
+          <label htmlFor="kn-amt">
+            Amt <AusVorlage an={!!vb.amtId && vb.amtId === amtId} />
+          </label>
           <AmtAuswahl id="kn-amt" wert={amtId} onWaehlen={(a) => setAmtId(a.id)} required />
         </div>
         <div className="zv-field-row">
@@ -159,7 +250,9 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
           </summary>
           <div className="zv-field-row">
             <div className="zv-field">
-              <label htmlFor="kn-zimmer">Einrichtung und Zimmer</label>
+              <label htmlFor="kn-zimmer">
+                Einrichtung und Zimmer <AusVorlage an={!!vb.zimmerId && vb.zimmerId === zimmerId} />
+              </label>
               <select id="kn-zimmer" value={zimmerId} onChange={(e) => setZimmerId(e.target.value)}>
                 <option value="">{zimmer === null ? "Lädt …" : freieZimmer.length ? "Noch kein Zimmer" : "Kein Zimmer frei"}</option>
                 {standorte.map((s) => (
@@ -205,13 +298,17 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
               </select>
             </div>
             <div className="zv-field">
-              <label htmlFor="kn-stunden">Stunden je Woche</label>
+              <label htmlFor="kn-stunden">
+                Stunden je Woche <AusVorlage an={!!vb.stunden && vb.stunden === stunden} />
+              </label>
               <input id="kn-stunden" inputMode="decimal" value={stunden} onChange={(e) => setStunden(e.target.value)} maxLength={100} />
             </div>
           </div>
           <div className="zv-field-row">
             <div className="zv-field">
-              <span id="kn-hzl-label">HZL-Rhythmus</span>
+              <span id="kn-hzl-label">
+                HZL-Rhythmus <AusVorlage an={!!vb.hzl && vb.hzl === hzl} />
+              </span>
               <div className="zv-segmented" role="group" aria-labelledby="kn-hzl-label">
                 {(["monatlich", "woechentlich"] as const).map((w) => (
                   <button key={w} type="button" className={hzl === w ? "active" : ""} aria-pressed={hzl === w} onClick={() => setHzl(w)}>
@@ -221,7 +318,9 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
               </div>
             </div>
             <div className="zv-field">
-              <span id="kn-auszahlung-label">Auszahlung</span>
+              <span id="kn-auszahlung-label">
+                Auszahlung <AusVorlage an={!!vb.auszahlung && vb.auszahlung === auszahlung} />
+              </span>
               <div className="zv-segmented" role="group" aria-labelledby="kn-auszahlung-label">
                 {(["bar", "ueberweisung"] as const).map((w) => (
                   <button
@@ -240,6 +339,22 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
           </div>
         </details>
 
+        {vorlage && vorlage.zusatzfelder.length > 0 && (
+          <>
+            <h3 className="zv-klient-neu-abschnitt">
+              <IDokument /> Aus der Vorlage zusätzlich
+            </h3>
+            <div className="zv-vorlage-zusatz">
+              {vorlage.zusatzfelder.map((k) => (
+                <div className="zv-field" key={k}>
+                  <label htmlFor={`kn-z-${k}`}>{KLIENT_VORLAGE_ZUSATZFELDER[k]}</label>
+                  <input id={`kn-z-${k}`} value={zusatz[k] ?? ""} maxLength={2000} onChange={(e) => setZusatz({ ...zusatz, [k]: e.target.value })} />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
         {name && (
           <p className="zv-topf-klartext" data-testid="klient-neu-klartext">
             <strong>{name}</strong> wird angelegt
@@ -254,6 +369,18 @@ export function KlientNeuDialog({ onClose, onAngelegt }: { onClose: () => void; 
               </>
             ) : (
               <>. Ein Zimmer lässt sich später zuweisen.</>
+            )}
+            {vorlage && vorlage.formulare.length > 0 && (
+              <>
+                {" "}Angeheftet {vorlage.formulare.length === 1 ? "wird" : "werden"}{" "}
+                {vorlage.formulare.map((f, i) => (
+                  <span key={f.id}>
+                    {i > 0 && (i === vorlage.formulare.length - 1 ? " und " : ", ")}
+                    <strong>{f.name}</strong>
+                  </span>
+                ))}
+                .
+              </>
             )}
           </p>
         )}

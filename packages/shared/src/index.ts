@@ -143,6 +143,14 @@ export interface EinstellungenRechteDto {
   aufgabenRegeln: boolean;
   /** Ämterliste pflegen und zusammenführen -- klienten.aemter-verwalten (migrations/0102). */
   aemter: boolean;
+  /** Aufnahme-Vorlagen anlegen und ändern (klienten.vorlagen-verwalten, 0103). */
+  klientVorlagen: boolean;
+  /** Mitarbeiter-Vorlagen pflegen -- organigramm.manage-permissions (migrations/0107). */
+  mitarbeiterVorlagen: boolean;
+  /** Zimmer-Merkmale (und Zimmer-Vorlagen) unter Typen & Listen -- zimmer.bearbeiten (migrations/0110). */
+  zimmer: boolean;
+  /** Miete und Vermieter im Zimmer-Dialog -- zimmer.kosten-sehen (migrations/0111). */
+  zimmerKosten: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -300,6 +308,65 @@ export interface EinladungDto {
 }
 
 /** Antwort auf POST /benutzer: das neue Konto, bei Einladung samt Link. */
+/** Was der Dialog „Neuer Mitarbeiter“ zeigen darf (Pruefung bleibt im Server). */
+export interface MitarbeiterAnlegenRechteDto {
+  anlegen: boolean;
+  /** Rang beim Anlegen vergeben (organigramm.manage-permissions). */
+  rangVergeben: boolean;
+  /** Arbeitszeit/Vertragsdaten beim Anlegen (arbeitszeit.vertrag). */
+  vertrag: boolean;
+  /**
+   * Einrichtungen, an denen die anlegende Person laut Rang arbeitet. Daraus
+   * wird „wie ich“ einer Vorlage; ohne Rang-Recht ist „Arbeitet an“ darauf
+   * beschraenkt (Stufe 3).
+   */
+  eigeneEinrichtungen: { id: string; name: string }[];
+}
+
+export type MitarbeiterVorlageArbeitetAn = "wie_anlegende" | "fest" | "keine";
+
+export const MITARBEITER_VORLAGE_ARBEITET_AN_LABEL: Record<MitarbeiterVorlageArbeitetAn, string> = {
+  wie_anlegende: "Wie die anlegende Leitung",
+  fest: "Feste Einrichtung",
+  keine: "Keine Einrichtung",
+};
+
+/** Mitarbeiter-Vorlage (0107): belegt den Dialog vor, Kopie statt Verknuepfung. */
+export interface MitarbeiterVorlageDto {
+  id: string;
+  name: string;
+  accountTypId: string | null;
+  accountTypName: string | null;
+  arbeitetAn: MitarbeiterVorlageArbeitetAn;
+  einheitId: string | null;
+  einheitName: string | null;
+  wochenminuten: number | null;
+  minijob: boolean;
+  jugendlich: boolean;
+  /** Leitungen ohne Rang-Recht duerfen den Rang dieser Vorlage vergeben. */
+  leitungDarfRang: boolean;
+  aktiv: boolean;
+}
+
+export type MitarbeiterVorlageEingabe = Omit<MitarbeiterVorlageDto, "id" | "accountTypName" | "einheitName" | "aktiv">;
+
+export interface BenutzerAnlegenDto {
+  name: string;
+  email: string;
+  einladen: boolean;
+  /** Mit Vorlage darf eine Leitung ohne Rang-Recht deren Rang vergeben. */
+  vorlageId?: string;
+  rang?: { accountTypId: string; einheitIds?: string[] };
+  vertrag?: { giltAb: string; wochenminuten: number | null; personalnummer: string | null; minijob: boolean; jugendlich: boolean };
+}
+
+export interface BenutzerNamensaenderungDto {
+  vorher: string;
+  nachher: string;
+  am: string;
+  geaendertVon: string;
+}
+
 export interface BenutzerAngelegtDto {
   id: string;
   name: string;
@@ -837,6 +904,204 @@ export interface ZimmerListEintragDto {
   bewohner: ZimmerBewohnerDto[];
   warteliste: ZimmerWartelisteEintragDto[];
   offenerKapazitaetsantrag: OffenerKapazitaetsantragDto | null;
+  /** Angaben aus migrations/0110 -- in der Liste, weil Karte und Filter sie brauchen. */
+  art: ZimmerArt;
+  bezeichnung: string | null;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  merkmalIds: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Zimmer-Angaben (migrations/0110, 0111; Konzept "Neues Zimmer" 13.12.2026)
+// ---------------------------------------------------------------------------
+
+/** Steuert nur, was abgefragt wird: Zaehler und Miete gibt es nur bei Wohnungen. */
+export type ZimmerArt = "zimmer" | "appartement" | "wohnung";
+export const ZIMMER_ART_LABEL: Record<ZimmerArt, string> = {
+  zimmer: "Zimmer",
+  appartement: "Appartement",
+  wohnung: "Wohnung",
+};
+
+export type ZimmerInventarZustand = "neu" | "gut" | "gebraucht" | "beschaedigt";
+export const ZIMMER_INVENTAR_ZUSTAND_LABEL: Record<ZimmerInventarZustand, string> = {
+  neu: "Neu",
+  gut: "Gut",
+  gebraucht: "Gebraucht",
+  beschaedigt: "Beschädigt",
+};
+
+export type ZimmerZaehlerArt = "strom" | "wasser_kalt" | "wasser_warm" | "heizung" | "gas";
+export const ZIMMER_ZAEHLER_ART_LABEL: Record<ZimmerZaehlerArt, string> = {
+  strom: "Strom",
+  wasser_kalt: "Wasser kalt",
+  wasser_warm: "Wasser warm",
+  heizung: "Heizung",
+  gas: "Gas",
+};
+export const ZIMMER_ZAEHLER_EINHEIT: Record<ZimmerZaehlerArt, string> = {
+  strom: "kWh",
+  wasser_kalt: "m³",
+  wasser_warm: "m³",
+  heizung: "Einheiten",
+  gas: "m³",
+};
+
+export type ZimmerZaehlerstandAnlass = "anfang" | "einzug" | "auszug" | "ablesung" | "korrektur";
+export const ZIMMER_ZAEHLERSTAND_ANLASS_LABEL: Record<ZimmerZaehlerstandAnlass, string> = {
+  anfang: "Anfangsstand",
+  einzug: "Einzug",
+  auszug: "Auszug",
+  ablesung: "Ablesung",
+  korrektur: "Korrektur",
+};
+
+export interface ZimmerMerkmalDto {
+  id: string;
+  bezeichnung: string;
+  aktiv: boolean;
+  reihenfolge: number;
+  /** Anzahl Zimmer mit diesem Merkmal -- ein benutztes Merkmal laesst sich nur ausblenden. */
+  zimmerAnzahl: number;
+}
+
+export interface ZimmerInventarDto {
+  id: string;
+  bezeichnung: string;
+  anzahl: number;
+  zustand: ZimmerInventarZustand;
+}
+
+export interface ZimmerZaehlerstandDto {
+  id: string;
+  stand: number;
+  abgelesenAm: string;
+  anlass: ZimmerZaehlerstandAnlass;
+  bemerkung: string | null;
+  erfasstVonName: string | null;
+}
+
+export interface ZimmerZaehlerDto {
+  id: string;
+  art: ZimmerZaehlerArt;
+  nummer: string | null;
+  /** Neueste zuerst; Staende werden nie geaendert (0111). */
+  staende: ZimmerZaehlerstandDto[];
+}
+
+export interface ZimmerMieteDto {
+  kaltmieteCent: number;
+  nebenkostenCent: number;
+  giltAb: string;
+  vermieter: string | null;
+  vermieterKontakt: string | null;
+}
+
+export interface ZimmerFotoDto {
+  id: string;
+  beschriftung: string | null;
+  /** Teil der Bild-URL, damit ein ersetztes Foto nicht aus dem Cache kommt. */
+  version: string;
+}
+
+/** Alles, was das Zimmer-Panel ueber den Raum zeigt (GET /zimmer/:id/steckbrief). */
+export interface ZimmerSteckbriefDto {
+  id: string;
+  art: ZimmerArt;
+  bezeichnung: string | null;
+  anschrift: string | null;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  barrierefreiheitHinweis: string | null;
+  schluesselAnzahl: number | null;
+  schluesselKennung: string | null;
+  hinweise: string | null;
+  merkmale: { id: string; bezeichnung: string }[];
+  inventar: ZimmerInventarDto[];
+  zaehler: ZimmerZaehlerDto[];
+  /** Gilt heute (bzw. zuletzt erfasst); null ohne Recht zimmer.kosten-sehen oder ohne Eintrag. */
+  miete: ZimmerMieteDto | null;
+  /** zimmer.kosten-sehen -- ohne das Recht fehlt die Miete ganz, nicht nur in der Anzeige. */
+  darfKostenSehen: boolean;
+  fotos: ZimmerFotoDto[];
+}
+
+export interface ZimmerInventarEingabe {
+  bezeichnung: string;
+  anzahl: number;
+  zustand: ZimmerInventarZustand;
+}
+
+export interface ZimmerZaehlerEingabe {
+  art: ZimmerZaehlerArt;
+  nummer?: string | null;
+  /** Anfangsstand beim Anlegen; ohne Stand wird nur der Zaehler angelegt. */
+  stand?: number | null;
+  abgelesenAm?: string | null;
+}
+
+export interface ZimmerMieteEingabe {
+  kaltmieteCent: number;
+  nebenkostenCent: number;
+  giltAb: string;
+  vermieter?: string | null;
+  vermieterKontakt?: string | null;
+}
+
+/** Angaben, die Anlegen, Serie und Bearbeiten gemeinsam haben. */
+export interface ZimmerAngabenEingabe {
+  art?: ZimmerArt;
+  bezeichnung?: string | null;
+  flaecheQm?: number | null;
+  barrierefreiheit?: StandortBarrierefreiheit | null;
+  barrierefreiheitHinweis?: string | null;
+  schluesselAnzahl?: number | null;
+  schluesselKennung?: string | null;
+  hinweise?: string | null;
+  merkmalIds?: string[];
+}
+
+export interface ZimmerAnlegenEingabe extends ZimmerAngabenEingabe {
+  standortId: string;
+  nummer: string;
+  etage?: string;
+  kapazitaet?: number;
+  anschrift?: string | null;
+  inventar?: ZimmerInventarEingabe[];
+  zaehler?: ZimmerZaehlerEingabe[];
+  miete?: ZimmerMieteEingabe | null;
+  vorlageId?: string | null;
+}
+
+export interface ZimmerSerieEingabe extends ZimmerAngabenEingabe {
+  standortId: string;
+  von: number;
+  bis: number;
+  etage?: string;
+  kapazitaet?: number;
+  inventar?: ZimmerInventarEingabe[];
+  vorlageId?: string | null;
+}
+
+export interface ZimmerSerieErgebnisDto {
+  angelegt: string[];
+  /** Nummern, die es schon gibt (aktiv oder deaktiviert) -- nichts daran geaendert. */
+  uebersprungen: string[];
+}
+
+/** Antwort auf "gibt es diese Nummer schon?" -- auch deaktivierte, damit der Dialog Wieder-Aktivieren anbieten kann. */
+export interface ZimmerNummerTrefferDto {
+  nummer: string;
+  zimmerId: string;
+  vorhandeneNummer: string;
+  aktiv: boolean;
+}
+
+export interface ZimmerAktualisierenEingabe extends ZimmerAngabenEingabe {
+  nummer: string;
+  etage?: string;
+  anschrift?: string | null;
 }
 
 export interface BelegungsverlaufEintragDto {
@@ -892,6 +1157,8 @@ export interface KlientDetailDto extends KlientListEintragDto {
   stammdaten: KlientStammdatenDto | null;
   kontakte: KlientKontaktDto[];
   archiviertVonName: string | null;
+  /** Nur in der Antwort auf POST /klienten: Formulare der Aufnahme-Vorlage, die nicht angeheftet werden konnten. */
+  formulareNichtAngeheftet?: string[];
   // Ein Eintrag pro Archivierungsvorgang (append-only, siehe
   // klient_archiv_pdf) -- auch nach dem Entarchivieren bleiben fruehere
   // Snapshots herunterladbar.
@@ -1893,7 +2160,7 @@ export interface AufgabeVerlaufDto {
  * gespeichert, sondern bei jeder Anfrage aus den Antraegen gelesen
  * (CLAUDE.md Regel 4): ist entschieden, verschwindet der Eintrag bei allen.
  */
-export type FreigabeArt = "storno" | "spartopf" | "kapazitaet" | "vertretung" | "unterschrift" | "rueckmeldung" | "rechnung";
+export type FreigabeArt = "storno" | "spartopf" | "kapazitaet" | "vertretung" | "unterschrift" | "rueckmeldung" | "rechnung" | "rang";
 
 export const FREIGABE_ART_LABEL: Record<FreigabeArt, string> = {
   storno: "Storno",
@@ -1903,6 +2170,7 @@ export const FREIGABE_ART_LABEL: Record<FreigabeArt, string> = {
   unterschrift: "Unterschrift",
   rueckmeldung: "Rückmeldung",
   rechnung: "Rechnung",
+  rang: "Rang",
 };
 
 export interface FreigabeDto {
@@ -7300,6 +7568,60 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
  */
 export const PASSWORT_MIN_LAENGE = 12;
 
+// --- Aufnahme-Vorlagen (migrations/0103) ----------------------------------------
+
+/**
+ * Stammdaten-Felder, die eine Vorlage zusätzlich abfragen kann. Schlüssel =
+ * Spalte in klient_stammdaten; dieselbe Liste steht als CHECK in 0103.
+ */
+export const KLIENT_VORLAGE_ZUSATZFELDER = {
+  geburtsort: "Geburtsort",
+  nationalitaet: "Nationalität",
+  sprachen: "Sprachen",
+  sorgeberechtigt: "Sorgeberechtigt",
+  personensorgeberechtigte: "Personensorgeberechtigte",
+  schule: "Schule",
+  klassenstufe: "Klassenstufe",
+  krankenkasse: "Krankenkasse",
+  versichertennummer: "Versichertennummer",
+  allergien: "Allergien",
+  vorherige_einrichtung_traeger: "Vorherige Einrichtung",
+} as const;
+export type KlientVorlageZusatzfeld = keyof typeof KLIENT_VORLAGE_ZUSATZFELDER;
+
+export interface KlientVorlageDto {
+  id: string;
+  bezeichnung: string;
+  standortId: string | null;
+  standortName: string | null;
+  amtId: string | null;
+  amtBezeichnung: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formulare: { id: string; name: string }[];
+}
+
+export interface KlientVorlageEingabe {
+  bezeichnung: string;
+  standortId: string | null;
+  amtId: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formularIds: string[];
+}
+
+/** Was eine Vorlage anheften kann: veröffentlichte Klienten-Formulare. */
+export interface KlientVorlageFormularWahlDto {
+  id: string;
+  name: string;
+}
+
 /* ==================================================================
    Rechte-Katalog. Steht bewusst in dieser Datei statt in einer eigenen:
    die API laedt das Paket zur Entwicklung als ESM direkt aus src/, wo ein
@@ -7409,6 +7731,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein fehlendes Amt in die Ämterliste aufnehmen. Einzug und Kostenübernahme im selben Schritt brauchen ihre eigenen Rechte.", "mitarbeiten"),
           r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Stammdaten, Kontakte, Amt und Aktenzeichen.", "mitarbeiten"),
           r("klienten.aemter-verwalten", "Ämterliste pflegen", "Benennt Ämter um und führt doppelte Schreibweisen zusammen. Das wirkt auf alle Akten mit diesem Amt.", "verwalten"),
+          r("klienten.vorlagen-verwalten", "Aufnahme-Vorlagen pflegen", "Legt Vorlagen an, die beim Anlegen einer Klient:in Einrichtung, Amt und Betreuung vorbelegen und Formulare anheften.", "verwalten"),
           r("klienten.archivieren", "Archivieren", "Beendet die Betreuung in der App und holt Akten aus dem Archiv zurück. Die Akte bleibt bis zur Löschfrist lesbar.", "verwalten"),
           r("klienten.anonymisieren", "Anonymisieren", "Entfernt Name und Geburtsdatum aus einer Akte. Das lässt sich nicht zurücknehmen.", "besonders"),
           r("klienten.exportieren", "Akte exportieren", "Lädt die Akte als ZIP oder PDF herunter. Die Daten verlassen damit die App.", "besonders"),
@@ -7478,6 +7801,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("zimmer.bearbeiten", "Zimmer anlegen und ändern", "Legt Zimmer an, ändert sie und nimmt sie außer Betrieb.", "verwalten"),
           r("zimmer.voller-verlauf", "Volle Namen im Belegungsverlauf", "Ohne dieses Recht zeigt der Verlauf früherer Belegungen nur Initialen.", "besonders"),
           r("zimmer.kapazitaet-entscheiden", "Kapazitätsänderung bestätigen", "Bestätigt als zweite Person, wenn sich die Platzzahl eines Zimmers ändert.", "besonders"),
+          r("zimmer.kosten-sehen", "Miete sehen", "Sieht und erfasst Miete und Vermieter:in von Wohnungen.", "besonders"),
         ],
       },
       {

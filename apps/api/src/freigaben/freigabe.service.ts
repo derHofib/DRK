@@ -65,12 +65,13 @@ export class FreigabeService {
   async fuerMich(): Promise<FreigabeDto[]> {
     const { benutzerId } = requireTenantContext();
     // Rechte vor withTenant: hatRecht() oeffnet eine eigene Verbindung.
-    const [storno, spartopf, kapazitaet, rueckmeldung, rechnung] = await Promise.all([
+    const [storno, spartopf, kapazitaet, rueckmeldung, rechnung, rang] = await Promise.all([
       this.rechte.hatRecht("kassenbuch", "storno-entscheiden"),
       this.rechte.hatRecht("kassenbuch", "spartopf-freigeben"),
       this.rechte.hatRecht("zimmer", "kapazitaet-entscheiden"),
       this.rechte.hatRecht("rueckmeldungen", "verwalten"),
       this.rechte.hatRecht("rechnungen", "status-wechseln"),
+      this.rechte.hatRecht("organigramm", "manage-permissions"),
     ]);
     const ausDb = await this.db.withTenant(async (client) => {
       const erlaubte = await ermittleErlaubteStandortIds(client, benutzerId);
@@ -82,6 +83,7 @@ export class FreigabeService {
       liste.push(...(await this.vertretung(client, benutzerId)));
       if (rueckmeldung) liste.push(...(await this.rueckmeldung(client)));
       if (rechnung) liste.push(...(await this.rechnung(client, benutzerId, erlaubte, namen)));
+      if (rang) liste.push(...(await this.rangFehlt(client)));
       return liste;
     });
     const unterschriften = await this.unterschriften();
@@ -215,6 +217,39 @@ export class FreigabeService {
         meta: `${datum(r.von)} bis ${datum(r.bis)}`,
         beantragtAm: r.erstellt_am,
         beantragtVonName: r.vertretene_name,
+      }),
+    );
+  }
+
+  /**
+   * Konto ohne Rang (Konzept mitarbeiter-anlage, Stufe 3): eine Leitung ohne
+   * Rang-Recht legt an, die Geschaeftsfuehrung vergibt den Rang. Abgeleitet
+   * statt gespeichert: sobald die Person einen laufenden Rang hat, ist der
+   * Eintrag weg. Nur Konten, die seit 0105 ueber „Neuer Mitarbeiter“
+   * angelegt wurden (Protokolleintrag „anlegen“) -- aeltere rang-lose Konten
+   * (Testkonten, Altbestand) sollen die Liste nicht auf einen Schlag fuellen.
+   */
+  private async rangFehlt(client: PoolClient): Promise<FreigabeDto[]> {
+    const { rows } = await client.query(
+      `SELECT b.id, b.name, a.erstellt_am, v.name AS von_name, a.nachher->>'vorlage' AS vorlage
+       FROM benutzer b
+       JOIN audit_log a ON a.objekt_typ = 'benutzer' AND a.objekt_id = b.id AND a.aktion = 'anlegen' AND a.modul = 'mitarbeitende'
+       LEFT JOIN benutzer v ON v.id = a.benutzer_id
+       WHERE b.aktiv
+         AND NOT EXISTS (
+           SELECT 1 FROM org_position_besetzung pb
+           WHERE pb.benutzer_id = b.id AND (pb.gueltig_bis IS NULL OR pb.gueltig_bis >= CURRENT_DATE))
+       ORDER BY a.erstellt_am
+       LIMIT ${JE_QUELLE}`,
+    );
+    return rows.map((r) =>
+      leer({
+        art: "rang",
+        id: r.id,
+        titel: `Rang für ${r.name} vergeben`,
+        meta: r.vorlage ? `Vorlage „${r.vorlage}“` : "Neues Konto ohne Rang",
+        beantragtAm: r.erstellt_am,
+        beantragtVonName: r.von_name,
       }),
     );
   }

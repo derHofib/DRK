@@ -1,6 +1,10 @@
 import type {
   AmtAendernEingabe,
   AmtDoppelungDto,
+  KlientVorlageDto,
+  KlientVorlageEingabe,
+  KlientVorlageFormularWahlDto,
+  KlientVorlageZusatzfeld,
   AmtDto,
   AmtEingabe,
   AmtTrefferDto,
@@ -119,6 +123,11 @@ import type {
   BelegungsverlaufEintragDto,
   BenutzerAehnlichDto,
   BenutzerAngelegtDto,
+  BenutzerAnlegenDto,
+  BenutzerNamensaenderungDto,
+  MitarbeiterAnlegenRechteDto,
+  MitarbeiterVorlageDto,
+  MitarbeiterVorlageEingabe,
   BenutzerListEintragDto,
   EinladungDto,
   EinladungInfoDto,
@@ -188,6 +197,20 @@ import type {
   SucheErgebnisDto,
   SucheGruppe,
   ZimmerListEintragDto,
+  ZimmerAktualisierenEingabe,
+  ZimmerAnlegenEingabe,
+  ZimmerFotoDto,
+  ZimmerInventarDto,
+  ZimmerInventarEingabe,
+  ZimmerMerkmalDto,
+  ZimmerMieteEingabe,
+  ZimmerNummerTrefferDto,
+  ZimmerSerieEingabe,
+  ZimmerSerieErgebnisDto,
+  ZimmerSteckbriefDto,
+  ZimmerZaehlerDto,
+  ZimmerZaehlerEingabe,
+  ZimmerZaehlerstandAnlass,
   StandortAenderungDto,
   StandortAngebotsform,
   StandortListenEintragDto,
@@ -403,6 +426,24 @@ async function profilbildHochladen(path: string, datei: File): Promise<{ version
   const token = getToken();
   const res = await fetch(`/api${path}`, {
     method: "PUT",
+    headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: datei,
+  });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) {
+    if (res.status === 413) throw new Error("Das Foto ist zu groß (maximal 15 MB).");
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(body.message ?? `Hochladen fehlgeschlagen (${res.status})`);
+  }
+  return res.json();
+}
+
+// Zimmerfoto (migrations/0111): roher Body wie beim Profilbild.
+async function zimmerFotoHochladen(zimmerId: string, datei: File, beschriftung: string | null): Promise<ZimmerFotoDto[]> {
+  const token = getToken();
+  const q = beschriftung ? `?beschriftung=${encodeURIComponent(beschriftung)}` : "";
+  const res = await fetch(`/api/zimmer/${zimmerId}/fotos${q}`, {
+    method: "POST",
     headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: datei,
   });
@@ -856,8 +897,20 @@ export const api = {
   standortRegelSetzen: (ausRang: boolean) =>
     request<StandortSichtVorschauDto>("/benutzer/standort-sicht/regel", { method: "PUT", body: JSON.stringify({ ausRang }) }),
   // Kein Initialpasswort mehr (Migration 0105): die Antwort traegt einmalig den Einladungslink.
-  benutzerAnlegen: (payload: { name: string; email: string; einladen: boolean }) =>
+  benutzerAnlegen: (payload: BenutzerAnlegenDto) =>
     request<BenutzerAngelegtDto>("/benutzer", { method: "POST", body: JSON.stringify(payload) }),
+  mitarbeiterVorlagen: (alle = false) => request<MitarbeiterVorlageDto[]>(`/mitarbeiter-vorlagen${alle ? "?alle=1" : ""}`),
+  mitarbeiterVorlageAnlegen: (e: MitarbeiterVorlageEingabe) =>
+    request<MitarbeiterVorlageDto>("/mitarbeiter-vorlagen", { method: "POST", body: JSON.stringify(e) }),
+  mitarbeiterVorlageAendern: (id: string, e: MitarbeiterVorlageEingabe) =>
+    request<MitarbeiterVorlageDto>(`/mitarbeiter-vorlagen/${id}`, { method: "PUT", body: JSON.stringify(e) }),
+  mitarbeiterVorlageAktiv: (id: string, aktiv: boolean) =>
+    request<MitarbeiterVorlageDto>(`/mitarbeiter-vorlagen/${id}/aktiv`, { method: "PATCH", body: JSON.stringify({ aktiv }) }),
+  benutzerAnlegenRechte: () => request<MitarbeiterAnlegenRechteDto>("/benutzer/anlegen-rechte"),
+  benutzerNameAendern: (benutzerId: string, name: string) =>
+    request<{ id: string; name: string }>(`/benutzer/${benutzerId}/name`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  benutzerNamensverlauf: (benutzerId: string) =>
+    request<BenutzerNamensaenderungDto[]>(`/benutzer/${benutzerId}/namensverlauf`),
   benutzerAehnlich: (name: string, email: string) =>
     request<BenutzerAehnlichDto[]>(`/benutzer/aehnlich?name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`),
   einladungErneuern: (benutzerId: string) => request<EinladungDto>(`/benutzer/${benutzerId}/einladung`, { method: "POST" }),
@@ -955,10 +1008,38 @@ export const api = {
     request<StandortVereinbarungDto>(`/standorte/${standortId}/vereinbarungen/${id}/storno`, { method: "POST", body: JSON.stringify({ grund }) }),
 
   zimmerListe: () => request<ZimmerListEintragDto[]>("/zimmer"),
-  zimmerAnlegen: (payload: { standortId: string; nummer: string; etage?: string; kapazitaet?: number; anschrift?: string | null }) =>
+  zimmerAnlegen: (payload: ZimmerAnlegenEingabe) =>
     request<ZimmerListEintragDto>("/zimmer", { method: "POST", body: JSON.stringify(payload) }),
-  zimmerAktualisieren: (id: string, payload: { nummer: string; etage?: string; anschrift?: string | null }) =>
+  zimmerSerie: (payload: ZimmerSerieEingabe) =>
+    request<ZimmerSerieErgebnisDto>("/zimmer/serie", { method: "POST", body: JSON.stringify(payload) }),
+  zimmerNummernPruefen: (standortId: string, nummern: string[]) =>
+    request<ZimmerNummerTrefferDto[]>("/zimmer/pruefen", { method: "POST", body: JSON.stringify({ standortId, nummern }) }),
+  zimmerReaktivieren: (id: string) => request<ZimmerListEintragDto>(`/zimmer/${id}/reaktivieren`, { method: "PATCH" }),
+  zimmerAktualisieren: (id: string, payload: ZimmerAktualisierenEingabe) =>
     request<ZimmerListEintragDto>(`/zimmer/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerSteckbrief: (id: string) => request<ZimmerSteckbriefDto>(`/zimmer/${id}/steckbrief`),
+  zimmerMerkmale: () => request<ZimmerMerkmalDto[]>("/zimmer/merkmale"),
+  zimmerMerkmalAnlegen: (bezeichnung: string) =>
+    request<ZimmerMerkmalDto[]>("/zimmer/merkmale", { method: "POST", body: JSON.stringify({ bezeichnung }) }),
+  zimmerMerkmalAendern: (id: string, payload: { bezeichnung?: string; aktiv?: boolean }) =>
+    request<ZimmerMerkmalDto[]>(`/zimmer/merkmale/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerMerkmaleReihenfolge: (ids: string[]) =>
+    request<ZimmerMerkmalDto[]>("/zimmer/merkmale/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
+  zimmerMerkmalLoeschen: (id: string) => request<ZimmerMerkmalDto[]>(`/zimmer/merkmale/${id}`, { method: "DELETE" }),
+  zimmerInventarVorschlaege: () => request<string[]>("/zimmer/inventar-vorschlaege"),
+  zimmerInventarHinzufuegen: (id: string, payload: ZimmerInventarEingabe) =>
+    request<ZimmerInventarDto[]>(`/zimmer/${id}/inventar`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerInventarAendern: (id: string, inventarId: string, payload: Partial<ZimmerInventarEingabe> & { ausmustern?: true }) =>
+    request<ZimmerInventarDto[]>(`/zimmer/${id}/inventar/${inventarId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerZaehlerHinzufuegen: (id: string, payload: ZimmerZaehlerEingabe) =>
+    request<ZimmerZaehlerDto[]>(`/zimmer/${id}/zaehler`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerZaehlerstandErfassen: (id: string, zaehlerId: string, payload: { stand: number; abgelesenAm: string; anlass: ZimmerZaehlerstandAnlass; bemerkung?: string | null }) =>
+    request<ZimmerZaehlerDto[]>(`/zimmer/${id}/zaehler/${zaehlerId}/staende`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerMieteErfassen: (id: string, payload: ZimmerMieteEingabe) =>
+    request<ZimmerSteckbriefDto>(`/zimmer/${id}/miete`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerFotoHochladen,
+  zimmerFotoUrl: (zimmerId: string, fotoId: string, version: string) => blobUrl(`/zimmer/${zimmerId}/fotos/${fotoId}?v=${encodeURIComponent(version)}`),
+  zimmerFotoEntfernen: (zimmerId: string, fotoId: string) => request<ZimmerFotoDto[]>(`/zimmer/${zimmerId}/fotos/${fotoId}`, { method: "DELETE" }),
   zimmerDeaktivieren: (id: string) => request<ZimmerListEintragDto>(`/zimmer/${id}/deaktivieren`, { method: "PATCH" }),
   zimmerKapazitaetAendern: (id: string, neueKapazitaet: number) =>
     request<ZimmerListEintragDto>(`/zimmer/${id}/kapazitaet`, {
@@ -996,7 +1077,17 @@ export const api = {
     betreuungsstunden?: string;
     hzlAuszahlungsart?: "bar" | "ueberweisung";
     einzug?: { zimmerId: string; datum: string; kostenuebernahme: boolean; kostenuebernahmeBis?: string };
+    zusatz?: Partial<Record<KlientVorlageZusatzfeld, string>>;
+    vorlageId?: string;
   }) => request<KlientDetailDto>("/klienten", { method: "POST", body: JSON.stringify(payload) }),
+
+  // Aufnahme-Vorlagen (migrations/0103)
+  klientVorlagen: () => request<KlientVorlageDto[]>("/klient-vorlagen"),
+  klientVorlageFormulare: () => request<KlientVorlageFormularWahlDto[]>("/klient-vorlagen/formulare"),
+  klientVorlageAnlegen: (e: KlientVorlageEingabe) => request<KlientVorlageDto>("/klient-vorlagen", { method: "POST", body: JSON.stringify(e) }),
+  klientVorlageAendern: (id: string, e: KlientVorlageEingabe) =>
+    request<KlientVorlageDto>(`/klient-vorlagen/${id}`, { method: "PATCH", body: JSON.stringify(e) }),
+  klientVorlageLoeschen: (id: string) => request<{ ok: true }>(`/klient-vorlagen/${id}`, { method: "DELETE" }),
   klientZuordnungAendern: (id: string, payload: { amtId?: string; aktenzeichen?: string }) =>
     request<KlientDetailDto>(`/klienten/${id}/zuordnung`, { method: "PATCH", body: JSON.stringify(payload) }),
 

@@ -6,6 +6,19 @@ import { ermittleErlaubteStandortIds, klientIstArchiviert } from "../common/stan
 import { initialen } from "../common/anonymisierung";
 import { isPgError } from "../common/pg-error";
 import { RechteService } from "../rechte/rechte.service";
+import { AuditService } from "../audit/audit.service";
+import type {
+  StandortBarrierefreiheit,
+  ZimmerAktualisierenEingabe,
+  ZimmerAngabenEingabe,
+  ZimmerInventarEingabe,
+  ZimmerAnlegenEingabe,
+  ZimmerArt,
+  ZimmerNummerTrefferDto,
+  ZimmerSerieEingabe,
+  ZimmerSerieErgebnisDto,
+} from "@zimmerakte/shared";
+import { legeInventarAn, legeMieteAn, legeZaehlerAn, schreibeAngaben, setzeMerkmale } from "./zimmer-angaben";
 
 // SQLSTATE fuer eine verletzte UNIQUE-Constraint (zimmer_standort_id_nummer_key,
 // siehe migrations/0009_zimmer.sql), kein geratener String -- siehe
@@ -61,6 +74,11 @@ export interface ZimmerListEintrag {
   bewohner: ZimmerBewohnerEintrag[];
   warteliste: ZimmerWartelisteEintrag[];
   offenerKapazitaetsantrag: OffenerKapazitaetsantragEintrag | null;
+  art: ZimmerArt;
+  bezeichnung: string | null;
+  flaecheQm: number | null;
+  barrierefreiheit: StandortBarrierefreiheit | null;
+  merkmalIds: string[];
 }
 
 export interface BelegungsverlaufEintrag {
@@ -73,11 +91,18 @@ export interface BelegungsverlaufEintrag {
   geplant: boolean;
 }
 
+/** Gleiche Regel wie zimmer_nummer_schluessel() in migrations/0110 -- nur fuer "hat sich die Nummer geaendert?". */
+function zimmerNummerGleich(a: string, b: string): boolean {
+  const schluessel = (n: string) => n.trim().replace(/^(zimmer|zi\.|zi|raum|nr\.|nr)\s*/i, "").replace(/\s+/g, "").toLowerCase();
+  return schluessel(a) === schluessel(b);
+}
+
 @Injectable()
 export class ZimmerService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly rechte: RechteService
+    private readonly rechte: RechteService,
+    private readonly audit: AuditService
   ) {}
 
   async findeAlle(): Promise<ZimmerListEintrag[]> {
@@ -117,6 +142,8 @@ export class ZimmerService {
       `
       SELECT
         z.id, z.nummer, z.etage, z.standort_id, s.name AS standort_name, z.anschrift, z.kapazitaet,
+        z.art, z.bezeichnung, z.flaeche_qm, z.barrierefreiheit,
+        ARRAY(SELECT mz.merkmal_id FROM zimmer_merkmal_zuordnung mz WHERE mz.zimmer_id = z.id) AS merkmal_ids,
         ka.id AS antrag_id, ka.alte_kapazitaet, ka.neue_kapazitaet, ka.beantragt_am, ka.beantragt_von,
         kab.name AS antrag_beantragt_von_name
       FROM zimmer z
@@ -163,6 +190,11 @@ export class ZimmerService {
               beantragtAm: r.beantragt_am,
             }
           : null,
+        art: r.art,
+        bezeichnung: r.bezeichnung,
+        flaecheQm: r.flaeche_qm === null ? null : Number(r.flaeche_qm),
+        barrierefreiheit: r.barrierefreiheit,
+        merkmalIds: r.merkmal_ids ?? [],
       };
     });
   }
@@ -232,24 +264,48 @@ export class ZimmerService {
     return liste[0];
   }
 
-  async anlegen(input: { standortId: string; nummer: string; etage?: string; kapazitaet?: number; anschrift?: string | null }) {
+  /**
+   * Legt ein Zimmer mit allen Angaben in EINER Transaktion an (Konzept
+   * "Neues Zimmer", 13.12.2026): Merkmale, Inventar, Zaehler und Miete
+   * gehoeren dazu -- schlaegt ein Teil fehl, entsteht kein halbes Zimmer.
+   */
+  async anlegen(input: ZimmerAnlegenEingabe): Promise<ZimmerListEintrag> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("zimmer", "bearbeiten"))) {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen Zimmer anlegen.");
     }
+    const art = input.art ?? "zimmer";
+    if (art === "wohnung" && !input.anschrift) {
+      throw new BadRequestException("Bei einer Wohnung bitte die Wohnanschrift angeben.");
+    }
+    if (art !== "wohnung" && ((input.zaehler?.length ?? 0) > 0 || input.miete)) {
+      throw new BadRequestException("Zähler und Miete gibt es nur bei Wohnungen.");
+    }
+    if (input.miete && !(await this.rechte.hatRecht("zimmer", "kosten-sehen"))) {
+      throw new ForbiddenException("Die Miete erfassen darf nur, wer Kosten von Zimmern sehen darf.");
+    }
     try {
       return await this.db.withTenant(async (client) => {
-        const erlaubteStandorte = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
-        if (erlaubteStandorte && !erlaubteStandorte.includes(input.standortId)) {
-          throw new NotFoundException("Standort nicht gefunden.");
-        }
-        const { rows } = await client.query(
-          `INSERT INTO zimmer (mandant_id, standort_id, nummer, etage, kapazitaet, anschrift)
-           VALUES ($1, $2, $3, COALESCE($4, 'EG'), COALESCE($5, 1), $6)
-           RETURNING id, nummer, etage, standort_id, kapazitaet, anschrift`,
-          [ctx.mandantId, input.standortId, input.nummer, input.etage ?? null, input.kapazitaet ?? null, input.anschrift?.trim() || null]
+        await this.verlangeStandort(client, ctx.benutzerId, input.standortId);
+        await this.verlangeFreieNummer(client, input.standortId, input.nummer);
+        const { rows } = await client.query<{ id: string }>(
+          `INSERT INTO zimmer (mandant_id, standort_id, nummer, etage, kapazitaet, anschrift, art)
+           VALUES ($1, $2, $3, COALESCE($4, 'EG'), COALESCE($5, 1), $6, $7)
+           RETURNING id`,
+          [ctx.mandantId, input.standortId, input.nummer.trim(), input.etage ?? null, input.kapazitaet ?? null, input.anschrift ?? null, art]
         );
-        return rows[0];
+        const id = rows[0].id;
+        await this.angabenAnlegen(client, ctx.mandantId, ctx.benutzerId, id, input);
+        if (input.zaehler?.length) await legeZaehlerAn(client, ctx.mandantId, ctx.benutzerId, id, input.zaehler);
+        if (input.miete) await legeMieteAn(client, ctx.mandantId, ctx.benutzerId, id, input.miete);
+        await this.audit.protokollieren(client, {
+          modul: "zimmer",
+          aktion: "anlegen",
+          objektTyp: "zimmer",
+          objektId: id,
+          nachher: { nummer: input.nummer.trim(), art, vorlageId: input.vorlageId ?? null },
+        });
+        return this.findeEinzelnes(client, ctx.benutzerId, id);
       });
     } catch (err) {
       if (isPgError(err) && err.code === UNIQUE_VIOLATION) {
@@ -257,6 +313,129 @@ export class ZimmerService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Mehrere Zimmer mit fortlaufenden Nummern ("101 bis 108"). Nummern, die
+   * es schon gibt -- aktiv ODER deaktiviert --, werden uebersprungen, nicht
+   * ueberschrieben. Ein deaktiviertes Zimmer holt die Oberflaeche ueber
+   * reaktivieren() zurueck, damit der Belegungsverlauf an einem Zimmer bleibt.
+   */
+  async serie(input: ZimmerSerieEingabe): Promise<ZimmerSerieErgebnisDto> {
+    const ctx = requireTenantContext();
+    if (!(await this.rechte.hatRecht("zimmer", "bearbeiten"))) {
+      throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen Zimmer anlegen.");
+    }
+    if (input.art === "wohnung") throw new BadRequestException("Wohnungen bitte einzeln anlegen, jede hat ihre eigene Anschrift.");
+    return this.db.withTenant(async (client) => {
+      await this.verlangeStandort(client, ctx.benutzerId, input.standortId);
+      const angelegt: string[] = [];
+      const uebersprungen: string[] = [];
+      for (let n = input.von; n <= input.bis; n++) {
+        const nummer = String(n);
+        const { rows } = await client.query<{ id: string }>(
+          `INSERT INTO zimmer (mandant_id, standort_id, nummer, etage, kapazitaet, art)
+           VALUES ($1, $2, $3, COALESCE($4, 'EG'), COALESCE($5, 1), $6)
+           ON CONFLICT (standort_id, nummer_schluessel) WHERE NOT nummer_doppelt_bestand DO NOTHING
+           RETURNING id`,
+          [ctx.mandantId, input.standortId, nummer, input.etage ?? null, input.kapazitaet ?? null, input.art ?? "zimmer"]
+        );
+        if (rows.length === 0) {
+          uebersprungen.push(nummer);
+          continue;
+        }
+        await this.angabenAnlegen(client, ctx.mandantId, ctx.benutzerId, rows[0].id, input);
+        angelegt.push(nummer);
+      }
+      if (angelegt.length > 0) {
+        await this.audit.protokollieren(client, {
+          modul: "zimmer",
+          aktion: "anlegen",
+          objektTyp: "standort",
+          objektId: input.standortId,
+          nachher: { serie: angelegt, uebersprungen, vorlageId: input.vorlageId ?? null },
+        });
+      }
+      return { angelegt, uebersprungen };
+    });
+  }
+
+  /**
+   * Welche dieser Nummern gibt es im Standort schon? Liefert auch
+   * DEAKTIVIERTE Zimmer -- genau die sind der Fall, der frueher mit "gibt es
+   * bereits" scheiterte, ohne dass man das Zimmer irgendwo sah.
+   */
+  async nummernPruefen(standortId: string, nummern: string[]): Promise<ZimmerNummerTrefferDto[]> {
+    const ctx = requireTenantContext();
+    return this.db.withTenant(async (client) => {
+      await this.verlangeStandort(client, ctx.benutzerId, standortId);
+      const { rows } = await client.query<{ eingabe: string; id: string; nummer: string; aktiv: boolean }>(
+        `SELECT e.eingabe, z.id, z.nummer, z.aktiv
+         FROM unnest($2::text[]) AS e(eingabe)
+         JOIN zimmer z ON z.standort_id = $1 AND z.nummer_schluessel = zimmer_nummer_schluessel(e.eingabe)
+         ORDER BY z.aktiv, z.erstellt_am`,
+        [standortId, nummern]
+      );
+      const gesehen = new Set<string>();
+      return rows
+        .filter((r) => (gesehen.has(r.eingabe) ? false : (gesehen.add(r.eingabe), true)))
+        .map((r) => ({ nummer: r.eingabe, zimmerId: r.id, vorhandeneNummer: r.nummer, aktiv: r.aktiv }));
+    });
+  }
+
+  async reaktivieren(id: string): Promise<ZimmerListEintrag> {
+    const ctx = requireTenantContext();
+    if (!(await this.rechte.hatRecht("zimmer", "bearbeiten"))) {
+      throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen Zimmer wieder aktivieren.");
+    }
+    return this.db.withTenant(async (client) => {
+      if (!(await this.standortDesZimmersErlaubt(client, ctx.benutzerId, id))) throw new NotFoundException("Zimmer nicht gefunden.");
+      const { rowCount } = await client.query("UPDATE zimmer SET aktiv = true WHERE id = $1 AND NOT aktiv", [id]);
+      if (rowCount) {
+        await this.audit.protokollieren(client, { modul: "zimmer", aktion: "bearbeiten", objektTyp: "zimmer", objektId: id, vorher: { aktiv: false }, nachher: { aktiv: true } });
+      }
+      return this.findeEinzelnes(client, ctx.benutzerId, id);
+    });
+  }
+
+  /** Was Anlegen und Serie gemeinsam schreiben (ohne Zaehler/Miete -- die gibt es nur einzeln bei Wohnungen). */
+  private async angabenAnlegen(
+    client: PoolClient,
+    mandantId: string,
+    benutzerId: string,
+    zimmerId: string,
+    input: ZimmerAngabenEingabe & { inventar?: ZimmerInventarEingabe[] }
+  ): Promise<void> {
+    await schreibeAngaben(client, zimmerId, { ...input, art: undefined });
+    if (input.merkmalIds?.length) await setzeMerkmale(client, mandantId, zimmerId, input.merkmalIds);
+    if (input.inventar?.length) await legeInventarAn(client, mandantId, benutzerId, zimmerId, input.inventar);
+  }
+
+  private async verlangeStandort(client: PoolClient, benutzerId: string, standortId: string): Promise<void> {
+    const erlaubteStandorte = await ermittleErlaubteStandortIds(client, benutzerId);
+    if (erlaubteStandorte && !erlaubteStandorte.includes(standortId)) {
+      throw new NotFoundException("Standort nicht gefunden.");
+    }
+  }
+
+  /**
+   * Vorab statt nur am Index: der Index kennt den Grund nicht. Ein
+   * deaktiviertes Zimmer mit dieser Nummer bekommt eine eigene Meldung, die
+   * sagt, wo es ist und was zu tun ist. Der Index bleibt die verbindliche
+   * Pruefung (zwei gleichzeitige Anlagen).
+   */
+  private async verlangeFreieNummer(client: PoolClient, standortId: string, nummer: string, ausser?: string): Promise<void> {
+    const { rows } = await client.query<{ nummer: string; aktiv: boolean }>(
+      `SELECT nummer, aktiv FROM zimmer
+       WHERE standort_id = $1 AND nummer_schluessel = zimmer_nummer_schluessel($2)
+         AND NOT nummer_doppelt_bestand AND ($3::uuid IS NULL OR id <> $3)`,
+      [standortId, nummer, ausser ?? null]
+    );
+    if (rows.length === 0) return;
+    if (!rows[0].aktiv) {
+      throw new ConflictException(`Zimmer ${rows[0].nummer} gibt es hier schon, es ist deaktiviert. Aktivieren Sie es wieder, statt es neu anzulegen.`);
+    }
+    throw new ConflictException(`Zimmer ${rows[0].nummer} gibt es in diesem Standort bereits.`);
   }
 
   /**
@@ -279,24 +458,52 @@ export class ZimmerService {
     return rows[0].standort_id;
   }
 
-  async aktualisieren(id: string, input: { nummer: string; etage?: string; anschrift?: string | null }) {
+  /**
+   * Jede Aenderung steht mit vorher/nachher im audit_log (wie beim Standort):
+   * im Zimmer-Panel ist nachvollziehbar, wer Ausstattung oder Schluessel
+   * geaendert hat.
+   */
+  async aktualisieren(id: string, input: ZimmerAktualisierenEingabe): Promise<ZimmerListEintrag> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("zimmer", "bearbeiten"))) {
       throw new ForbiddenException("Nur Bereichs- oder Einrichtungsleitung dürfen Zimmer bearbeiten.");
     }
     try {
       return await this.db.withTenant(async (client) => {
-        if (!(await this.standortDesZimmersErlaubt(client, ctx.benutzerId, id))) {
-          throw new NotFoundException("Zimmer nicht gefunden.");
-        }
-        const { rows } = await client.query(
+        const standortId = await this.standortDesZimmersErlaubt(client, ctx.benutzerId, id);
+        if (!standortId) throw new NotFoundException("Zimmer nicht gefunden.");
+        const { rows: altRows } = await client.query("SELECT nummer, etage, anschrift, art FROM zimmer WHERE id = $1 FOR UPDATE", [id]);
+        const alt = altRows[0];
+        const art = input.art ?? alt.art;
+        const anschrift = input.anschrift !== undefined ? input.anschrift : alt.anschrift;
+        if (art === "wohnung" && !anschrift) throw new BadRequestException("Bei einer Wohnung bitte die Wohnanschrift angeben.");
+        if (!zimmerNummerGleich(alt.nummer, input.nummer)) await this.verlangeFreieNummer(client, standortId, input.nummer, id);
+
+        await client.query(
           `UPDATE zimmer SET nummer = $1, etage = COALESCE($2, etage),
              anschrift = CASE WHEN $4 THEN $5 ELSE anschrift END
-           WHERE id = $3
-           RETURNING id, nummer, etage, standort_id, anschrift`,
-          [input.nummer, input.etage ?? null, id, input.anschrift !== undefined, input.anschrift?.trim() || null]
+           WHERE id = $3`,
+          [input.nummer.trim(), input.etage ?? null, id, input.anschrift !== undefined, input.anschrift ?? null]
         );
-        return rows[0];
+        const vorher: Record<string, unknown> = {};
+        const nachher: Record<string, unknown> = {};
+        const grund: [string, unknown, unknown][] = [
+          ["nummer", alt.nummer, input.nummer.trim()],
+          ["etage", alt.etage, input.etage ?? alt.etage],
+          ["anschrift", alt.anschrift, anschrift],
+        ];
+        for (const [k, a, n] of grund) if (a !== n) ((vorher[k] = a), (nachher[k] = n));
+        const angaben = await schreibeAngaben(client, id, input);
+        Object.assign(vorher, angaben.vorher);
+        Object.assign(nachher, angaben.nachher);
+        if (input.merkmalIds !== undefined) {
+          const m = await setzeMerkmale(client, ctx.mandantId, id, input.merkmalIds);
+          if (m.vorher.join() !== m.nachher.join()) ((vorher.merkmalIds = m.vorher), (nachher.merkmalIds = m.nachher));
+        }
+        if (Object.keys(nachher).length > 0) {
+          await this.audit.protokollieren(client, { modul: "zimmer", aktion: "bearbeiten", objektTyp: "zimmer", objektId: id, vorher, nachher });
+        }
+        return this.findeEinzelnes(client, ctx.benutzerId, id);
       });
     } catch (err) {
       if (isPgError(err) && err.code === UNIQUE_VIOLATION) {

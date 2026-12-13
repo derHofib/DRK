@@ -229,3 +229,135 @@
     width: 100%;
   }
 }
+
+/* Stufe 2: Rang, „Arbeitet an“, Arbeitszeit im Anlegen-Dialog */
+.zv-ma-einrichtungen {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  min-width: 0;
+}
+.zv-ma-einrichtungen legend {
+  padding: 0;
+  margin-bottom: var(--zv-space-1);
+  font-size: var(--zv-text-s);
+  font-weight: var(--zv-weight-medium);
+  color: var(--zv-text-muted);
+}
+/* Mehrere Einrichtungen nebeneinander statt einer langen Spalte; schmal
+   faellt es von selbst auf eine Spalte zurueck. */
+.zv-ma-einrichtungen-liste {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--zv-space-1) var(--zv-space-3);
+}
+.zv-ma-einrichtungen .zv-sub {
+  margin: 0;
+}
+
+/* Arbeitszeit ist aufklappbar (auf dem Handy zu, sonst offen): der Abschnitt
+   ist optional und soll die Pflichtangaben nicht nach unten schieben. */
+.zv-ma-aufklapp > summary {
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: var(--zv-space-3);
+}
+.zv-ma-aufklapp > summary::-webkit-details-marker {
+  display: none;
+}
+.zv-ma-aufklapp > summary::after {
+  content: "";
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  /* Gedreht ragt das Quadrat ~2 px ueber seinen Kasten; ohne Abstand rechts
+     meldet der Abschnitt waagerechten Ueberlauf (gemessen). */
+  margin-right: var(--zv-space-1);
+}
+.zv-ma-aufklapp[open] > summary::after {
+  transform: rotate(225deg);
+}
+.zv-ma-aufklapp .zv-field-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.zv-ma-beschaeftigung {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2) var(--zv-space-4);
+}
+@media (max-width: 640px) {
+  .zv-ma-aufklapp .zv-field-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.zv-ma-namensverlauf {
+  margin-top: var(--zv-space-4);
+}
+.zv-ma-namensverlauf ul {
+  margin: var(--zv-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+  font-size: var(--zv-text-m);
+}
+
+/* Stufe 3: Vorlagen */
+.zv-ma-freigabe {
+  align-items: flex-start;
+}
+.zv-ma-freigabe input {
+  margin-top: 3px;
+}
+.zv-ma-freigabe span,
+.zv-ma-wahl span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zv-ma-freigabe small {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+.zv-ma-beschaeftigung-spalte {
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: var(--zv-space-3);
+}
+.zv-ma-vorlage-wahl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+}
+.zv-ma-aus-vorlage {
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+/* Rang aus der Vorlage: sichtbar gesperrt statt eines ausgegrauten Selects,
+   damit klar ist, WARUM er nicht waehlbar ist. Chips leihen sich das
+   gemessene Paar aus dem Kassenbuch (.zv-kb-chip). */
+.zv-ma-rang-gesperrt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  min-height: 40px;
+  padding: 9px 11px;
+  border-radius: var(--zv-radius-s);
+  border: 1px dashed var(--zv-border-strong);
+  background: var(--zv-surface);
+}
+.zv-ma-rang-gesperrt svg {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  color: var(--zv-text-muted);
+}
