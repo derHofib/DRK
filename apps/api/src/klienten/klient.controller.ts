@@ -6,15 +6,39 @@ import { KlientService } from "./klient.service";
 import { KlientStammdatenService } from "./klient-stammdaten.service";
 import { KlientArchivService } from "./klient-archiv.service";
 import { KlientZugangService } from "./klient-zugang.service";
+import { AMT_FEHLT, amtFelder, hatAmt } from "../aemter/amt-zuordnung";
 
-const anlegenSchema = z.object({
-  vorname: z.string().min(1),
-  nachname: z.string().min(1),
-  geburtsdatum: z.string().date(),
-  aktenzeichen: z.string().min(1),
-  amt: z.string().min(1),
-  hzlRhythmus: z.enum(["monatlich", "woechentlich"]).default("monatlich"),
-});
+const anlegenSchema = z
+  .object({
+    vorname: z.string().min(1),
+    nachname: z.string().min(1),
+    geburtsdatum: z.string().date(),
+    aktenzeichen: z.string().trim().min(1),
+    ...amtFelder,
+    hzlRhythmus: z.enum(["monatlich", "woechentlich"]).default("monatlich"),
+    // Optional seit Stufe 2 (Konzept 13.12.2026): was sonst der zweite Gang in die Akte war.
+    telefon: z.string().trim().max(100).optional(),
+    jugendamtSachbearbeiter: z.string().trim().max(200).optional(),
+    bezugsbetreuerId: z.uuid().optional(),
+    betreuungsstunden: z.string().trim().max(100).optional(),
+    hzlAuszahlungsart: z.enum(["bar", "ueberweisung"]).optional(),
+    einzug: z
+      .object({
+        zimmerId: z.uuid(),
+        datum: z.string().date(),
+        kostenuebernahme: z.boolean().default(false),
+        kostenuebernahmeBis: z.string().date().optional(),
+      })
+      .refine((e) => !e.kostenuebernahmeBis || e.kostenuebernahmeBis > e.datum, {
+        message: "Die Kostenübernahme muss nach dem Einzug enden.",
+      })
+      .optional(),
+  })
+  .refine(hatAmt, { message: AMT_FEHLT });
+
+const zuordnungSchema = z
+  .object({ ...amtFelder, aktenzeichen: z.string().trim().min(1).max(100).optional() })
+  .refine((v) => hatAmt(v) || v.aktenzeichen !== undefined, { message: "Nichts zu ändern." });
 
 // Ein Datum als leerer String ist ein gueltiger "loeschen"-Wert (siehe
 // KlientStammdatenService.setzen()), z.string().date() liesse das aber
@@ -108,6 +132,11 @@ export class KlientController {
   @Get(":id")
   async eines(@Param("id") id: string) {
     return this.klienten.findeEinen(id);
+  }
+
+  @Patch(":id/zuordnung")
+  async zuordnungAendern(@Param("id") id: string, @Body() body: unknown) {
+    return this.klienten.zuordnungAendern(id, zuordnungSchema.parse(body));
   }
 
   @Patch(":id/anonymisieren")

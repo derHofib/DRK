@@ -8,6 +8,7 @@ import type {
 } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { Modal } from "../../components/Modal";
+import { AmtAuswahl } from "../../components/AmtAuswahl";
 import {
   IAufklappen,
   IAuszahlen,
@@ -36,6 +37,8 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
   const [auszugOffen, setAuszugOffen] = useState(false);
   const [belegungBearbeitenOffen, setBelegungBearbeitenOffen] = useState(false);
   const [wartelisteOffen, setWartelisteOffen] = useState(false);
+  const [zuordnungOffen, setZuordnungOffen] = useState(false);
+  const [zuordnungAmtId, setZuordnungAmtId] = useState<string | null>(klient.amtId);
   const [alleZimmer, setAlleZimmer] = useState<ZimmerListEintragDto[]>([]);
   const [formFehler, setFormFehler] = useState<string | null>(null);
   const [wirdGespeichert, setWirdGespeichert] = useState(false);
@@ -58,6 +61,28 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
   useEffect(() => {
     api.benutzerListe().then(setBenutzerListe).catch(() => {});
   }, []);
+
+  // Amt und Aktenzeichen korrigieren (migrations/0102). Steht im Verlauf,
+  // dafuer sorgt ein Datenbank-Trigger.
+  async function zuordnungSpeichern(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    if (!zuordnungAmtId) {
+      setFormFehler("Bitte ein Amt auswählen.");
+      return;
+    }
+    setFormFehler(null);
+    setWirdGespeichert(true);
+    try {
+      await api.klientZuordnungAendern(klient.id, { amtId: zuordnungAmtId, aktenzeichen: String(form.get("aktenzeichen")).trim() });
+      setZuordnungOffen(false);
+      onGeaendert();
+    } catch (err) {
+      setFormFehler(err instanceof Error ? err.message : "Änderung konnte nicht gespeichert werden.");
+    } finally {
+      setWirdGespeichert(false);
+    }
+  }
 
   async function zimmerZuweisen(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -196,6 +221,23 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
             </>
           )}
         </div>
+        <div style={{ color: "var(--zv-text-muted)" }}>Zuständiges Amt</div>
+        <div>
+          {klient.amt} · Aktenzeichen {klient.aktenzeichen}{" "}
+          {!klient.anonymisiertAm && !klient.archiviertAm && (
+            <button
+              className="zv-link-btn"
+              onClick={() => {
+                setFormFehler(null);
+                setZuordnungAmtId(klient.amtId);
+                setZuordnungOffen(true);
+              }}
+            >
+              <IBearbeiten />
+              Ändern
+            </button>
+          )}
+        </div>
         <div style={{ color: "var(--zv-text-muted)" }}>Aktuelle Kostenübernahme</div>
         <div>
           {aktuelleKostenuebernahme === undefined
@@ -272,6 +314,34 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
             <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
               <IEinziehen />
               {wirdGespeichert ? "Speichert…" : "Einziehen"}
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {zuordnungOffen && (
+        <Modal titel="Amt und Aktenzeichen" onClose={() => setZuordnungOffen(false)}>
+          <form onSubmit={zuordnungSpeichern}>
+            {formFehler && (
+              <div className="zv-hinweis zv-hinweis-fehler">
+                <IFehler />
+                {formFehler}
+              </div>
+            )}
+            <p className="zv-sub" style={{ margin: "0 0 12px" }}>
+              Für einen Zuständigkeitswechsel oder einen Tippfehler. Die Änderung steht im Verlauf; bestehende Kostenübernahmen bleiben, wie sie sind.
+            </p>
+            <div className="zv-field">
+              <label htmlFor="klient-zuordnung-amt">Zuständiges Amt</label>
+              <AmtAuswahl id="klient-zuordnung-amt" wert={zuordnungAmtId} onWaehlen={(a) => setZuordnungAmtId(a.id)} required />
+            </div>
+            <div className="zv-field">
+              <label htmlFor="klient-zuordnung-az">Aktenzeichen</label>
+              <input id="klient-zuordnung-az" name="aktenzeichen" required defaultValue={klient.aktenzeichen} />
+            </div>
+            <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
+              <ISpeichern />
+              {wirdGespeichert ? "Speichert…" : "Speichern"}
             </button>
           </form>
         </Modal>

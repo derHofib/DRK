@@ -46,7 +46,7 @@ export class KlientArchivService {
         throw new NotFoundException("Klient nicht gefunden.");
       }
       const { rows: klientRows } = await client.query(
-        `SELECT vorname, nachname, geburtsdatum, aktenzeichen, amt, archiviert_am FROM klient WHERE id = $1`,
+        `SELECT vorname, nachname, geburtsdatum, aktenzeichen, (SELECT bezeichnung FROM amt WHERE id = klient.amt_id) AS amt, archiviert_am FROM klient WHERE id = $1`,
         [klientId]
       );
       if (klientRows.length === 0) throw new NotFoundException("Klient nicht gefunden.");
@@ -163,7 +163,7 @@ async function datenSammeln(
   );
 
   const { rows: kostenuebernahmeRows } = await client.query(
-    `SELECT amt, von, bis FROM kostenuebernahme WHERE klient_id = $1 ORDER BY von`,
+    `SELECT (SELECT bezeichnung FROM amt WHERE id = kostenuebernahme.amt_id) AS amt, von, bis FROM kostenuebernahme WHERE klient_id = $1 ORDER BY von`,
     [klientId]
   );
 

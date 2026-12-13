@@ -163,6 +163,7 @@ import {
   type LucideProps,
   PiggyBank,
   Landmark,
+  Merge,
   Printer,
   ArrowRightLeft,
   House,
@@ -464,6 +465,9 @@ export const IAnsichtBelegung = baue(BedDouble);
 // Kassenbuch-Erweiterung (Migration 0094): Spartopf, Überweisung, Quittung drucken, Umbuchung.
 export const ISpartopf = baue(PiggyBank);
 export const IUeberweisung = baue(Landmark);
+/** Ämterliste (migrations/0102). Dasselbe Bild wie die Überweisung: ein Amtsgebäude. */
+export const IAmt = baue(Landmark);
+export const IZusammenfuehren = baue(Merge);
 export const IDrucken = baue(Printer);
 export const IUmbuchung = baue(ArrowRightLeft);
 

@@ -1,16 +1,18 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
 import { Authenticated } from "../common/authenticated.decorator";
 import { BenutzerService } from "./benutzer.service";
 
+// Kein Passwort mehr (Migration 0105): die Person legt es ueber den
+// Einladungslink selbst fest. Ein mitgeschicktes "passwort" wird von zod
+// verworfen, nicht stillschweigend gespeichert.
 const anlegenSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1),
   email: z.email(),
-  // Mindestlaenge wie bei jedem neu vergebenen Passwort (PASSWORT_MIN_LAENGE) -- die eigentliche
-  // Staerkepruefung bleibt der Person ueberlassen, die es einrichtet.
-  passwort: z.string().min(PASSWORT_MIN_LAENGE),
+  einladen: z.boolean().default(true),
 });
+
+const emailSchema = z.object({ email: z.email() });
 
 const standorteSetzenSchema = z.object({
   standortIds: z.array(z.uuid()),
@@ -62,6 +64,12 @@ export class BenutzerController {
     return this.benutzer.standortRegelSetzen(eingabe.data.ausRang);
   }
 
+  // Fruehere Konten zur Eingabe im Anlegen-Dialog (vor den ":id"-Routen).
+  @Get("aehnlich")
+  async aehnlich(@Query("name") name?: string, @Query("email") email?: string) {
+    return this.benutzer.aehnliche(String(name ?? "").slice(0, 200), String(email ?? "").slice(0, 320));
+  }
+
   @Get(":id/zustaendigkeiten")
   async zustaendigkeiten(@Param("id", new ParseUUIDPipe()) id: string) {
     return this.benutzer.zustaendigkeit(id);
@@ -70,6 +78,27 @@ export class BenutzerController {
   @Post()
   async anlegen(@Body() body: unknown) {
     return this.benutzer.anlegen(anlegenSchema.parse(body));
+  }
+
+  @Post(":id/einladung")
+  async einladungErneuern(@Param("id", new ParseUUIDPipe()) id: string) {
+    return this.benutzer.einladungErneuern(id);
+  }
+
+  @Delete(":id/einladung")
+  @HttpCode(204)
+  async einladungZurueckziehen(@Param("id", new ParseUUIDPipe()) id: string) {
+    await this.benutzer.einladungZurueckziehen(id);
+  }
+
+  @Patch(":id/email")
+  async emailKorrigieren(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: unknown) {
+    return this.benutzer.emailKorrigieren(id, emailSchema.parse(body).email);
+  }
+
+  @Post(":id/reaktivieren")
+  async reaktivieren(@Param("id", new ParseUUIDPipe()) id: string) {
+    return this.benutzer.reaktivierenMitEinladung(id);
   }
 
   @Post(":id/passwort-reset")

@@ -105,4 +105,9 @@ export class MandantController {
   async rueckmeldungWeitergabeSetzen(@Body() body: unknown) {
     return this.mandant.setzeRueckmeldungWeitergabe(rueckmeldungWeitergabeSchema.parse(body).aktiv);
   }
+
+  @Patch("me/einladung-2fa-pflicht")
+  async einladung2faPflichtSetzen(@Body() body: unknown) {
+    return this.mandant.setzeEinladung2faPflicht(rueckmeldungWeitergabeSchema.parse(body).aktiv);
+  }
 }

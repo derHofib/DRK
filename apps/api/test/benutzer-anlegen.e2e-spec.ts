@@ -17,9 +17,9 @@
  *   3. Eine doppelte E-Mail IM SELBEN Mandanten wird mit 409 abgelehnt
  *      (UNIQUE(mandant_id, email), migrations/0004_benutzer.sql), dieselbe
  *      E-Mail in einem ANDEREN Mandanten ist erlaubt.
- *   4. Das gesetzte Passwort funktioniert wirklich -- der neu angelegte
- *      Benutzer kann sich damit einloggen (Ende-zu-Ende-Beweis fuer den
- *      bcrypt-Hash, nicht nur einen 201-Status).
+ *   4. Anlegen vergibt kein Passwort (Migration 0105): das Konto ist
+ *      "eingeladen" und kann sich erst nach dem Annehmen anmelden (Annehmen
+ *      selbst: benutzer-einladung.e2e-spec.ts).
  *   5. Mandantentrennung: ein in Mandant A angelegter Benutzer taucht nicht
  *      in Mandant B's Liste auf.
  */
@@ -199,52 +199,38 @@ describe("POST /benutzer -- Mitarbeitende anlegen", () => {
     expect(andererMandant.status).toBe(201);
   });
 
-  it("lehnt ungueltige Eingaben mit 400 ab (fehlende Felder, zu kurzes Passwort)", async () => {
+  it("lehnt ungueltige Eingaben mit 400 ab (fehlende Felder, kaputte E-Mail)", async () => {
     const fehlend = await als(tokenBereichsleitungA).post("/benutzer", { name: "Ohne Rest" });
     expect(fehlend.status).toBe(400);
 
-    const kurzesPasswort = await als(tokenBereichsleitungA).post("/benutzer", {
-      name: "X",
-      email: `y-${suffix}@beispiel.test`,
-      passwort: "zu-kurz",
-    });
-    expect(kurzesPasswort.status).toBe(400);
+    const kaputt = await als(tokenBereichsleitungA).post("/benutzer", { name: "X", email: "keine-mail" });
+    expect(kaputt.status).toBe(400);
   });
 
-  // Grenze genau an PASSWORT_MIN_LAENGE (12, Pentest 13.12.2026): 11 Zeichen
-  // abgelehnt, 12 angenommen. Beide Seiten, damit der Test nicht nur "alles
-  // wird abgelehnt" oder "alles geht durch" beweisen kann.
-  it("verlangt mindestens 12 Zeichen: 11 Zeichen 400, 12 Zeichen 201", async () => {
-    const elf = await als(tokenBereichsleitungA).post("/benutzer", {
-      name: "Elf Zeichen",
-      email: `elf-${suffix}@beispiel.test`,
-      passwort: "a".repeat(11),
-    });
-    expect(elf.status).toBe(400);
-
-    const zwoelf = await als(tokenBereichsleitungA).post("/benutzer", {
-      name: "Zwoelf Zeichen",
-      email: `zwoelf-${suffix}@beispiel.test`,
-      passwort: "a".repeat(12),
-    });
-    expect(zwoelf.status).toBe(201);
-  });
-
-  it("das gesetzte Passwort funktioniert wirklich -- der neue Benutzer kann sich einloggen", async () => {
+  // Seit Migration 0105 gibt es kein Initialpasswort mehr. Ein mitgeschicktes
+  // "passwort" (alter Client) darf weder gespeichert werden noch einen Login
+  // ermoeglichen -- das Konto ist "eingeladen", bis die Person ihr Passwort
+  // ueber den Link selbst festlegt (benutzer-einladung.e2e-spec.ts).
+  it("vergibt kein Passwort: ein mitgeschicktes wird verworfen, Anmelden geht erst nach der Einladung", async () => {
     const email = `einlogg-${suffix}@beispiel.test`;
-    const eigenesPasswort = "ein ganz eigenes passwort";
     const angelegt = await als(tokenBereichsleitungA).post("/benutzer", {
-      name: "Kann sich einloggen",
+      name: "Alter Client",
       email,
-      passwort: eigenesPasswort,
+      passwort: "ein ganz eigenes passwort",
     });
     expect(angelegt.status).toBe(201);
+    expect(typeof angelegt.body.einladung.token).toBe("string");
+
+    const { rows } = await admin.query<{ passwort_hash: string | null }>("SELECT passwort_hash FROM benutzer WHERE id = $1", [angelegt.body.id]);
+    expect(rows[0].passwort_hash).toBeNull();
 
     const login = await request(app.getHttpServer())
       .post("/auth/login")
-      .send({ mandantSlug: mandantASlug, email, passwort: eigenesPasswort });
-    expect(login.status).toBe(201); // Nest-Standard fuer POST ohne @HttpCode(200)
-    expect(typeof login.body.accessToken).toBe("string");
+      .send({ mandantSlug: mandantASlug, email, passwort: "ein ganz eigenes passwort" });
+    expect(login.status).toBe(401);
+
+    const liste = await als(tokenBereichsleitungA).get("/benutzer");
+    expect(liste.body.find((b: { email: string }) => b.email === email).zugang).toBe("eingeladen");
   });
 
   it("Mandantentrennung: ein in Mandant A angelegter Benutzer erscheint nicht in Mandant B", async () => {

@@ -78,7 +78,7 @@ export async function bestandLesen(client: PoolClient, klientId: string, von: st
   const b = bis ?? "9999-12-31";
 
   const { rows: klientRows } = await client.query(
-    "SELECT vorname, nachname, aktenzeichen, amt, geburtsdatum FROM klient WHERE id = $1",
+    "SELECT vorname, nachname, aktenzeichen, (SELECT bezeichnung FROM amt WHERE id = klient.amt_id) AS amt, geburtsdatum FROM klient WHERE id = $1",
     [klientId]
   );
   if (klientRows.length === 0) return null;
@@ -228,7 +228,7 @@ export async function bestandLesen(client: PoolClient, klientId: string, von: st
   );
 
   const { rows: kuRows } = await client.query(
-    `SELECT amt, von, bis FROM kostenuebernahme
+    `SELECT (SELECT bezeichnung FROM amt WHERE id = kostenuebernahme.amt_id) AS amt, von, bis FROM kostenuebernahme
      WHERE klient_id = $1 AND von <= $3 AND (bis IS NULL OR bis >= $2) ORDER BY von`,
     [klientId, v, b]
   );

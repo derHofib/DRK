@@ -96,6 +96,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "zimmer", aktion: "voller-verlauf", scope: "einrichtung" },
   { modul: "zimmer", aktion: "bearbeiten", scope: "einrichtung" },
   { modul: "klienten", aktion: "anonymisieren", scope: "einrichtung" },
+  // Spiegel von Migration 0102: wer anonymisieren darf, verwaltet die Aemter.
+  { modul: "klienten", aktion: "aemter-verwalten", scope: "einrichtung" },
   { modul: "klienten", aktion: "zugang-verwalten", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "anlegen", scope: "einrichtung" },
   { modul: "mitarbeitende", aktion: "standort-zuweisen", scope: "einrichtung" },
@@ -207,4 +209,9 @@ export async function raeumeKontoMitRolleAuf(admin: Client, mandantId: string): 
   await admin.query("DELETE FROM account_typ_recht WHERE mandant_id = $1", [mandantId]);
   await admin.query("DELETE FROM account_typ WHERE mandant_id = $1", [mandantId]);
   await admin.query("ALTER TABLE org_position_besetzung ENABLE TRIGGER org_position_besetzung_vollzugriff_schutz");
+  // Seit Migration 0105 hinterlaesst schon das Anlegen eines Kontos einen
+  // Protokolleintrag und einen Einladungslink -- beide zeigen auf benutzer
+  // und wuerden das abschliessende DELETE FROM benutzer der Specs blockieren.
+  await admin.query("DELETE FROM benutzer_reset_token WHERE mandant_id = $1", [mandantId]);
+  await admin.query("DELETE FROM audit_log WHERE mandant_id = $1", [mandantId]);
 }

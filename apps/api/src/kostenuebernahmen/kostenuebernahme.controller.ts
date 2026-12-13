@@ -1,12 +1,14 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
+import { amtFelder } from "../aemter/amt-zuordnung";
 import { KostenuebernahmeService } from "./kostenuebernahme.service";
 
 const anlegenSchema = z
   .object({
     klientId: z.uuid(),
-    amt: z.string().min(1),
+    // Ohne Amt gilt das der Klient:in (kostenuebernahme.service.ts).
+    ...amtFelder,
     von: z.string().date(),
     // Optional: Kostenuebernahmen werden meist von vornherein fuer einen
     // festen Zeitraum bewilligt, nicht nur unbefristet ab "von" -- siehe
