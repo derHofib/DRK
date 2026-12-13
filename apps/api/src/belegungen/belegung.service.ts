@@ -5,6 +5,7 @@ import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, klientIstArchiviert } from "../common/standort-restriction";
 import { isPgError } from "../common/pg-error";
 import { regelnAnstossen } from "../aufgaben/regel-anstoss";
+import { RechteService } from "../rechte/rechte.service";
 
 // Postgres-Fehlercode fuer eine verletzte EXCLUDE-Constraint. Kein String,
 // der irgendwo geraten ist -- offizieller SQLSTATE-Code, siehe
@@ -72,7 +73,15 @@ export function belegungFehler(err: unknown): unknown {
 
 @Injectable()
 export class BelegungService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly rechte: RechteService
+  ) {}
+
+  /** Ein-, Auszug und ihre Korrekturen haengen alle an zimmer.belegen. */
+  private darfBelegen(): Promise<void> {
+    return this.rechte.verlange("zimmer", "belegen", "Ein- und Auszüge darf nur eintragen, wer Zimmer belegen darf.");
+  }
 
   /**
    * Kein Kapazitaets-/Ueberlappungs-Check im Anwendungscode -- der waere
@@ -86,6 +95,7 @@ export class BelegungService {
    * unerwarteten Fehler gehoert.
    */
   async einziehen(input: { zimmerId: string; klientId: string; einzug: string }): Promise<BelegungDto> {
+    await this.darfBelegen();
     const { mandantId, benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
@@ -103,6 +113,7 @@ export class BelegungService {
   }
 
   async ausziehen(id: string, auszug: string): Promise<BelegungDto> {
+    await this.darfBelegen();
     const { benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
@@ -152,6 +163,7 @@ export class BelegungService {
    * Tagesgeschaeft, siehe Kommentar in zimmer.service.ts).
    */
   async bearbeiten(id: string, input: { einzug: string; auszug: string | null }): Promise<BelegungDto> {
+    await this.darfBelegen();
     const { benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {
@@ -208,6 +220,7 @@ export class BelegungService {
    * Regel haette die Planung zurueckgenommen).
    */
   async auszugPlanen(id: string, auszugGeplant: string | null): Promise<BelegungDto> {
+    await this.darfBelegen();
     const { benutzerId } = requireTenantContext();
     try {
       const ergebnis = await this.db.withTenant(async (client) => {

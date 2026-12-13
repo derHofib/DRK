@@ -17,8 +17,8 @@ export interface RechtRegistryEintrag {
   aktion: string;
   /**
    * Sensible Rechte sind eigene Aktionen, nicht in "bearbeiten" versteckt
-   * (Organigramm-Plan): Klientenakte lesen, Kassenbuch buchen/freigeben,
-   * Kostenuebernahme genehmigen. Bei einer Vertretung ist eine sensible
+   * (Organigramm-Plan): Klientenakte lesen, Kassenbuch buchen, Storno
+   * entscheiden. Bei einer Vertretung ist eine sensible
    * Aktion per Default ausgeschlossen (delegation.sensible_rechte_eingeschlossen).
    */
   sensibel?: boolean;
@@ -56,7 +56,11 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
 
   { modul: "kassenbuch", aktion: "ansehen" },
   { modul: "kassenbuch", aktion: "buchen", sensibel: true },
-  { modul: "kassenbuch", aktion: "freigeben", sensibel: true },
+  // "kassenbuch.freigeben" und "kostenuebernahmen.genehmigen" gab es hier bis
+  // Migration 0109. Hinter keinem von beiden stand je eine Funktion -- ein
+  // Schalter, der nichts schaltet, taeuscht im Rechte-Editor Sicherheit vor.
+  // Das Vier-Augen-Prinzip im Kassenbuch tragen storno-entscheiden und
+  // spartopf-freigeben. Kommt ein Freigabeweg dazu, kommt das Recht mit ihm.
   // Heutiges ROLLEN_MIT_STORNO_ENTSCHEIDEN -- die Vier-Augen-Entscheidung
   // ueber einen Stornoantrag, nicht die Buchung selbst.
   { modul: "kassenbuch", aktion: "storno-entscheiden", sensibel: true },
@@ -69,7 +73,6 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
 
   { modul: "kostenuebernahmen", aktion: "ansehen" },
   { modul: "kostenuebernahmen", aktion: "anlegen" },
-  { modul: "kostenuebernahmen", aktion: "genehmigen", sensibel: true },
 
   { modul: "mitarbeitende", aktion: "ansehen" },
   { modul: "mitarbeitende", aktion: "anlegen" },

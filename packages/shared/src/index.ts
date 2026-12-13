@@ -7453,7 +7453,8 @@ const r = (
     ? { modul, aktion, bezeichnung, erklaerung, stufe, ohneWirkung }
     : { modul, aktion, bezeichnung, erklaerung, stufe };
 };
-const OHNE = true as const;
+// Fuer ein Recht, hinter dem (noch) keine Pruefung steht: r(..., true). Seit
+// 0109 gibt es keins mehr; der Katalogtest meldet ein neues sofort.
 
 export const RECHTE_KATALOG: readonly RechteKategorie[] = [
   {
@@ -7466,9 +7467,9 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Stammdaten und Akte der betreuten Menschen",
         rechte: [
           r("klienten.ansehen", "Klient:innen in der Suche finden", "Zeigt Klient:innen in der Suche oben. Welche Akten jemand öffnen kann, regelt die Standort-Zuordnung.", "ansehen"),
-          r("klienten.lesen-akte", "Akte lesen", "Ganze Akte mit Stammdaten, Dokumenten und Berichten.", "mitarbeiten", OHNE),
-          r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein noch fehlendes Amt in die Ämterliste aufnehmen.", "mitarbeiten"),
-          r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Angaben zur Person und zur Betreuung.", "mitarbeiten"),
+          r("klienten.lesen-akte", "Akte lesen", "Öffnet die Akte mit Stammdaten, Dokumenten und Berichten, auch den Aktenauszug als PDF.", "mitarbeiten"),
+          r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein fehlendes Amt in die Ämterliste aufnehmen. Einzug und Kostenübernahme im selben Schritt brauchen ihre eigenen Rechte.", "mitarbeiten"),
+          r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Stammdaten, Kontakte, Amt und Aktenzeichen.", "mitarbeiten"),
           r("klienten.aemter-verwalten", "Ämterliste pflegen", "Benennt Ämter um und führt doppelte Schreibweisen zusammen. Das wirkt auf alle Akten mit diesem Amt.", "verwalten"),
           r("klienten.vorlagen-verwalten", "Aufnahme-Vorlagen pflegen", "Legt Vorlagen an, die beim Anlegen einer Klient:in Einrichtung, Amt und Betreuung vorbelegen und Formulare anheften.", "verwalten"),
           r("klienten.archivieren", "Archivieren", "Beendet die Betreuung in der App und holt Akten aus dem Archiv zurück. Die Akte bleibt bis zur Löschfrist lesbar.", "verwalten"),
@@ -7493,7 +7494,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         titel: "Anwärter:innen",
         beschreibung: "Anfragen für einen Platz",
         rechte: [
-          r("anwaerter.ansehen", "Anwärter:innen sehen", "Sieht die Liste der Anfragen.", "ansehen", OHNE),
+          r("anwaerter.ansehen", "Anwärter:innen sehen", "Sieht die Warteliste und trägt Anfragen ein oder ändert sie. Annehmen und Ablehnen ist ein eigenes Recht.", "ansehen"),
           r("anwaerter.entscheiden", "Aufnehmen oder ablehnen", "Entscheidet über eine Anfrage.", "verwalten"),
         ],
       },
@@ -7509,7 +7510,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Tägliche Berichte je Klient:in",
         rechte: [
           r("tagesberichte.ansehen", "Tagesberichte in Übersichten", "Zeigt Tagesberichte auf der Startseite und im Akten-Export.", "ansehen"),
-          r("tagesberichte.anlegen", "Tagesberichte schreiben", "Schreibt neue Berichte.", "mitarbeiten", OHNE),
+          r("tagesberichte.anlegen", "Tagesberichte schreiben", "Schreibt Berichte, korrigiert eigene, hängt Fotos und Schlagworte an.", "mitarbeiten"),
         ],
       },
       {
@@ -7536,7 +7537,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Zimmer, Einzug und Auszug",
         rechte: [
           r("zimmer.ansehen", "Zimmer in der Suche finden", "Zeigt Zimmer in der Suche oben. Die Zimmerliste richtet sich nach der Standort-Zuordnung.", "ansehen"),
-          r("zimmer.belegen", "Ein- und Auszug eintragen", "Belegt ein Zimmer oder beendet die Belegung.", "mitarbeiten", OHNE),
+          r("zimmer.belegen", "Ein- und Auszug eintragen", "Trägt Einzug, Auszug und geplanten Auszug ein und korrigiert sie.", "mitarbeiten"),
           r("zimmer.bearbeiten", "Zimmer anlegen und ändern", "Legt Zimmer an, ändert sie und nimmt sie außer Betrieb.", "verwalten"),
           r("zimmer.voller-verlauf", "Volle Namen im Belegungsverlauf", "Ohne dieses Recht zeigt der Verlauf früherer Belegungen nur Initialen.", "besonders"),
           r("zimmer.kapazitaet-entscheiden", "Kapazitätsänderung bestätigen", "Bestätigt als zweite Person, wenn sich die Platzzahl eines Zimmers ändert.", "besonders"),
@@ -7547,7 +7548,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         titel: "Standorte",
         beschreibung: "Einrichtungen und ihr Steckbrief",
         rechte: [
-          r("standorte.ansehen", "Standorte sehen", "Sieht die Einrichtungen und ihren Steckbrief.", "ansehen", OHNE),
+          r("standorte.ansehen", "Standorte sehen", "Öffnet die Seite einer Einrichtung und ihren Steckbrief. Zur Auswahl in Listen stehen Einrichtungen allen zur Verfügung.", "ansehen"),
           r("standorte.bearbeiten", "Steckbrief pflegen", "Ändert Angaben und Raumplan einer Einrichtung.", "verwalten"),
           r("standorte.anlegen", "Standorte anlegen", "Legt eine neue Einrichtung an.", "verwalten"),
           r("standorte.vereinbarungen", "Vereinbarungen und Vergütung", "Sieht und pflegt Vereinbarungen mit Kostenträgern samt Vergütungssätzen.", "besonders"),
@@ -7567,7 +7568,6 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("kassenbuch.ansehen", "Kassenbuch in Übersichten", "Zeigt Belege in der Suche, das HZL der Woche auf der Startseite und das Kassenbuch im Akten-Export.", "ansehen"),
           r("kassenbuch.buchen", "Buchen", "Trägt Ein- und Auszahlungen ein. Eine Buchung lässt sich nicht löschen, nur stornieren.", "mitarbeiten"),
           r("kassenbuch.typen-verwalten", "Buchungsarten pflegen", "Legt Buchungsarten, Regeln und Hauskonten an und ändert sie.", "verwalten"),
-          r("kassenbuch.freigeben", "Buchungen freigeben", "Gibt Buchungen frei, die eine zweite Person bestätigen muss.", "besonders", OHNE),
           r("kassenbuch.storno-entscheiden", "Storno entscheiden", "Entscheidet als zweite Person über einen Stornoantrag.", "besonders"),
           r("kassenbuch.spartopf-freigeben", "Spartopf-Auszahlung freigeben", "Gibt als zweite Person eine Auszahlung aus dem Spartopf frei.", "besonders"),
           r("kassenbuch.startwert", "Startwert und Import", "Setzt den Anfangsbestand und übernimmt Buchungen aus dem Vorsystem.", "besonders"),
@@ -7579,8 +7579,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Zusagen der Ämter",
         rechte: [
           r("kostenuebernahmen.ansehen", "Kostenübernahmen sehen", "Sieht Zusagen mit Amt und Laufzeit, in der Akte, auf der Startseite und im Export.", "ansehen"),
-          r("kostenuebernahmen.anlegen", "Kostenübernahmen eintragen", "Trägt eine neue Zusage ein.", "mitarbeiten", OHNE),
-          r("kostenuebernahmen.genehmigen", "Kostenübernahmen genehmigen", "Bestätigt eine eingetragene Zusage.", "besonders", OHNE),
+          r("kostenuebernahmen.anlegen", "Kostenübernahmen eintragen", "Trägt eine Zusage des Amts ein und beendet sie.", "mitarbeiten"),
         ],
       },
       {
@@ -7613,7 +7612,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Aufgaben, Topf und Regeln",
         rechte: [
           r("aufgaben.ansehen", "Aufgaben ohne Zuständige sehen", "Zeigt auf der Startseite Aufgaben, die noch niemand übernommen hat. Eigene Aufgaben sieht jede:r immer.", "ansehen"),
-          r("aufgaben.bearbeiten", "Aufgaben anlegen und erledigen", "Legt Aufgaben an und erledigt sie.", "mitarbeiten", OHNE),
+          r("aufgaben.bearbeiten", "Aufgaben anlegen und erledigen", "Legt Aufgaben an, übernimmt sie aus dem Topf und hakt sie ab. Wessen Aufgaben, regelt „Aufgaben koordinieren“.", "mitarbeiten"),
           r("aufgaben.koordinieren", "Fremde Aufgaben steuern", "Ändert, erledigt oder löscht Aufgaben anderer und sieht Aufgaben je Person.", "verwalten"),
           r("aufgaben.regeln-verwalten", "Aufgabenregeln pflegen", "Legt Regeln an, die für viele Menschen automatisch Aufgaben erzeugen.", "verwalten"),
         ],
@@ -7687,7 +7686,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         titel: "Nachrichten",
         beschreibung: "Chat im Team",
         rechte: [
-          r("chat.kanal-zugriff", "Nachrichten nutzen", "Schreibt und liest in den eigenen Kanälen. Fremde Nachrichten kann niemand mitlesen, auch die Leitung nicht.", "mitarbeiten", OHNE),
+          r("chat.kanal-zugriff", "Nachrichten nutzen", "Ohne dieses Recht ist der Chat für das Konto ausgeschaltet. Fremde Nachrichten kann niemand mitlesen, auch die Leitung nicht.", "mitarbeiten"),
         ],
       },
     ],

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UseGuards,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { Throttle } from "@nestjs/throttler";
@@ -10,6 +10,7 @@ import { erkenneBildTyp } from "../common/datei";
 import { leseRohKoerper } from "../common/roh-koerper";
 import { requireTenantContext } from "../common/tenant-context";
 import { ChatAnfrageService } from "./chat-anfrage.service";
+import { ChatZugangGuard } from "./chat-zugang.guard";
 import { ChatEreignisService } from "./chat-ereignis.service";
 import { ChatNachrichtService } from "./chat-nachricht.service";
 import { ChatService } from "./chat.service";
@@ -29,7 +30,10 @@ const id = () => new ParseUUIDPipe({ errorHttpStatusCode: HttpStatus.NOT_FOUND }
  * stehen VOR den ":id"-Routen, sonst frisst ":id" sie (GET /chat/anfragen
  * wuerde als Chat-ID "anfragen" enden).
  */
+// Reihenfolge zaehlt: der obere Decorator wird zuletzt angewendet, seine
+// Guards laufen also NACH TeilnehmerGuard, der request.teilnehmer setzt.
 @Controller("chat")
+@UseGuards(ChatZugangGuard)
 @TeilnehmerAuthenticated()
 export class ChatController {
   constructor(

@@ -136,7 +136,7 @@ export class KlientController {
 
   @Get(":id")
   async eines(@Param("id") id: string) {
-    return this.klienten.findeEinen(id);
+    return this.klienten.akteLesen(id);
   }
 
   @Patch(":id/zuordnung")

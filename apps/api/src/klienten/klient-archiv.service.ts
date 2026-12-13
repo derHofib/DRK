@@ -107,6 +107,8 @@ export class KlientArchivService {
     klientId: string,
     archivId: string
   ): Promise<{ pdf: Buffer; hash: string; dateiname: string } | null> {
+    // Der Aktenauszug ist die Akte als PDF -- dasselbe Recht wie beim Oeffnen.
+    await this.rechte.verlange("klienten", "lesen-akte", "Den Aktenauszug darf nur laden, wer Akten lesen darf.");
     const { benutzerId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ pdf: Buffer; pdf_hash: string; vorname: string; nachname: string }>(

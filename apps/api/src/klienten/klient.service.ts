@@ -176,6 +176,17 @@ export class KlientService {
     /** Aufnahme-Vorlage: deren Formulare hängen danach als Entwurf an der Akte. */
     vorlageId?: string;
   }) {
+    // Rechte vor withTenant: hatRecht() oeffnet eine eigene Verbindung. Einzug
+    // und Kostenuebernahme im selben Schritt brauchen dieselben Rechte wie
+    // einzeln (belegung.service.ts, kostenuebernahme.service.ts) -- sonst
+    // waere der Dialog ein Umweg darum herum.
+    await this.rechte.verlange("klienten", "anlegen", "Neue Klient:innen darf nur anlegen, wer das Recht dazu hat.");
+    if (input.einzug) {
+      await this.rechte.verlange("zimmer", "belegen", "Den Einzug darf nur eintragen, wer Zimmer belegen darf.");
+      if (input.einzug.kostenuebernahme) {
+        await this.rechte.verlange("kostenuebernahmen", "anlegen", "Die Kostenübernahme darf nur eintragen, wer Kostenübernahmen anlegen darf.");
+      }
+    }
     const { mandantId, benutzerId } = requireTenantContext();
     const ctx = { mandantId, benutzerId };
     let ergebnis;
@@ -264,6 +275,17 @@ export class KlientService {
     // Aufgabenregeln (Auslöser Einzug, Bezugsbetreuung) sofort, nicht erst im stuendlichen Lauf.
     if (input.einzug || input.bezugsbetreuerId) await regelnAnstossen(this.db);
     return ergebnis;
+  }
+
+  /**
+   * GET /klienten/:id -- das Oeffnen der Akte. Das Recht steht hier und nicht
+   * in findeEinen(), weil Aktionen wie Archivieren oder Anonymisieren danach
+   * ebenfalls die Akte zurueckgeben; wer nur archivieren darf, soll nicht
+   * nach erledigter Aktion ein 403 sehen.
+   */
+  async akteLesen(id: string): Promise<KlientDetail> {
+    await this.rechte.verlange("klienten", "lesen-akte", "Die Akte darf nur öffnen, wer Akten lesen darf.");
+    return this.findeEinen(id);
   }
 
   async findeEinen(id: string): Promise<KlientDetail> {

@@ -600,6 +600,9 @@ export function abonniereChatEreignisse(onEreignis: (e: ChatEreignis) => void): 
           sitzungBeenden();
           return;
         }
+        // 403: der Chat ist fuer dieses Konto ausgeschaltet (chat.kanal-zugriff).
+        // Nicht weiter anklopfen -- das aendert sich erst mit einer neuen Sitzung.
+        if (res.status === 403) return;
         if (!res.ok || !res.body) throw new Error(`Stream abgelehnt (${res.status})`);
         wartezeit = SSE_BACKOFF_START_MS;
         if (schonVerbunden) onEreignis({ chatId: null, art: "resync" });
