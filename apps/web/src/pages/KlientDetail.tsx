@@ -339,7 +339,7 @@ export function KlientDetail({
               {[
                 klient.geburtsdatum ? `${alterIn(klient.geburtsdatum)} J.` : null,
                 klient.aktuellesZimmer
-                  ? `Zimmer ${klient.aktuellesZimmer.nummer}, ${klient.aktuellesZimmer.standortName}`
+                  ? `${klient.aktuellesZimmer.nummer}, ${klient.aktuellesZimmer.standortName}`
                   : "Kein Zimmer",
                 klient.stammdaten?.bezugsbetreuerName ? `Bezug: ${klient.stammdaten.bezugsbetreuerName}` : null,
               ]

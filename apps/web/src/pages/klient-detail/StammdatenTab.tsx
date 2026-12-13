@@ -259,7 +259,7 @@ export function StammdatenTab({ klient, onGeaendert }: { klient: KlientDetailDto
               <span key={w.eintragId} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <span className="zv-pill zv-pill-info">
                   <IWarteliste />
-                  {w.standortName} · Zimmer {w.zimmerNummer}
+                  {w.standortName} · {w.zimmerNummer}
                 </span>
                 <button className="zv-link-btn" onClick={() => wartelisteEntfernen(w.zimmerId, w.eintragId)}>
                   <ILoeschen />

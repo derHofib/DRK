@@ -924,6 +924,32 @@ export const ZIMMER_ART_LABEL: Record<ZimmerArt, string> = {
   wohnung: "Wohnung",
 };
 
+/** Hoechstens so viele Zimmer in einer Serie -- ein Haus, kein Tippfehler mit 10.000 Zimmern. */
+export const ZIMMER_SERIE_MAX = 50;
+
+/**
+ * Beschriftungen einer Zimmer-Serie. Die Beschriftung ist frei (Wunsch
+ * 13.12.2026: "0.001" = Zimmer 1 im Erdgeschoss), also zaehlt nur die
+ * Ziffernfolge am Ende hoch; alles davor bleibt stehen, und die Stellenzahl
+ * von "von" bleibt erhalten ("0.009" -> "0.010", nicht "0.10").
+ * Gemeinsam fuer Vorschau im Dialog und Anlage in der API, damit beide
+ * dieselben Nummern meinen.
+ */
+export function zimmerSerieNummern(von: string, bis: string): { nummern: string[] } | { fehler: string } {
+  const a = /^(.*?)(\d+)$/.exec(von.trim());
+  const b = /^(.*?)(\d+)$/.exec(bis.trim());
+  if (!a || !b) return { fehler: "„von“ und „bis“ müssen auf eine Zahl enden, z. B. 101 bis 112 oder 0.001 bis 0.012." };
+  if (a[1] !== b[1]) return { fehler: `„von“ und „bis“ brauchen denselben Anfang (${a[1] || "ohne"} / ${b[1] || "ohne"}).` };
+  const start = Number(a[2]);
+  const ende = Number(b[2]);
+  if (ende < start) return { fehler: "„bis“ darf nicht kleiner als „von“ sein." };
+  if (ende - start + 1 > ZIMMER_SERIE_MAX) return { fehler: `Höchstens ${ZIMMER_SERIE_MAX} Zimmer auf einmal.` };
+  const stellen = a[2].length;
+  const nummern: string[] = [];
+  for (let n = start; n <= ende; n++) nummern.push(a[1] + String(n).padStart(stellen, "0"));
+  return { nummern };
+}
+
 export type ZimmerInventarZustand = "neu" | "gut" | "gebraucht" | "beschaedigt";
 export const ZIMMER_INVENTAR_ZUSTAND_LABEL: Record<ZimmerInventarZustand, string> = {
   neu: "Neu",
@@ -1076,8 +1102,9 @@ export interface ZimmerAnlegenEingabe extends ZimmerAngabenEingabe {
 
 export interface ZimmerSerieEingabe extends ZimmerAngabenEingabe {
   standortId: string;
-  von: number;
-  bis: number;
+  /** Erste und letzte Beschriftung, z. B. "101"/"112" oder "0.001"/"0.012". */
+  von: string;
+  bis: string;
   etage?: string;
   kapazitaet?: number;
   inventar?: ZimmerInventarEingabe[];

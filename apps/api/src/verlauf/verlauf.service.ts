@@ -192,10 +192,10 @@ export class VerlaufService {
       const heute = await heuteDatum(client);
       for (const b of belegungen) {
         if (b.einzug <= heute && b.einzug >= von && b.einzug <= bis) {
-          zeilen.push(ganztag(`belegung:${b.id}:einzug`, "belegung", b.einzug, `Einzug in Zimmer ${b.nummer}, ${b.standort}`));
+          zeilen.push(ganztag(`belegung:${b.id}:einzug`, "belegung", b.einzug, `Einzug: ${b.nummer}, ${b.standort}`));
         }
         if (b.auszug && b.auszug <= heute && b.auszug >= von && b.auszug <= bis) {
-          zeilen.push(ganztag(`belegung:${b.id}:auszug`, "belegung", b.auszug, `Auszug aus Zimmer ${b.nummer}, ${b.standort}`));
+          zeilen.push(ganztag(`belegung:${b.id}:auszug`, "belegung", b.auszug, `Auszug: ${b.nummer}, ${b.standort}`));
         }
       }
 

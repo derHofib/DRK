@@ -102,7 +102,7 @@ describe("Kassenbuch: Zeitraum und Salden", () => {
     // daten moeglich, unabhaengig von Monatsabschluss und HZL-Regeln.
     const typId = (
       await admin.query<{ id: string }>(
-        "SELECT id FROM kassenbuchung_typ WHERE mandant_id = $1 AND NOT ist_hzl AND aktiv LIMIT 1",
+        "SELECT id FROM kassenbuchung_typ WHERE mandant_id = $1 AND NOT ist_hzl AND aktiv AND spartopf IS NULL AND hauskonto_art_id IS NULL ORDER BY bezeichnung LIMIT 1",
         [mandantId]
       )
     ).rows[0].id;

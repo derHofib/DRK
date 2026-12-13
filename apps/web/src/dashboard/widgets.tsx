@@ -594,7 +594,7 @@ function ZuErledigenWidget({ w, titel, zeile, k, d }: PD) {
         schluessel: `bericht:${b.klientId}`,
         art: "Bericht",
         titel: `Tagesbericht fehlt: ${b.klientName}`,
-        meta: `${b.standortName}, Zimmer ${b.zimmerNummer} · ${
+        meta: `${b.standortName}, ${b.zimmerNummer} · ${
           b.tageSeitLetztem === null ? "noch nie ein Bericht" : `letzter vor ${b.tageSeitLetztem} ${b.tageSeitLetztem === 1 ? "Tag" : "Tagen"}`
         }`,
         // Der Bericht ist taeglich faellig; wer seit N Tagen keinen hat, ist N Tage ueber.
@@ -779,7 +779,7 @@ function OhneTagesberichtWidget({ w, titel, zeile, k, d }: PD) {
                 <span className="zv-todo-titel">{b.klientName}</span>
                 {w.groesse === "L" && (
                   <span className="zv-todo-meta">
-                    {b.standortName}, Zimmer {b.zimmerNummer}
+                    {b.standortName}, {b.zimmerNummer}
                   </span>
                 )}
               </span>
@@ -893,7 +893,7 @@ function KostenuebernahmenWidget({ w, titel, zeile, k, d }: PD) {
             <span>Läuft bis</span>
           </div>
           {sichtbar.map((e) => {
-            const zimmer = e.zimmerNummer ? `Zimmer ${e.zimmerNummer}` : "ohne Zimmer";
+            const zimmer = e.zimmerNummer ?? "ohne Zimmer";
             return (
               <div
                 key={e.klientId}

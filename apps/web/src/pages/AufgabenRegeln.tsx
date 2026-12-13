@@ -267,7 +267,7 @@ const LEER_PROBE: Record<AufgabeAusloeserArt, string> = {
 const TREFFER_DATUM: Record<AufgabeAusloeserArt, string> = { frist: "Datum", ereignis: "am", ueberwachung: "seit", zeitplan: "Termin" };
 
 function trefferName(f: AufgabeRegelProbeDto["faelle"][number]): string {
-  return f.klientName ?? f.personName ?? (f.zimmerNummer ? `Zimmer ${f.zimmerNummer}` : null) ?? f.standortName ?? "Ohne Bezug";
+  return f.klientName ?? f.personName ?? f.zimmerNummer ?? f.standortName ?? "Ohne Bezug";
 }
 
 function RegelEditor({

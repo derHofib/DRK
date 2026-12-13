@@ -72,7 +72,7 @@ export function aufgabeOrtText(a: {
     case "raum":
       return `${a.standortName} · ${a.raumName}`;
     case "zimmer":
-      return `${a.standortName} · Zimmer ${a.zimmerNummer}`;
+      return `${a.standortName} · ${a.zimmerNummer}`;
     default:
       return "Persönlich";
   }

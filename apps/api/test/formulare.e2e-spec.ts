@@ -382,7 +382,7 @@ describe("Formulare: Entwicklung, Standorte, Anheften", () => {
       expect(f).toMatchObject({ modus: "automatisch", pflicht: true });
       // Vorbelegung fuer das Fenster des Tagesberichts, ohne einen Entwurf anzulegen.
       expect(f.anzeige.klient_name).toBe("Mira Lindenweg");
-      expect(f.werte.wohnung).toMatch(/^Haus Lindenweg, Zimmer/);
+      expect(f.werte.wohnung).toMatch(/^Haus Lindenweg, Z-/);
       expect(await angebotIds(klientSued, "tagesbericht")).not.toContain(formularId);
     });
 
@@ -423,7 +423,7 @@ describe("Formulare: Entwicklung, Standorte, Anheften", () => {
 
       const p = await als(betreuerA).get(`/protokolle/${res.body.protokolle[0].id}`);
       expect(p.body).toMatchObject({ abgeschlossen: true, tagesberichtId: res.body.id, bezugsdatum: "2026-11-01", versionNummer: 2 });
-      expect(p.body.werte.wohnung).toMatch(/^Haus Lindenweg, Zimmer/);
+      expect(p.body.werte.wohnung).toMatch(/^Haus Lindenweg, Z-/);
       expect(p.body.quellen.wohnung).toBe("festgehalten");
     });
 

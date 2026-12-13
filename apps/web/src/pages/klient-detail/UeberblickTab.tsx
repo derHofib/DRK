@@ -142,7 +142,7 @@ export function UeberblickTab({
     achtung.push({
       schluessel: "auszug",
       titel: "Auszug geplant",
-      meta: `am ${formatDatum(klient.aktuellesZimmer.auszug)} aus Zimmer ${klient.aktuellesZimmer.nummer}`,
+      meta: `am ${formatDatum(klient.aktuellesZimmer.auszug)} aus ${klient.aktuellesZimmer.nummer}`,
     });
   }
   for (const w of verlauf?.wiedervorlagen ?? []) {

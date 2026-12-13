@@ -211,7 +211,7 @@ function KlientenListe({ klienten, onKlientOeffnen }: { klienten: ZustaendigKlie
     <>
       <ul className="zv-ma-liste">
         {klienten.sichtbar.map((k) => {
-          const ort = [k.standortName, k.zimmerNummer ? `Zimmer ${k.zimmerNummer}` : null].filter(Boolean).join(" · ") || "Zurzeit ohne Zimmer";
+          const ort = [k.standortName, k.zimmerNummer].filter(Boolean).join(" · ") || "Zurzeit ohne Zimmer";
           const inhalt = (
             <>
               <span className="zv-ma-zeile-text">

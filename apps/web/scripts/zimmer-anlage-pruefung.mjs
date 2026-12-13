@@ -155,7 +155,7 @@ async function abschnittOeffnen(dialog, text) {
   await abschnittOeffnen(dialog, "Hinweise");
   await dialog.locator("#zf-hinweise").fill("Fenster klemmt im Winter.");
   const klartext = (await dialog.locator("[data-testid=zimmer-neu-klartext]").textContent()) ?? "";
-  pruefe(klartext.includes("Zimmer 105") && klartext.includes("Haus am Park") && klartext.includes("2 Merkmale") && klartext.includes("2 Gegenstände"), `Klartext nennt Nummer, Standort, Merkmale, Inventar („${klartext.trim()}“)`);
+  pruefe(klartext.includes("105 (Zimmer)") && klartext.includes("Haus am Park") && klartext.includes("2 Merkmale") && klartext.includes("2 Gegenstände"), `Klartext nennt Nummer, Standort, Merkmale, Inventar („${klartext.trim()}“)`);
   const u1 = await ueberlauf(page, ".zv-modal");
   pruefe(u1 === null, `Dialog 1440 Classic: kein Überlauf (${u1})`);
   await bild(page, "umgesetzt-2-dialog-ausgefuellt-classic-hell", true);

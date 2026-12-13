@@ -99,7 +99,7 @@ const ueberlauf = (page, sel) =>
   // Wechsel auf ein anderes Zimmer, ohne zu schließen
   await karte(page, "0.03").click();
   await page.waitForTimeout(600);
-  pruefe((await panel(page).locator("h2").first().innerText()).includes("Zimmer 0.03"), "Klick auf zweite Karte wechselt den Inhalt");
+  pruefe((await panel(page).locator("h2").first().innerText()).includes("0.03"), "Klick auf zweite Karte wechselt den Inhalt");
   pruefe((await zeilen.count()) === 2, "Zimmer 0.03: wieder Ansicht Offen mit 2 Aufgaben");
 
   // Anlegen über den Kopf-Knopf
@@ -115,11 +115,11 @@ const ueberlauf = (page, sel) =>
   await page.waitForTimeout(600);
   await panel(page).getByRole("button", { name: "Akte" }).first().click();
   await page.waitForTimeout(1200);
-  const zurueck = panel(page).getByRole("button", { name: "Zurück zu Zimmer 1.02" });
-  pruefe(await zurueck.isVisible(), "Akte öffnet im Panel mit „Zurück zu Zimmer 1.02“");
+  const zurueck = panel(page).getByRole("button", { name: "Zurück zu 1.02" });
+  pruefe(await zurueck.isVisible(), "Akte öffnet im Panel mit „Zurück zu 1.02“");
   await zurueck.click();
   await page.waitForTimeout(500);
-  pruefe((await panel(page).locator("h2").first().innerText()).includes("Zimmer 1.02"), "Zurück führt zum Zimmer");
+  pruefe((await panel(page).locator("h2").first().innerText()).includes("1.02"), "Zurück führt zum Zimmer");
 
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);

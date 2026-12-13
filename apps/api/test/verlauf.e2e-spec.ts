@@ -209,7 +209,7 @@ describe("Verlauf (klient_eintrag)", () => {
     const zeiten = res.body.zeilen.map((z: { zeitpunkt: string }) => z.zeitpunkt);
     expect([...zeiten].sort().reverse()).toEqual(zeiten);
     const einzug = res.body.zeilen.find((z: { schluessel: string }) => z.schluessel.endsWith(":einzug"));
-    expect(einzug).toMatchObject({ titel: "Einzug in Zimmer 101, S1", ganztaegig: true });
+    expect(einzug).toMatchObject({ titel: "Einzug: 101, S1", ganztaegig: true });
     const herkunft = res.body.wiedervorlagen.map((w: { herkunft: string }) => w.herkunft).sort();
     expect(herkunft).toEqual(["aufgabe", "entscheidung"]);
   });
