@@ -105,3 +105,28 @@ export function profilbildAufbereiten(inhalt: Buffer): Promise<Buffer> {
   warteschlange = lauf.catch(() => undefined);
   return lauf;
 }
+
+/** Laengste Kante eines gespeicherten Zimmerfotos: scharf genug fuer die Grossansicht, klein genug fuer die Datenbank. */
+export const ZIMMERFOTO_KANTE = 1600;
+
+/**
+ * Wie profilbildAufbereiten(), aber ohne Zuschnitt: ein Zimmerfoto zeigt den
+ * ganzen Raum. IMMER neu kodiert -- das entfernt GPS-Position, Geraet und
+ * Aufnahmezeit (migrations/0111, zimmer_foto). Ein Original wird nie
+ * gespeichert.
+ */
+export function zimmerFotoAufbereiten(inhalt: Buffer): Promise<Buffer> {
+  const lauf = warteschlange.then(async () => {
+    try {
+      return await sharp(inhalt, { limitInputPixels: MAX_PROFILBILD_EINGABE_PIXEL })
+        .rotate()
+        .resize({ width: ZIMMERFOTO_KANTE, height: ZIMMERFOTO_KANTE, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException("Das Foto konnte nicht verarbeitet werden. Ist die Datei beschädigt oder zu groß?");
+    }
+  });
+  warteschlange = lauf.catch(() => undefined);
+  return lauf;
+}

@@ -176,6 +176,20 @@ import type {
   SucheErgebnisDto,
   SucheGruppe,
   ZimmerListEintragDto,
+  ZimmerAktualisierenEingabe,
+  ZimmerAnlegenEingabe,
+  ZimmerFotoDto,
+  ZimmerInventarDto,
+  ZimmerInventarEingabe,
+  ZimmerMerkmalDto,
+  ZimmerMieteEingabe,
+  ZimmerNummerTrefferDto,
+  ZimmerSerieEingabe,
+  ZimmerSerieErgebnisDto,
+  ZimmerSteckbriefDto,
+  ZimmerZaehlerDto,
+  ZimmerZaehlerEingabe,
+  ZimmerZaehlerstandAnlass,
   StandortAenderungDto,
   StandortAngebotsform,
   StandortListenEintragDto,
@@ -391,6 +405,24 @@ async function profilbildHochladen(path: string, datei: File): Promise<{ version
   const token = getToken();
   const res = await fetch(`/api${path}`, {
     method: "PUT",
+    headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: datei,
+  });
+  if (res.status === 401 && token) sitzungBeenden();
+  if (!res.ok) {
+    if (res.status === 413) throw new Error("Das Foto ist zu groß (maximal 15 MB).");
+    const body = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(body.message ?? `Hochladen fehlgeschlagen (${res.status})`);
+  }
+  return res.json();
+}
+
+// Zimmerfoto (migrations/0111): roher Body wie beim Profilbild.
+async function zimmerFotoHochladen(zimmerId: string, datei: File, beschriftung: string | null): Promise<ZimmerFotoDto[]> {
+  const token = getToken();
+  const q = beschriftung ? `?beschriftung=${encodeURIComponent(beschriftung)}` : "";
+  const res = await fetch(`/api/zimmer/${zimmerId}/fotos${q}`, {
+    method: "POST",
     headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: datei,
   });
@@ -920,10 +952,38 @@ export const api = {
     request<StandortVereinbarungDto>(`/standorte/${standortId}/vereinbarungen/${id}/storno`, { method: "POST", body: JSON.stringify({ grund }) }),
 
   zimmerListe: () => request<ZimmerListEintragDto[]>("/zimmer"),
-  zimmerAnlegen: (payload: { standortId: string; nummer: string; etage?: string; kapazitaet?: number; anschrift?: string | null }) =>
+  zimmerAnlegen: (payload: ZimmerAnlegenEingabe) =>
     request<ZimmerListEintragDto>("/zimmer", { method: "POST", body: JSON.stringify(payload) }),
-  zimmerAktualisieren: (id: string, payload: { nummer: string; etage?: string; anschrift?: string | null }) =>
+  zimmerSerie: (payload: ZimmerSerieEingabe) =>
+    request<ZimmerSerieErgebnisDto>("/zimmer/serie", { method: "POST", body: JSON.stringify(payload) }),
+  zimmerNummernPruefen: (standortId: string, nummern: string[]) =>
+    request<ZimmerNummerTrefferDto[]>("/zimmer/pruefen", { method: "POST", body: JSON.stringify({ standortId, nummern }) }),
+  zimmerReaktivieren: (id: string) => request<ZimmerListEintragDto>(`/zimmer/${id}/reaktivieren`, { method: "PATCH" }),
+  zimmerAktualisieren: (id: string, payload: ZimmerAktualisierenEingabe) =>
     request<ZimmerListEintragDto>(`/zimmer/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerSteckbrief: (id: string) => request<ZimmerSteckbriefDto>(`/zimmer/${id}/steckbrief`),
+  zimmerMerkmale: () => request<ZimmerMerkmalDto[]>("/zimmer/merkmale"),
+  zimmerMerkmalAnlegen: (bezeichnung: string) =>
+    request<ZimmerMerkmalDto[]>("/zimmer/merkmale", { method: "POST", body: JSON.stringify({ bezeichnung }) }),
+  zimmerMerkmalAendern: (id: string, payload: { bezeichnung?: string; aktiv?: boolean }) =>
+    request<ZimmerMerkmalDto[]>(`/zimmer/merkmale/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerMerkmaleReihenfolge: (ids: string[]) =>
+    request<ZimmerMerkmalDto[]>("/zimmer/merkmale/reihenfolge", { method: "PUT", body: JSON.stringify({ ids }) }),
+  zimmerMerkmalLoeschen: (id: string) => request<ZimmerMerkmalDto[]>(`/zimmer/merkmale/${id}`, { method: "DELETE" }),
+  zimmerInventarVorschlaege: () => request<string[]>("/zimmer/inventar-vorschlaege"),
+  zimmerInventarHinzufuegen: (id: string, payload: ZimmerInventarEingabe) =>
+    request<ZimmerInventarDto[]>(`/zimmer/${id}/inventar`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerInventarAendern: (id: string, inventarId: string, payload: Partial<ZimmerInventarEingabe> & { ausmustern?: true }) =>
+    request<ZimmerInventarDto[]>(`/zimmer/${id}/inventar/${inventarId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  zimmerZaehlerHinzufuegen: (id: string, payload: ZimmerZaehlerEingabe) =>
+    request<ZimmerZaehlerDto[]>(`/zimmer/${id}/zaehler`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerZaehlerstandErfassen: (id: string, zaehlerId: string, payload: { stand: number; abgelesenAm: string; anlass: ZimmerZaehlerstandAnlass; bemerkung?: string | null }) =>
+    request<ZimmerZaehlerDto[]>(`/zimmer/${id}/zaehler/${zaehlerId}/staende`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerMieteErfassen: (id: string, payload: ZimmerMieteEingabe) =>
+    request<ZimmerSteckbriefDto>(`/zimmer/${id}/miete`, { method: "POST", body: JSON.stringify(payload) }),
+  zimmerFotoHochladen,
+  zimmerFotoUrl: (zimmerId: string, fotoId: string, version: string) => blobUrl(`/zimmer/${zimmerId}/fotos/${fotoId}?v=${encodeURIComponent(version)}`),
+  zimmerFotoEntfernen: (zimmerId: string, fotoId: string) => request<ZimmerFotoDto[]>(`/zimmer/${zimmerId}/fotos/${fotoId}`, { method: "DELETE" }),
   zimmerDeaktivieren: (id: string) => request<ZimmerListEintragDto>(`/zimmer/${id}/deaktivieren`, { method: "PATCH" }),
   zimmerKapazitaetAendern: (id: string, neueKapazitaet: number) =>
     request<ZimmerListEintragDto>(`/zimmer/${id}/kapazitaet`, {
