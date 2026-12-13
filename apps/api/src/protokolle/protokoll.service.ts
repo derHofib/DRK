@@ -1528,3 +1528,31 @@ function strukturFehler(def: unknown): string | null {
   };
   return pruefe((def as FormularDefinition).bausteine, 0);
 }
+
+/**
+ * Entwurf eines Formulars an einer Klient:in -- für Aufnahme-Vorlagen
+ * (migrations/0103), innerhalb der Transaktion, die die Klient:in anlegt.
+ * Dieselbe Angebotsprüfung und Vorbelegung wie ProtokollService.anlegen();
+ * die Rechteprüfung (protokolle.ausfuellen) macht der Aufrufer. Liefert
+ * false, wenn das Formular der Klient:in (noch) nicht angeboten wird, etwa
+ * weil es nur für eine Einrichtung gilt und der Einzug in der Zukunft liegt.
+ */
+export async function formularEntwurfAnheften(
+  client: PoolClient,
+  ctx: { mandantId: string; benutzerId: string },
+  klientId: string,
+  formularId: string
+): Promise<boolean> {
+  const angebot = (await ladeAngebot(client, klientId, null)).find((a) => a.id === formularId);
+  if (!angebot) return false;
+  const quellen = await ladeQuellen(client, klientId, ctx.benutzerId);
+  const vb = vorbelegung(angebot.definition, quellen);
+  const ins = await client.query<{ id: string }>(
+    `INSERT INTO protokoll (mandant_id, formular_version_id, klient_id, autor_id, bezugsdatum)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [ctx.mandantId, angebot.versionId, klientId, ctx.benutzerId, bezugsdatumAus(angebot.definition, vb.werte)]
+  );
+  const { werte } = werteAus(angebot.definition, vb.werte);
+  await schreibeWerte(client, ctx.mandantId, ins.rows[0].id, angebot.definition, werte, vb.quellen);
+  return true;
+}

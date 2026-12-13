@@ -5,8 +5,9 @@ import { Hauskonten } from "./Hauskonten";
 import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
 import { AemterVerwaltung } from "./AemterVerwaltung";
+import { AufnahmeVorlagen } from "./AufnahmeVorlagen";
 
-type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter";
+type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter" | "aufnahmevorlagen";
 
 interface ListenEintrag {
   wert: Liste;
@@ -38,6 +39,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
       : []),
     { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
     { wert: "aemter", label: "Ämter", gruppe: "Klient:innen" },
+    { wert: "aufnahmevorlagen", label: "Aufnahme-Vorlagen", gruppe: "Klient:innen" },
   ];
   const [gewaehlt, setGewaehlt] = useState<Liste | null>(null);
   const aktiv = listen.find((l) => l.wert === gewaehlt) ?? listen[0];
@@ -82,6 +84,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
         {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}
         {aktiv.wert === "leistungsarten" && <LeistungsartenVerwaltung darf={!!rechte?.stunden} />}
         {aktiv.wert === "aemter" && <AemterVerwaltung darf={!!rechte?.aemter} />}
+        {aktiv.wert === "aufnahmevorlagen" && <AufnahmeVorlagen darf={!!rechte?.klientVorlagen} />}
       </section>
     </div>
   );

@@ -7,6 +7,7 @@ import { KlientStammdatenService } from "./klient-stammdaten.service";
 import { KlientArchivService } from "./klient-archiv.service";
 import { KlientZugangService } from "./klient-zugang.service";
 import { AMT_FEHLT, amtFelder, hatAmt } from "../aemter/amt-zuordnung";
+import { KLIENT_VORLAGE_ZUSATZFELDER, type KlientVorlageZusatzfeld } from "@zimmerakte/shared";
 
 const anlegenSchema = z
   .object({
@@ -33,6 +34,10 @@ const anlegenSchema = z
         message: "Die Kostenübernahme muss nach dem Einzug enden.",
       })
       .optional(),
+    zusatz: z
+      .partialRecord(z.enum(Object.keys(KLIENT_VORLAGE_ZUSATZFELDER) as [KlientVorlageZusatzfeld, ...KlientVorlageZusatzfeld[]]), z.string().trim().max(2000))
+      .optional(),
+    vorlageId: z.uuid().optional(),
   })
   .refine(hatAmt, { message: AMT_FEHLT });
 

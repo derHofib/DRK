@@ -86,6 +86,7 @@ export function Klienten({
   const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
+  const [anlageHinweis, setAnlageHinweis] = useState<string | null>(null);
   // Gewähltes Amt der beiden Anlege-Dialoge; ein Dialog ist immer nur einer offen.
   const [neuAmtId, setNeuAmtId] = useState<string | null>(null);
   const [ausgewaehlterKlientId, setAusgewaehlterKlientId] = useState<string | null>(oeffneKlientId ?? null);
@@ -341,6 +342,13 @@ export function Klienten({
         </div>
       )}
 
+      {anlageHinweis && (
+        <div className="zv-hinweis" role="status">
+          <IFehler />
+          {anlageHinweis}
+        </div>
+      )}
+
       <div className="zv-seiten-kopf">
         <div className="zv-kl-titel">
           <h2>{ANSICHT_TITEL[ansicht]}</h2>
@@ -378,6 +386,11 @@ export function Klienten({
           onClose={() => setFormularOffen(false)}
           onAngelegt={(k) => {
             setFormularOffen(false);
+            setAnlageHinweis(
+              k.formulareNichtAngeheftet?.length
+                ? `Nicht angeheftet: ${k.formulareNichtAngeheftet.join(", ")}. Das Formular gilt nur für eine andere Einrichtung, der Einzug liegt in der Zukunft oder es fehlt das Recht zum Ausfüllen. Es lässt sich in der Akte von Hand ausfüllen.`
+                : null
+            );
             laden();
             setAusgewaehlterKlientId(k.id);
           }}

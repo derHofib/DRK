@@ -38,6 +38,7 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   // Aemterliste pflegen und zusammenfuehren (migrations/0102). Ein neues Amt
   // beim Anlegen einer Klient:in braucht nur klienten.anlegen.
   { modul: "klienten", aktion: "aemter-verwalten" },
+  { modul: "klienten", aktion: "vorlagen-verwalten" },
 
   { modul: "zimmer", aktion: "ansehen" },
   { modul: "zimmer", aktion: "bearbeiten" },
