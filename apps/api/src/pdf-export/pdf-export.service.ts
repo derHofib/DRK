@@ -792,13 +792,13 @@ async function amtVorschlag(c: PoolClient, klientId: string | null, datum: strin
   // Standort-Dokumente und solche ohne Zuordnung (Migration 0083) haben kein Amt.
   if (!klientId) return null;
   const { rows } = await c.query<{ amt: string }>(
-    `SELECT amt FROM kostenuebernahme WHERE klient_id = $1
+    `SELECT (SELECT bezeichnung FROM amt WHERE id = kostenuebernahme.amt_id) AS amt FROM kostenuebernahme WHERE klient_id = $1
      ORDER BY (von <= $2::date AND (bis IS NULL OR bis > $2::date)) DESC, von DESC LIMIT 1`,
     [klientId, datum]
   );
   if (rows[0]?.amt) return rows[0].amt;
   // Ohne Kostenuebernahme: das zustaendige Amt aus den Stammdaten.
-  const k = await c.query<{ amt: string | null }>("SELECT amt FROM klient WHERE id = $1", [klientId]);
+  const k = await c.query<{ amt: string | null }>("SELECT (SELECT bezeichnung FROM amt WHERE id = klient.amt_id) AS amt FROM klient WHERE id = $1", [klientId]);
   return k.rows[0]?.amt?.trim() || null;
 }
 

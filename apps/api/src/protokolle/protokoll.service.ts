@@ -981,7 +981,7 @@ async function ladeQuellen(client: PoolClient, klientId: string | null, benutzer
   const { rows } = klientId === null
     ? await client.query("SELECT (SELECT name FROM benutzer WHERE id = $1) AS ausfuellende", [benutzerId])
     : await client.query(
-    `SELECT k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, k.amt,
+    `SELECT k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, (SELECT bezeichnung FROM amt WHERE id = k.amt_id) AS amt,
             bb.name AS bezugsbetreuung,
             (SELECT s.name FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id JOIN standort s ON s.id = z.standort_id
              WHERE b.klient_id = k.id AND b.auszug IS NULL AND b.einzug <= CURRENT_DATE ORDER BY b.einzug DESC LIMIT 1) AS standort,
