@@ -16,6 +16,23 @@ const anlegenSchema = z
     aktenzeichen: z.string().trim().min(1),
     ...amtFelder,
     hzlRhythmus: z.enum(["monatlich", "woechentlich"]).default("monatlich"),
+    // Optional seit Stufe 2 (Konzept 13.12.2026): was sonst der zweite Gang in die Akte war.
+    telefon: z.string().trim().max(100).optional(),
+    jugendamtSachbearbeiter: z.string().trim().max(200).optional(),
+    bezugsbetreuerId: z.uuid().optional(),
+    betreuungsstunden: z.string().trim().max(100).optional(),
+    hzlAuszahlungsart: z.enum(["bar", "ueberweisung"]).optional(),
+    einzug: z
+      .object({
+        zimmerId: z.uuid(),
+        datum: z.string().date(),
+        kostenuebernahme: z.boolean().default(false),
+        kostenuebernahmeBis: z.string().date().optional(),
+      })
+      .refine((e) => !e.kostenuebernahmeBis || e.kostenuebernahmeBis > e.datum, {
+        message: "Die Kostenübernahme muss nach dem Einzug enden.",
+      })
+      .optional(),
   })
   .refine(hatAmt, { message: AMT_FEHLT });
 

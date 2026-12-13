@@ -26,6 +26,29 @@ export interface KostenuebernahmeDto {
   bis: string | null;
 }
 
+/** Kostenuebernahme in einer laufenden Transaktion (geteilt mit dem Anlegen einer Klient:in). */
+export async function kostenuebernahmeEinfuegen(
+  client: PoolClient,
+  ctx: { mandantId: string; benutzerId: string },
+  input: { klientId: string; amtId: string; von: string; bis: string | null }
+): Promise<string> {
+  const { rows } = await client.query(
+    `INSERT INTO kostenuebernahme (mandant_id, klient_id, amt_id, von, bis, erstellt_von)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id`,
+    [ctx.mandantId, input.klientId, input.amtId, input.von, input.bis, ctx.benutzerId]
+  );
+  return rows[0].id;
+}
+
+/** Ueberschneidung (EXCLUDE) und bis <= von (CHECK) als lesbare Meldung. */
+export function kostenuebernahmeFehler(err: unknown): unknown {
+  if (isPgError(err) && err.code === EXCLUSION_VIOLATION) {
+    return new ConflictException("Dieser Zeitraum überschneidet sich mit einer bestehenden Kostenübernahme desselben Klienten.");
+  }
+  return err;
+}
+
 @Injectable()
 export class KostenuebernahmeService {
   constructor(private readonly db: DatabaseService) {}
@@ -69,24 +92,14 @@ export class KostenuebernahmeService {
         const amtId = hatAmt(input)
           ? await amtIdErmitteln(client, mandantId, input)
           : (await client.query("SELECT amt_id FROM klient WHERE id = $1", [input.klientId])).rows[0].amt_id;
-        const { rows } = await client.query(
-          `INSERT INTO kostenuebernahme (mandant_id, klient_id, amt_id, von, bis, erstellt_von)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           RETURNING id`,
-          [mandantId, input.klientId, amtId, input.von, input.bis ?? null, benutzerId]
-        );
-        return einer(client, rows[0].id);
+        const id = await kostenuebernahmeEinfuegen(client, { mandantId, benutzerId }, { klientId: input.klientId, amtId, von: input.von, bis: input.bis ?? null });
+        return einer(client, id);
       });
       // Aufgabenregeln sofort, nicht erst im stuendlichen Lauf (regel-anstoss.ts).
       await regelnAnstossen(this.db);
       return ergebnis;
     } catch (err) {
-      if (isPgError(err) && err.code === EXCLUSION_VIOLATION) {
-        throw new ConflictException(
-          "Dieser Zeitraum überschneidet sich mit einer bestehenden Kostenübernahme desselben Klienten."
-        );
-      }
-      throw err;
+      throw kostenuebernahmeFehler(err);
     }
   }
 
