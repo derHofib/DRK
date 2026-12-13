@@ -7279,3 +7279,391 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
  * Server und Oberflaeche lesen denselben Wert.
  */
 export const PASSWORT_MIN_LAENGE = 12;
+
+/* ==================================================================
+   Rechte-Katalog. Steht bewusst in dieser Datei statt in einer eigenen:
+   die API laedt das Paket zur Entwicklung als ESM direkt aus src/, wo ein
+   relativer Import ohne Dateiendung nicht aufgeloest wird, und der
+   CommonJS-Build (tsconfig.laufzeit.json) vertraegt keine .ts-Endung.
+   ================================================================== */
+
+/**
+ * Lesart der Rechte-Registry (apps/api/src/rechte/registry.ts) fuer
+ * Menschen: Kategorie > Baustein > Recht, mit deutscher Bezeichnung,
+ * einem Satz Erklaerung und einer Stufe. Konzept: Rechte einstellen
+ * (13.12.2026, /mnt/project-files/rechte-einstellen/).
+ *
+ * Bewusst KEINE zweite Wahrheit ueber Rechte: gespeichert wird weiter nur
+ * account_typ_recht (eine fehlende Zeile = kein Zugriff), "sensibel" und
+ * "nie delegierbar" kommen weiter aus der Registry des Servers. Der Katalog
+ * sagt nur, wie die Zeilen gruppiert und benannt werden. Eine Stufe ist
+ * deshalb nie gespeichert, sondern wird aus den Zeilen abgeleitet (CLAUDE.md
+ * Regel 4) -- wer einzelne Rechte abwaehlt, sieht "Angepasst".
+ *
+ * Dass Katalog und Registry dieselben 75 Rechte kennen, prueft
+ * apps/api/test/rechte-katalog.e2e-spec.ts. Ein neues Recht ohne
+ * Katalogeintrag laesst die Tests scheitern, statt still in einer
+ * Restgruppe zu landen.
+ */
+
+/**
+ * Ansehen < Mitarbeiten < Verwalten: eine hoehere Stufe schliesst die
+ * niedrigere ein. "besonders" steckt in KEINER Stufe -- Freigaben im
+ * Vier-Augen-Verfahren, Exporte, Korrekturen an fremden Eintraegen. Sonst
+ * gaebe ein Klick auf "Verwalten" nebenbei den DATEV-Export frei.
+ */
+export type RechtStufe = "ansehen" | "mitarbeiten" | "verwalten" | "besonders";
+export type BausteinStufe = "kein" | "ansehen" | "mitarbeiten" | "verwalten";
+
+export const STUFE_LABEL: Record<BausteinStufe, string> = {
+  kein: "Kein Zugriff",
+  ansehen: "Ansehen",
+  mitarbeiten: "Mitarbeiten",
+  verwalten: "Verwalten",
+};
+
+export const STUFE_ERKLAERUNG: Record<Exclude<BausteinStufe, "kein">, string> = {
+  ansehen: "lesen",
+  mitarbeiten: "zusätzlich eintragen und ändern",
+  verwalten: "zusätzlich einrichten und entscheiden",
+};
+
+export interface RechtKatalogEintrag {
+  modul: string;
+  aktion: string;
+  bezeichnung: string;
+  erklaerung: string;
+  stufe: RechtStufe;
+  /**
+   * Das Recht ist registriert und speicherbar, aber keine Stelle im Code
+   * prueft es (Stand 13.12.2026). Der Editor sagt das offen, statt einen
+   * Schalter anzubieten, der scheinbar etwas sperrt. Der Test in
+   * rechte-katalog.e2e-spec.ts haelt diese Liste ehrlich: wird ein solches
+   * Recht spaeter geprueft, muss die Markierung hier weg, sonst wird er rot.
+   */
+  ohneWirkung?: true;
+}
+
+export interface RechteBaustein {
+  id: string;
+  titel: string;
+  beschreibung: string;
+  rechte: RechtKatalogEintrag[];
+}
+
+export type RechteKategorieId = "akte" | "doku" | "wohnen" | "geld" | "zeit" | "team" | "traeger";
+
+export interface RechteKategorie {
+  id: RechteKategorieId;
+  titel: string;
+  bausteine: RechteBaustein[];
+}
+
+const r = (
+  schluessel: string,
+  bezeichnung: string,
+  erklaerung: string,
+  stufe: RechtStufe,
+  ohneWirkung?: true
+): RechtKatalogEintrag => {
+  const [modul, aktion] = schluessel.split(".");
+  return ohneWirkung
+    ? { modul, aktion, bezeichnung, erklaerung, stufe, ohneWirkung }
+    : { modul, aktion, bezeichnung, erklaerung, stufe };
+};
+const OHNE = true as const;
+
+export const RECHTE_KATALOG: readonly RechteKategorie[] = [
+  {
+    id: "akte",
+    titel: "Klient:innen & Akte",
+    bausteine: [
+      {
+        id: "klienten",
+        titel: "Klient:innen",
+        beschreibung: "Stammdaten und Akte der betreuten Menschen",
+        rechte: [
+          r("klienten.ansehen", "Klient:innen in der Suche finden", "Zeigt Klient:innen in der Suche oben. Welche Akten jemand öffnen kann, regelt die Standort-Zuordnung.", "ansehen"),
+          r("klienten.lesen-akte", "Akte lesen", "Ganze Akte mit Stammdaten, Dokumenten und Berichten.", "mitarbeiten", OHNE),
+          r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein noch fehlendes Amt in die Ämterliste aufnehmen.", "mitarbeiten"),
+          r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Angaben zur Person und zur Betreuung.", "mitarbeiten"),
+          r("klienten.aemter-verwalten", "Ämterliste pflegen", "Benennt Ämter um und führt doppelte Schreibweisen zusammen. Das wirkt auf alle Akten mit diesem Amt.", "verwalten"),
+          r("klienten.archivieren", "Archivieren", "Beendet die Betreuung in der App und holt Akten aus dem Archiv zurück. Die Akte bleibt bis zur Löschfrist lesbar.", "verwalten"),
+          r("klienten.anonymisieren", "Anonymisieren", "Entfernt Name und Geburtsdatum aus einer Akte. Das lässt sich nicht zurücknehmen.", "besonders"),
+          r("klienten.exportieren", "Akte exportieren", "Lädt die Akte als ZIP oder PDF herunter. Die Daten verlassen damit die App.", "besonders"),
+          r("klienten.zugang-verwalten", "Klienten-Zugang verwalten", "Richtet für Klient:innen einen eigenen Zugang ein oder sperrt ihn.", "besonders"),
+        ],
+      },
+      {
+        id: "verlauf",
+        titel: "Verlauf der Akte",
+        beschreibung: "Notizen, Telefonate, Gespräche und Entscheidungen",
+        rechte: [
+          r("verlauf.ansehen", "Verlauf lesen", "Liest die Einträge im Verlauf einer Akte.", "ansehen"),
+          r("verlauf.anlegen", "Einträge schreiben", "Trägt Notizen, Telefonate und Gespräche ein.", "mitarbeiten"),
+          r("verlauf.entscheidungen-anlegen", "Entscheidungen eintragen", "Hält eine Entscheidung fest. Sie bindet gegenüber Amt und Team.", "verwalten"),
+          r("verlauf.korrigieren-fremde", "Fremde Einträge korrigieren", "Ändert Einträge anderer oder eigene, die älter als 24 Stunden sind. Der alte Stand bleibt in der Historie.", "besonders"),
+        ],
+      },
+      {
+        id: "anwaerter",
+        titel: "Anwärter:innen",
+        beschreibung: "Anfragen für einen Platz",
+        rechte: [
+          r("anwaerter.ansehen", "Anwärter:innen sehen", "Sieht die Liste der Anfragen.", "ansehen", OHNE),
+          r("anwaerter.entscheiden", "Aufnehmen oder ablehnen", "Entscheidet über eine Anfrage.", "verwalten"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "doku",
+    titel: "Dokumentation",
+    bausteine: [
+      {
+        id: "tagesberichte",
+        titel: "Tagesberichte",
+        beschreibung: "Tägliche Berichte je Klient:in",
+        rechte: [
+          r("tagesberichte.ansehen", "Tagesberichte in Übersichten", "Zeigt Tagesberichte auf der Startseite und im Akten-Export.", "ansehen"),
+          r("tagesberichte.anlegen", "Tagesberichte schreiben", "Schreibt neue Berichte.", "mitarbeiten", OHNE),
+        ],
+      },
+      {
+        id: "protokolle",
+        titel: "Protokolle & Formulare",
+        beschreibung: "Ausgefüllte Formulare, Vorlagen und PDFs",
+        rechte: [
+          r("protokolle.ansehen", "Protokolle lesen", "Liest ausgefüllte Formulare.", "ansehen"),
+          r("protokolle.ausfuellen", "Formulare ausfüllen", "Füllt Formulare aus und schließt sie ab. Eigene Protokolle lassen sich immer korrigieren.", "mitarbeiten"),
+          r("protokolle.formulare-verwalten", "Formulare gestalten", "Baut Formulare und PDF-Vorlagen, ändert sie und legt sie still.", "verwalten"),
+          r("protokolle.pdf-extern", "PDF nach außen erstellen", "Erzeugt Berichte ans Amt und Briefe an Klient:innen. Das Dokument verlässt die Einrichtung.", "besonders"),
+          r("protokolle.korrigieren-fremde", "Fremde Protokolle korrigieren", "Ändert die Dokumentation einer anderen Person. Grund und alter Stand bleiben erhalten.", "besonders"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "wohnen",
+    titel: "Wohnen",
+    bausteine: [
+      {
+        id: "zimmer",
+        titel: "Zimmer & Belegung",
+        beschreibung: "Zimmer, Einzug und Auszug",
+        rechte: [
+          r("zimmer.ansehen", "Zimmer in der Suche finden", "Zeigt Zimmer in der Suche oben. Die Zimmerliste richtet sich nach der Standort-Zuordnung.", "ansehen"),
+          r("zimmer.belegen", "Ein- und Auszug eintragen", "Belegt ein Zimmer oder beendet die Belegung.", "mitarbeiten", OHNE),
+          r("zimmer.bearbeiten", "Zimmer anlegen und ändern", "Legt Zimmer an, ändert sie und nimmt sie außer Betrieb.", "verwalten"),
+          r("zimmer.voller-verlauf", "Volle Namen im Belegungsverlauf", "Ohne dieses Recht zeigt der Verlauf früherer Belegungen nur Initialen.", "besonders"),
+          r("zimmer.kapazitaet-entscheiden", "Kapazitätsänderung bestätigen", "Bestätigt als zweite Person, wenn sich die Platzzahl eines Zimmers ändert.", "besonders"),
+        ],
+      },
+      {
+        id: "standorte",
+        titel: "Standorte",
+        beschreibung: "Einrichtungen und ihr Steckbrief",
+        rechte: [
+          r("standorte.ansehen", "Standorte sehen", "Sieht die Einrichtungen und ihren Steckbrief.", "ansehen", OHNE),
+          r("standorte.bearbeiten", "Steckbrief pflegen", "Ändert Angaben und Raumplan einer Einrichtung.", "verwalten"),
+          r("standorte.anlegen", "Standorte anlegen", "Legt eine neue Einrichtung an.", "verwalten"),
+          r("standorte.vereinbarungen", "Vereinbarungen und Vergütung", "Sieht und pflegt Vereinbarungen mit Kostenträgern samt Vergütungssätzen.", "besonders"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "geld",
+    titel: "Geld",
+    bausteine: [
+      {
+        id: "kassenbuch",
+        titel: "Kassenbuch",
+        beschreibung: "Bargeld und Konten der Klient:innen und des Hauses",
+        rechte: [
+          r("kassenbuch.ansehen", "Kassenbuch in Übersichten", "Zeigt Belege in der Suche, das HZL der Woche auf der Startseite und das Kassenbuch im Akten-Export.", "ansehen"),
+          r("kassenbuch.buchen", "Buchen", "Trägt Ein- und Auszahlungen ein. Eine Buchung lässt sich nicht löschen, nur stornieren.", "mitarbeiten"),
+          r("kassenbuch.typen-verwalten", "Buchungsarten pflegen", "Legt Buchungsarten, Regeln und Hauskonten an und ändert sie.", "verwalten"),
+          r("kassenbuch.freigeben", "Buchungen freigeben", "Gibt Buchungen frei, die eine zweite Person bestätigen muss.", "besonders", OHNE),
+          r("kassenbuch.storno-entscheiden", "Storno entscheiden", "Entscheidet als zweite Person über einen Stornoantrag.", "besonders"),
+          r("kassenbuch.spartopf-freigeben", "Spartopf-Auszahlung freigeben", "Gibt als zweite Person eine Auszahlung aus dem Spartopf frei.", "besonders"),
+          r("kassenbuch.startwert", "Startwert und Import", "Setzt den Anfangsbestand und übernimmt Buchungen aus dem Vorsystem.", "besonders"),
+        ],
+      },
+      {
+        id: "kostenuebernahmen",
+        titel: "Kostenübernahmen",
+        beschreibung: "Zusagen der Ämter",
+        rechte: [
+          r("kostenuebernahmen.ansehen", "Kostenübernahmen sehen", "Sieht Zusagen mit Amt und Laufzeit, in der Akte, auf der Startseite und im Export.", "ansehen"),
+          r("kostenuebernahmen.anlegen", "Kostenübernahmen eintragen", "Trägt eine neue Zusage ein.", "mitarbeiten", OHNE),
+          r("kostenuebernahmen.genehmigen", "Kostenübernahmen genehmigen", "Bestätigt eine eingetragene Zusage.", "besonders", OHNE),
+        ],
+      },
+      {
+        id: "rechnungen",
+        titel: "Rechnungen",
+        beschreibung: "Eingereichte Rechnungen und Auslagen",
+        rechte: [
+          r("rechnungen.ansehen", "Rechnungen im Akten-Export", "Nimmt Rechnungen in den Export einer Akte auf.", "ansehen"),
+          r("rechnungen.status-wechseln", "Rechnungen entscheiden", "Genehmigt eine Rechnung, lehnt sie ab oder markiert sie als ausgezahlt.", "verwalten"),
+        ],
+      },
+      {
+        id: "buchhaltung",
+        titel: "Buchhaltung & DATEV",
+        beschreibung: "Übergabe an die Kanzlei",
+        rechte: [
+          r("buchhaltung.einstellen", "Konten zuordnen", "Legt fest, auf welche Konten die Kanzlei bucht.", "besonders"),
+          r("buchhaltung.datev-export", "DATEV-Export erstellen", "Erzeugt den Buchungsstapel aller Standorte. Er verlässt den Träger.", "besonders"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "zeit",
+    titel: "Zeit & Planung",
+    bausteine: [
+      {
+        id: "aufgaben",
+        titel: "Aufgaben",
+        beschreibung: "Aufgaben, Topf und Regeln",
+        rechte: [
+          r("aufgaben.ansehen", "Aufgaben ohne Zuständige sehen", "Zeigt auf der Startseite Aufgaben, die noch niemand übernommen hat. Eigene Aufgaben sieht jede:r immer.", "ansehen"),
+          r("aufgaben.bearbeiten", "Aufgaben anlegen und erledigen", "Legt Aufgaben an und erledigt sie.", "mitarbeiten", OHNE),
+          r("aufgaben.koordinieren", "Fremde Aufgaben steuern", "Ändert, erledigt oder löscht Aufgaben anderer und sieht Aufgaben je Person.", "verwalten"),
+          r("aufgaben.regeln-verwalten", "Aufgabenregeln pflegen", "Legt Regeln an, die für viele Menschen automatisch Aufgaben erzeugen.", "verwalten"),
+        ],
+      },
+      {
+        id: "kalender",
+        titel: "Kalender & Abwesenheiten",
+        beschreibung: "Termintypen und Abwesenheiten anderer",
+        rechte: [
+          r("kalender.typen-verwalten", "Termintypen pflegen", "Legt Termintypen und Abwesenheitsgründe an und ändert Farbe und Reihenfolge.", "verwalten"),
+          r("abwesenheiten.art-sehen", "Grund fremder Abwesenheiten sehen", "Sieht, ob jemand krank oder im Urlaub ist. Ohne das Recht steht dort nur „abwesend“.", "besonders"),
+          r("abwesenheiten.verwalten", "Abwesenheiten für andere eintragen", "Trägt Abwesenheiten anderer ein und storniert sie. Für sich selbst darf das jede:r.", "besonders"),
+        ],
+      },
+      {
+        id: "stunden",
+        titel: "Stunden",
+        beschreibung: "Betreuungsleistungen als Grundlage der Abrechnung",
+        rechte: [
+          r("stunden.ansehen", "Stunden sehen", "Sieht gebuchte Leistungen.", "ansehen"),
+          r("stunden.buchen", "Eigene Stunden buchen", "Bucht die eigene Leistung.", "mitarbeiten"),
+          r("stunden.fuer-andere-buchen", "Für andere buchen", "Bucht Leistungen im Namen einer anderen Person.", "verwalten"),
+          r("stunden.einstellungen-verwalten", "Leistungsarten und Kalender-Übernahme", "Pflegt Leistungsarten und legt fest, ob Kalendertermine als Betreuungszeit zählen.", "verwalten"),
+          r("stunden.stornieren", "Fremde Buchungen stornieren", "Storniert Stunden anderer. Die eigene Buchung darf jede:r selbst stornieren.", "besonders"),
+        ],
+      },
+      {
+        id: "arbeitszeit",
+        titel: "Arbeitszeit",
+        beschreibung: "Zeiterfassung der Mitarbeitenden",
+        rechte: [
+          r("arbeitszeit.erfassen", "Eigene Arbeitszeit erfassen", "Stempelt und trägt die eigene Zeit ein.", "mitarbeiten"),
+          r("arbeitszeit.regelwerk", "Regelwerk pflegen", "Pflegt Tarif und Dienstarten.", "verwalten"),
+          r("arbeitszeit.team-sehen", "Arbeitszeit anderer sehen", "Sieht Zeiten und Salden anderer Mitarbeitender.", "besonders"),
+          r("arbeitszeit.korrigieren", "Arbeitszeit anderer korrigieren", "Ändert erfasste Zeiten anderer. Der Träger haftet für diesen Nachweis.", "besonders"),
+          r("arbeitszeit.abzeichnen", "Monate abzeichnen", "Zeichnet den Monat einer Person ab oder gibt ihn zurück.", "besonders"),
+          r("arbeitszeit.vertrag", "Vertragsdaten pflegen", "Sieht und ändert Wochenstunden und Personalnummer anderer.", "besonders"),
+          r("arbeitszeit.lohnexport", "Lohnexport erstellen", "Erzeugt die Datei für die Lohnabrechnung.", "besonders"),
+        ],
+      },
+    ],
+  },
+  {
+    id: "team",
+    titel: "Team & Organisation",
+    bausteine: [
+      {
+        id: "mitarbeitende",
+        titel: "Mitarbeitende",
+        beschreibung: "Konten der Kolleg:innen",
+        rechte: [
+          r("mitarbeitende.ansehen", "Mitarbeitende in der Suche finden", "Zeigt Kolleg:innen in der Suche oben.", "ansehen"),
+          r("mitarbeitende.anlegen", "Mitarbeitende anlegen", "Legt ein neues Konto an und erstellt Links zum Zurücksetzen des Passworts.", "verwalten"),
+          r("mitarbeitende.standort-zuweisen", "Standorte zuweisen", "Legt fest, an welchen Standorten jemand arbeitet und was die Person damit sieht.", "verwalten"),
+          r("mitarbeitende.deaktivieren", "Konto sperren und entsperren", "Sperrt eine Person sofort aus oder lässt sie wieder herein. Gelöscht wird nichts.", "besonders"),
+        ],
+      },
+      {
+        id: "organigramm",
+        titel: "Organigramm & Rechte",
+        beschreibung: "Aufbau des Trägers und wer was darf",
+        rechte: [
+          r("organigramm.ansehen", "Organigramm sehen", "Sieht Einheiten und Positionen.", "ansehen"),
+          r("organigramm.personendaten-sehen", "Namen im Organigramm sehen", "Sieht, wer welche Position besetzt. Ohne das Recht bleiben die Plätze namenlos.", "mitarbeiten"),
+          r("organigramm.bearbeiten", "Organigramm ändern", "Legt Einheiten und Positionen an, verschiebt und besetzt sie.", "verwalten"),
+          r("organigramm.manage-permissions", "Rechte vergeben", "Ändert diese Rechte-Einstellung und den Rang von Personen. Lässt sich nie per Vertretung weitergeben.", "besonders"),
+        ],
+      },
+      {
+        id: "chat",
+        titel: "Nachrichten",
+        beschreibung: "Chat im Team",
+        rechte: [
+          r("chat.kanal-zugriff", "Nachrichten nutzen", "Schreibt und liest in den eigenen Kanälen. Fremde Nachrichten kann niemand mitlesen, auch die Leitung nicht.", "mitarbeiten", OHNE),
+        ],
+      },
+    ],
+  },
+  {
+    id: "traeger",
+    titel: "Träger-Einstellungen",
+    bausteine: [
+      {
+        id: "mandanten",
+        titel: "Träger",
+        beschreibung: "Erscheinungsbild und Datenschutz",
+        rechte: [
+          r("mandanten.branding-bearbeiten", "Farbe und Logo ändern", "Ändert die Trägerfarbe, das Logo und das Briefpapier der PDFs.", "verwalten"),
+          r("mandanten.datenschutz-bearbeiten", "Löschfristen ändern", "Legt fest, wann Inhalte unwiderruflich gelöscht werden.", "besonders"),
+        ],
+      },
+      {
+        id: "rueckmeldungen",
+        titel: "Rückmeldungen",
+        beschreibung: "Ideen und Fehler aus der App",
+        rechte: [
+          r("rueckmeldungen.verwalten", "Rückmeldungen sichten und freigeben", "Liest Meldungen des Teams und entscheidet, ob der Hersteller sie sehen darf.", "besonders"),
+        ],
+      },
+    ],
+  },
+];
+
+export const rechtSchluessel = (e: { modul: string; aktion: string }): string => `${e.modul}.${e.aktion}`;
+
+const RANG: Record<Exclude<RechtStufe, "besonders">, number> = { ansehen: 1, mitarbeiten: 2, verwalten: 3 };
+
+/** Die Stufen, die ein Baustein ueberhaupt anbietet (in Reihenfolge). Leer = nur Einzelrechte. */
+export function bausteinStufen(b: RechteBaustein): Exclude<BausteinStufe, "kein">[] {
+  return (["ansehen", "mitarbeiten", "verwalten"] as const).filter((s) => b.rechte.some((x) => x.stufe === s));
+}
+
+/** Alle Rechte, die eine Stufe einschaltet (inklusive der niedrigeren). Besondere Rechte nie. */
+export function rechteDerStufe(b: RechteBaustein, stufe: BausteinStufe): RechtKatalogEintrag[] {
+  if (stufe === "kein") return [];
+  return b.rechte.filter((x) => x.stufe !== "besonders" && RANG[x.stufe] <= RANG[stufe]);
+}
+
+/**
+ * Leitet die Stufe aus der Menge erlaubter Schluessel ab. "angepasst", wenn
+ * die erlaubten Stufenrechte keiner Stufe genau entsprechen (z. B. Verwalten
+ * ohne "Standorte anlegen"). Besondere Rechte zaehlen dabei nicht mit.
+ */
+export function bausteinStufeAbleiten(b: RechteBaustein, erlaubt: ReadonlySet<string>): BausteinStufe | "angepasst" {
+  const stufenRechte = b.rechte.filter((x) => x.stufe !== "besonders");
+  const an = new Set(stufenRechte.filter((x) => erlaubt.has(rechtSchluessel(x))).map(rechtSchluessel));
+  for (const s of ["kein", ...bausteinStufen(b)] as BausteinStufe[]) {
+    const soll = new Set(rechteDerStufe(b, s).map(rechtSchluessel));
+    if (soll.size === an.size && [...soll].every((k) => an.has(k))) return s;
+  }
+  return "angepasst";
+}
+
+export function alleKatalogRechte(): RechtKatalogEintrag[] {
+  return RECHTE_KATALOG.flatMap((k) => k.bausteine.flatMap((b) => b.rechte));
+}
