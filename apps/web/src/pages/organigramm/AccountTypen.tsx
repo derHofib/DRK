@@ -75,6 +75,8 @@ export function AccountTypenAnsicht({
       const neu = await api.organigrammAccountTypAnlegen({
         name: String(form.get("name") ?? "").trim(),
         kategorie: neuKategorie,
+        // Die Kopie uebernimmt auch, wen der Typ sieht. Extern setzt der Server ohnehin auf "eigene".
+        ...(quelle ? { reichweite: quelle.reichweite } : {}),
       });
       if (quelle) {
         // Ein externer Typ darf nur "assigned" (Trigger 0041) -- die Kopie

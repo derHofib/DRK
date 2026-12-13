@@ -81,13 +81,17 @@ const positionenReihenfolgeSchema = z.object({
   geordneteIds: geordneteIdsSchema,
 });
 
+const reichweiteSchema = z.enum(["standort", "eigene"]);
+
 const accountTypAnlegenSchema = z.object({
   name: z.string().trim().min(1, "Name darf nicht leer sein."),
   kategorie: z.enum(["intern", "extern"]).optional(),
+  reichweite: reichweiteSchema.optional(),
 });
 
 const accountTypAktualisierenSchema = z.object({
   name: z.string().trim().min(1, "Name darf nicht leer sein.").optional(),
+  reichweite: reichweiteSchema.optional(),
 });
 
 const accountTypRechteSchema = z.object({

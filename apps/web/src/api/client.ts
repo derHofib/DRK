@@ -106,6 +106,7 @@ import type {
   TerminTypEingabe,
   AnwaerterStatus,
   AccountTypDto,
+  AccountTypReichweite,
   AufgabeDto,
   AufgabenAnzahlDto,
   AufgabenAnsicht,
@@ -1431,9 +1432,9 @@ export const api = {
   organigrammOrgUnits: () => request<OrgUnitDto[]>("/organigramm/org-units"),
   organigrammPositionen: () => request<PositionDto[]>("/organigramm/positions"),
   organigrammAccountTypen: () => request<AccountTypDto[]>("/organigramm/account-typen"),
-  organigrammAccountTypAnlegen: (payload: { name: string; kategorie?: "intern" | "extern" }) =>
+  organigrammAccountTypAnlegen: (payload: { name: string; kategorie?: "intern" | "extern"; reichweite?: AccountTypReichweite }) =>
     request<AccountTypDto>("/organigramm/account-typen", { method: "POST", body: JSON.stringify(payload) }),
-  organigrammAccountTypAktualisieren: (id: string, payload: { name?: string }) =>
+  organigrammAccountTypAktualisieren: (id: string, payload: { name?: string; reichweite?: AccountTypReichweite }) =>
     request<AccountTypDto>(`/organigramm/account-typen/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   organigrammAccountTypRechteSetzen: (
     id: string,

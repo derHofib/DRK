@@ -1,6 +1,7 @@
 import { ComponentType, useEffect, useMemo, useState } from "react";
 import type {
   AccountTypDto,
+  AccountTypReichweite,
   BausteinStufe,
   PositionDto,
   RechteBaustein,
@@ -15,6 +16,8 @@ import {
   RECHTE_KATALOG,
   rechtSchluessel,
   rechteDerStufe,
+  REICHWEITE_ERKLAERUNG,
+  REICHWEITE_LABEL,
   STUFE_ERKLAERUNG,
   STUFE_LABEL,
 } from "@zimmerakte/shared";
@@ -552,14 +555,7 @@ export function RechteEditor({
         <RechteVergleich typ={accountTyp} erlaubt={erlaubt} alleTypen={alleTypen} sensibel={sensibel} />
       ) : (
         <>
-          <div className="zv-hinweis zv-hinweis-info">
-            <IInfo />
-            <span>
-              Welche Einrichtungen und Klient:innen jemand sieht, folgt aus den zugewiesenen Standorten (Mitarbeitende → Standorte
-              bzw. Einrichtungen im Organigramm). Diese Seite legt fest, <em>was</em> jemand dort tun darf.
-              {extern && " Externe Account-Typen wirken nur auf ausdrücklich zugewiesene Klient:innen."}
-            </span>
-          </div>
+          <ReichweiteWahl accountTyp={accountTyp} personen={personen.anzahl} onGespeichert={onAktualisiert} />
 
           <div className="zv-rechte-werkzeuge">
             <label className="zv-rechte-suche">
@@ -934,3 +930,87 @@ function RechteVergleich({
   );
 }
 
+/**
+ * Reichweite je Account-Typ (Migration 0113): WER sichtbar ist. Die Bausteine
+ * darunter legen fest, WAS jemand mit diesen Klient:innen tun darf. Speichert
+ * sofort und nicht ueber „Änderungen prüfen“: es ist eine einzige Wahl, deren
+ * Folge hier schon im Text steht, und sie soll nicht mit halb fertigen
+ * Rechte-Aenderungen zusammen in einem Schwung landen.
+ */
+function ReichweiteWahl({
+  accountTyp,
+  personen,
+  onGespeichert,
+}: {
+  accountTyp: AccountTypDto;
+  personen: number;
+  onGespeichert: () => void;
+}) {
+  const [wert, setWert] = useState<AccountTypReichweite>(accountTyp.reichweite);
+  const [wirdGespeichert, setWirdGespeichert] = useState(false);
+  const [fehler, setFehler] = useState<string | null>(null);
+  useEffect(() => setWert(accountTyp.reichweite), [accountTyp.reichweite]);
+
+  const extern = accountTyp.kategorie === "extern";
+  const fest = extern || accountTyp.istVollzugriff;
+
+  async function setzen(neu: AccountTypReichweite) {
+    if (neu === wert || fest) return;
+    setFehler(null);
+    setWirdGespeichert(true);
+    try {
+      await api.organigrammAccountTypAktualisieren(accountTyp.id, { reichweite: neu });
+      setWert(neu);
+      onGespeichert();
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Die Reichweite konnte nicht gespeichert werden.");
+    } finally {
+      setWirdGespeichert(false);
+    }
+  }
+
+  return (
+    <section className="zv-rechte-reichweite" aria-labelledby="reichweite-titel">
+      <div className="zv-rechte-reichweite-text">
+        <h4 id="reichweite-titel">Wen sieht diese Person?</h4>
+        <span>
+          {accountTyp.istVollzugriff
+            ? "Vollzugriff sieht alle Klient:innen des Trägers."
+            : extern
+              ? `${REICHWEITE_ERKLAERUNG.eigene}`
+              : REICHWEITE_ERKLAERUNG[wert]}
+        </span>
+      </div>
+      {!accountTyp.istVollzugriff && (
+        <div className="zv-segmented" role="radiogroup" aria-label="Reichweite">
+          {(["standort", "eigene"] as AccountTypReichweite[]).map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={wert === r}
+              className={wert === r ? "active" : ""}
+              disabled={wirdGespeichert || (fest && r !== wert)}
+              title={extern && r === "standort" ? "Externe Account-Typen sehen immer nur eigene Klient:innen." : REICHWEITE_ERKLAERUNG[r]}
+              onClick={() => setzen(r)}
+            >
+              {REICHWEITE_LABEL[r]}
+            </button>
+          ))}
+        </div>
+      )}
+      {!fest && personen > 0 && (
+        <span className="zv-rechte-feldhinweis">
+          Gilt sofort für {personen === 1 ? "1 Person" : `${personen} Personen`}. Wer zusätzlich einen anderen Rang hat, sieht, was der
+          andere Rang erlaubt.
+        </span>
+      )}
+      {fehler && (
+        <div className="zv-hinweis zv-hinweis-fehler">
+          <IFehler />
+          {fehler}
+        </div>
+      )}
+    </section>
+  );
+}
