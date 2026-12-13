@@ -7206,7 +7206,7 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
   const rang = { gleich: 0, schreibweise: 1, aehnlich: 2 } as const;
   return treffer.sort((a, b) => rang[a.grund] - rang[b.grund] || b.amt.anzahlKlienten - a.amt.anzahlKlienten);
 }
-=======
+
 /**
  * Mindestlaenge fuer jedes NEU vergebene Passwort (Pentest 13.12.2026, N4).
  * Laenge statt Zeichenklassen-Regeln: sie bringt nachweislich mehr und
