@@ -11,6 +11,7 @@ import { ladeZustaendigKurz, ladeZustaendigkeit } from "./zustaendigkeit";
 import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
 import { regelnAnstossen } from "../aufgaben/regel-anstoss";
+import { rangEinrichtungen } from "./mitarbeiter-vorlage.service";
 
 // 30 Minuten: lang genug, um den Link auf einem beliebigen Weg (Teams,
 // muendlich, ...) weiterzugeben, kurz genug, dass ein liegengelassener,
@@ -31,6 +32,7 @@ export interface BenutzerAnlegenEingabe {
   name: string;
   email: string;
   einladen: boolean;
+  vorlageId?: string;
   rang?: { accountTypId: string; einheitIds?: string[] };
   vertrag?: { giltAb: string; wochenminuten: number | null; personalnummer: string | null; minijob: boolean; jugendlich: boolean };
 }
@@ -241,7 +243,10 @@ export class BenutzerService {
     }
     // Vorab pruefen statt mitten in der Transaktion: ohne das Recht soll
     // nicht erst ein Konto entstehen und dann alles zurueckrollen.
-    if (input.rang && !(await this.rechte.hatRecht("organigramm", "manage-permissions"))) {
+    const darfRang = await this.rechte.hatRecht("organigramm", "manage-permissions");
+    // Ohne Rang-Recht geht ein Rang nur ueber eine freigegebene Vorlage
+    // (Stufe 3); die Pruefung dafuer steht unten in der Transaktion.
+    if (input.rang && !darfRang && !input.vorlageId) {
       throw new ForbiddenException("Den Rang vergibt die Geschäftsführung. Legen Sie das Konto ohne Rang an.");
     }
     if (input.vertrag && !(await this.rechte.hatRecht("arbeitszeit", "vertrag"))) {
@@ -250,6 +255,8 @@ export class BenutzerService {
 
     try {
       const neu = await this.db.withTenant(async (client) => {
+        const vorlage = input.vorlageId ? await this.vorlageFuerAnlegen(client, input.vorlageId) : null;
+        if (input.rang && !darfRang) await this.rangAusVorlagePruefen(client, vorlage!, input.rang);
         const { rows } = await client.query<{ id: string; email: string; name: string; aktiv: boolean }>(
           `INSERT INTO benutzer (mandant_id, email, name, passwort_hash)
            VALUES ($1, $2, $3, NULL)
@@ -262,12 +269,15 @@ export class BenutzerService {
           aktion: "anlegen",
           objektTyp: "benutzer",
           objektId: b.id,
-          nachher: { name: b.name, email: b.email, eingeladen: input.einladen },
+          nachher: { name: b.name, email: b.email, eingeladen: input.einladen, ...(vorlage ? { vorlage: vorlage.name } : {}) },
         });
         // Alles in derselben Transaktion (Konzept Stufe 2): scheitert der
         // Rang oder der Vertrag, gibt es auch kein halbes Konto ohne Rechte.
         if (input.rang) {
-          await this.rangSetzenIn(client, b.id, null, input.rang.accountTypId, input.rang.einheitIds);
+          // Ohne Rang-Recht immer mit (ggf. leerer) Einrichtungsliste: sonst
+          // nimmt rangSetzenIn eine vorhandene Linienposition, und deren
+          // Einheit koennte eine fremde Einrichtung sein.
+          await this.rangSetzenIn(client, b.id, null, input.rang.accountTypId, darfRang ? input.rang.einheitIds : (input.rang.einheitIds ?? []));
         }
         if (input.vertrag) {
           await client.query(
@@ -292,12 +302,52 @@ export class BenutzerService {
 
   /** Was der Dialog „Neuer Mitarbeiter“ anbieten darf (die Pruefung bleibt im Anlegen). */
   async anlegenRechte(): Promise<MitarbeiterAnlegenRechteDto> {
+    const ctx = requireTenantContext();
     const [anlegen, rangVergeben, vertrag] = await Promise.all([
       this.rechte.hatRecht("mitarbeitende", "anlegen"),
       this.rechte.hatRecht("organigramm", "manage-permissions"),
       this.rechte.hatRecht("arbeitszeit", "vertrag"),
     ]);
-    return { anlegen, rangVergeben, vertrag };
+    const eigeneEinrichtungen = await this.db.withTenant((client) => rangEinrichtungen(client, ctx.benutzerId));
+    return { anlegen, rangVergeben, vertrag, eigeneEinrichtungen };
+  }
+
+  private async vorlageFuerAnlegen(client: PoolClient, id: string) {
+    const { rows } = await client.query<{
+      name: string; account_typ_id: string | null; leitung_darf_rang: boolean; ist_vollzugriff: boolean | null;
+    }>(
+      `SELECT v.name, v.account_typ_id, v.leitung_darf_rang, a.ist_vollzugriff
+       FROM mitarbeiter_vorlage v LEFT JOIN account_typ a ON a.id = v.account_typ_id
+       WHERE v.id = $1 AND v.aktiv`,
+      [id]
+    );
+    if (rows.length === 0) throw new NotFoundException("Diese Vorlage gibt es nicht (mehr).");
+    return rows[0];
+  }
+
+  /**
+   * Leitung ohne Rang-Recht vergibt den Rang einer Vorlage (Konzept Stufe 3).
+   * Alles muss passen, sonst 403: die Vorlage erlaubt es, der Rang ist genau
+   * der der Vorlage, nie Vollzugriff (auch wenn der Typ erst nach dem
+   * Anlegen der Vorlage dazu wurde), und nur an Einrichtungen, an denen die
+   * Leitung selbst laut Rang arbeitet. Laeuft in der Anlege-Transaktion.
+   */
+  private async rangAusVorlagePruefen(
+    client: PoolClient,
+    vorlage: { account_typ_id: string | null; leitung_darf_rang: boolean; ist_vollzugriff: boolean | null },
+    rang: { accountTypId: string; einheitIds?: string[] }
+  ): Promise<void> {
+    const ctx = requireTenantContext();
+    if (!vorlage.leitung_darf_rang || vorlage.account_typ_id !== rang.accountTypId) {
+      throw new ForbiddenException("Diesen Rang vergibt die Geschäftsführung. Mit dieser Vorlage geht er nicht.");
+    }
+    if (vorlage.ist_vollzugriff) {
+      throw new ForbiddenException("Vollzugriff vergibt nur die Geschäftsführung unter „Rang ändern“.");
+    }
+    const eigene = new Set((await rangEinrichtungen(client, ctx.benutzerId)).map((e) => e.id));
+    if ((rang.einheitIds ?? []).some((id) => !eigene.has(id))) {
+      throw new ForbiddenException("Sie können nur Einrichtungen vergeben, an denen Sie selbst arbeiten.");
+    }
   }
 
   /**

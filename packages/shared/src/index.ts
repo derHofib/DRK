@@ -143,6 +143,8 @@ export interface EinstellungenRechteDto {
   aufgabenRegeln: boolean;
   /** Ämterliste pflegen und zusammenführen -- klienten.aemter-verwalten (migrations/0102). */
   aemter: boolean;
+  /** Mitarbeiter-Vorlagen pflegen -- organigramm.manage-permissions (migrations/0107). */
+  mitarbeiterVorlagen: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -307,12 +309,47 @@ export interface MitarbeiterAnlegenRechteDto {
   rangVergeben: boolean;
   /** Arbeitszeit/Vertragsdaten beim Anlegen (arbeitszeit.vertrag). */
   vertrag: boolean;
+  /**
+   * Einrichtungen, an denen die anlegende Person laut Rang arbeitet. Daraus
+   * wird „wie ich“ einer Vorlage; ohne Rang-Recht ist „Arbeitet an“ darauf
+   * beschraenkt (Stufe 3).
+   */
+  eigeneEinrichtungen: { id: string; name: string }[];
 }
+
+export type MitarbeiterVorlageArbeitetAn = "wie_anlegende" | "fest" | "keine";
+
+export const MITARBEITER_VORLAGE_ARBEITET_AN_LABEL: Record<MitarbeiterVorlageArbeitetAn, string> = {
+  wie_anlegende: "Wie die anlegende Leitung",
+  fest: "Feste Einrichtung",
+  keine: "Keine Einrichtung",
+};
+
+/** Mitarbeiter-Vorlage (0107): belegt den Dialog vor, Kopie statt Verknuepfung. */
+export interface MitarbeiterVorlageDto {
+  id: string;
+  name: string;
+  accountTypId: string | null;
+  accountTypName: string | null;
+  arbeitetAn: MitarbeiterVorlageArbeitetAn;
+  einheitId: string | null;
+  einheitName: string | null;
+  wochenminuten: number | null;
+  minijob: boolean;
+  jugendlich: boolean;
+  /** Leitungen ohne Rang-Recht duerfen den Rang dieser Vorlage vergeben. */
+  leitungDarfRang: boolean;
+  aktiv: boolean;
+}
+
+export type MitarbeiterVorlageEingabe = Omit<MitarbeiterVorlageDto, "id" | "accountTypName" | "einheitName" | "aktiv">;
 
 export interface BenutzerAnlegenDto {
   name: string;
   email: string;
   einladen: boolean;
+  /** Mit Vorlage darf eine Leitung ohne Rang-Recht deren Rang vergeben. */
+  vorlageId?: string;
   rang?: { accountTypId: string; einheitIds?: string[] };
   vertrag?: { giltAb: string; wochenminuten: number | null; personalnummer: string | null; minijob: boolean; jugendlich: boolean };
 }
@@ -1917,7 +1954,7 @@ export interface AufgabeVerlaufDto {
  * gespeichert, sondern bei jeder Anfrage aus den Antraegen gelesen
  * (CLAUDE.md Regel 4): ist entschieden, verschwindet der Eintrag bei allen.
  */
-export type FreigabeArt = "storno" | "spartopf" | "kapazitaet" | "vertretung" | "unterschrift" | "rueckmeldung" | "rechnung";
+export type FreigabeArt = "storno" | "spartopf" | "kapazitaet" | "vertretung" | "unterschrift" | "rueckmeldung" | "rechnung" | "rang";
 
 export const FREIGABE_ART_LABEL: Record<FreigabeArt, string> = {
   storno: "Storno",
@@ -1927,6 +1964,7 @@ export const FREIGABE_ART_LABEL: Record<FreigabeArt, string> = {
   unterschrift: "Unterschrift",
   rueckmeldung: "Rückmeldung",
   rechnung: "Rechnung",
+  rang: "Rang",
 };
 
 export interface FreigabeDto {
