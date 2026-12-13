@@ -300,6 +300,30 @@ export interface EinladungDto {
 }
 
 /** Antwort auf POST /benutzer: das neue Konto, bei Einladung samt Link. */
+/** Was der Dialog „Neuer Mitarbeiter“ zeigen darf (Pruefung bleibt im Server). */
+export interface MitarbeiterAnlegenRechteDto {
+  anlegen: boolean;
+  /** Rang beim Anlegen vergeben (organigramm.manage-permissions). */
+  rangVergeben: boolean;
+  /** Arbeitszeit/Vertragsdaten beim Anlegen (arbeitszeit.vertrag). */
+  vertrag: boolean;
+}
+
+export interface BenutzerAnlegenDto {
+  name: string;
+  email: string;
+  einladen: boolean;
+  rang?: { accountTypId: string; einheitIds?: string[] };
+  vertrag?: { giltAb: string; wochenminuten: number | null; personalnummer: string | null; minijob: boolean; jugendlich: boolean };
+}
+
+export interface BenutzerNamensaenderungDto {
+  vorher: string;
+  nachher: string;
+  am: string;
+  geaendertVon: string;
+}
+
 export interface BenutzerAngelegtDto {
   id: string;
   name: string;
