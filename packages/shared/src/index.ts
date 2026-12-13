@@ -47,6 +47,8 @@ export interface MandantDto {
   terminStundenErlaubt: boolean;
   /** Voreinstellung des Hakens fuer Konten, die selbst nichts gewaehlt haben. */
   terminStundenVorauswahl: boolean;
+  /** Neue Konten richten beim Annehmen der Einladung 2FA ein (migrations/0105). */
+  einladung2faPflicht: boolean;
 }
 
 export type RueckmeldungArt = "idee" | "fehler";
@@ -268,6 +270,66 @@ export interface BenutzerListEintragDto {
   zustaendig: MitarbeiterZustaendigKurzDto;
   /** Profilbild (Migration 0091): Version fuer die Bild-URL, null = keins, Initialen zeigen. */
   bildVersion: string | null;
+  /** Abgeleitet (Migration 0105): hat die Person ihr Passwort schon selbst festgelegt? */
+  zugang: BenutzerZugang;
+  /** Nur bei zugang = "eingeladen": bis wann der offene Link gilt. */
+  einladungBis: string | null;
+}
+
+/**
+ * Zugang eines Kontos, abgeleitet statt gespeichert (Migration 0105):
+ * aktiv = Passwort gesetzt; eingeladen = offener, gueltiger Link;
+ * einladung_abgelaufen = Link abgelaufen; nicht_eingeladen = noch kein Link
+ * (oder zurueckgezogen). Deaktiviert steht unabhaengig davon in `aktiv`.
+ */
+export type BenutzerZugang = "aktiv" | "eingeladen" | "einladung_abgelaufen" | "nicht_eingeladen";
+
+export const BENUTZER_ZUGANG_LABEL: Record<BenutzerZugang, string> = {
+  aktiv: "Aktiv",
+  eingeladen: "Eingeladen",
+  einladung_abgelaufen: "Einladung abgelaufen",
+  nicht_eingeladen: "Noch nicht eingeladen",
+};
+
+/** Einladungslink, einmalig bei Anlegen/Erneuern zurueckgegeben (nie gespeichert). */
+export interface EinladungDto {
+  token: string;
+  laeuftAbAm: string;
+}
+
+/** Antwort auf POST /benutzer: das neue Konto, bei Einladung samt Link. */
+export interface BenutzerAngelegtDto {
+  id: string;
+  name: string;
+  email: string;
+  aktiv: boolean;
+  einladung: EinladungDto | null;
+}
+
+/** Ein frueheres (deaktiviertes) Konto, das zur Eingabe beim Anlegen passt. */
+export interface BenutzerAehnlichDto {
+  id: string;
+  name: string;
+  email: string;
+  aktiv: boolean;
+  /** Warum es passt: gleiche E-Mail oder gleicher Name (Schreibweise egal). */
+  grund: "email" | "name";
+  deaktiviertSeit: string | null;
+  rang: string | null;
+}
+
+/** Was die Annehmen-Seite ueber eine offene Einladung zeigt. */
+export interface EinladungInfoDto {
+  name: string;
+  email: string;
+  traegerName: string;
+  traegerKennung: string;
+  zweiFaktorPflicht: boolean;
+}
+
+export interface EinladungTotpDto {
+  secret: string;
+  qrCodeDataUrl: string;
 }
 
 // --- Zustaendigkeiten im Mitarbeiter-Detail (Rueckmeldung 29e0f19d) -------
