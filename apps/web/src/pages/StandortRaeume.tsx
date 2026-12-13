@@ -8,6 +8,7 @@ import { bildVerkleinern } from "../datei";
 import { Modal } from "../components/Modal";
 import { Zimmer as ZimmerVerwaltung } from "./Zimmer";
 import { StandortSteckbrief } from "./StandortSteckbrief";
+import { ZimmerFormular } from "./zimmer/ZimmerFormular";
 import { Seitenpanel } from "../components/Seitenpanel";
 import { Filterleiste, OptionenFilter, StandortMehrfachFilter, trifftSuche } from "../components/Listenfilter";
 import { PRIORITAET_PILL_KLASSE } from "../components/AufgabeZeile";
@@ -130,6 +131,11 @@ export function StandortRaeume({
   const [detail, setDetail] = useState<{ art: Objektart; id: string } | null>(null);
   const [panelOffen, setPanelOffen] = useState(false);
   const [zimmerNeuOffen, setZimmerNeuOffen] = useState(false);
+  // Nur Anzeige im Zimmer-Dialog (Miete abfragen ja/nein); der Server prueft selbst.
+  const [darfKostenSehen, setDarfKostenSehen] = useState(false);
+  useEffect(() => {
+    api.einstellungenRechte().then((r) => setDarfKostenSehen(r.zimmerKosten)).catch(() => {});
+  }, []);
   const [raumDialog, setRaumDialog] = useState<{ standortId: string; id: string; name: string; etage: string } | "neu" | null>(null);
   // Filter der Zeitleiste. Bewusst nur dort: der Grundriss zeigt den Standort
   // als Ganzes (ein ausgeblendetes Zimmer liesse eine Luecke im Plan), und
@@ -409,12 +415,14 @@ export function StandortRaeume({
       )}
 
       {zimmerNeuOffen && plaene && (
-        <ZimmerNeuDialog
-          plaene={plaene}
+        <ZimmerFormular
+          standorte={plaene.map((p) => ({ id: p.standort.id, name: p.standort.name }))}
           standardStandortId={ansicht === "grundriss" ? grundrissPlan?.standort.id : undefined}
           standardEtage={ansicht === "grundriss" ? etage?.etage : undefined}
-          onClose={() => setZimmerNeuOffen(false)}
-          onAngelegt={() => {
+          etagenFuer={(id) => plaene.find((p) => p.standort.id === id)?.etagen.map((e) => e.etage) ?? []}
+          darfKostenSehen={darfKostenSehen}
+          onSchliessen={() => setZimmerNeuOffen(false)}
+          onGespeichert={() => {
             setZimmerNeuOffen(false);
             laden();
           }}
@@ -1047,81 +1055,6 @@ function StandortFeld({
         ))}
       </select>
     </div>
-  );
-}
-
-function ZimmerNeuDialog({
-  plaene,
-  standardStandortId,
-  standardEtage,
-  onClose,
-  onAngelegt,
-}: {
-  plaene: RaumplanDto[];
-  standardStandortId?: string;
-  standardEtage?: string;
-  onClose: () => void;
-  onAngelegt: () => void;
-}) {
-  const [formFehler, setFormFehler] = useState<string | null>(null);
-  const [wirdGespeichert, setWirdGespeichert] = useState(false);
-  const [standortId, setStandortId] = useState(standardStandortId ?? plaene[0].standort.id);
-  const etagen = plaene.find((p) => p.standort.id === standortId)?.etagen.map((e) => e.etage) ?? [];
-
-  async function anlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setFormFehler(null);
-    setWirdGespeichert(true);
-    try {
-      await api.zimmerAnlegen({
-        standortId,
-        nummer: String(form.get("nummer") ?? "").trim(),
-        etage: String(form.get("etage") ?? "").trim() || undefined,
-        kapazitaet: Number(form.get("kapazitaet") ?? 1),
-      });
-      onAngelegt();
-    } catch (err) {
-      setFormFehler(err instanceof Error ? err.message : "Zimmer konnte nicht angelegt werden.");
-      setWirdGespeichert(false);
-    }
-  }
-
-  return (
-    <Modal titel="Neues Zimmer" onClose={onClose}>
-      <form onSubmit={anlegen}>
-        {formFehler && (
-          <div className="zv-hinweis zv-hinweis-fehler">
-            <IFehler />
-            {formFehler}
-          </div>
-        )}
-        <StandortFeld id="neues-zimmer-standort" plaene={plaene} wert={standortId} onWaehlen={setStandortId} />
-        <div className="zv-field-row">
-          <div className="zv-field">
-            <label htmlFor="neues-zimmer-nummer">Zimmernummer</label>
-            <input id="neues-zimmer-nummer" name="nummer" placeholder="z. B. 101" required autoFocus />
-          </div>
-          <div className="zv-field">
-            <label htmlFor="neues-zimmer-etage">Etage</label>
-            <input id="neues-zimmer-etage" name="etage" list="neues-zimmer-etagen" defaultValue={standardEtage ?? etagen[0] ?? "EG"} />
-            <datalist id="neues-zimmer-etagen">
-              {etagen.map((e) => (
-                <option key={e} value={e} />
-              ))}
-            </datalist>
-          </div>
-        </div>
-        <div className="zv-field">
-          <label htmlFor="neues-zimmer-kapazitaet">Kapazität (Bewohner:innen)</label>
-          <input id="neues-zimmer-kapazitaet" name="kapazitaet" type="number" min={1} max={12} defaultValue={1} />
-        </div>
-        <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
-          <ISpeichern />
-          {wirdGespeichert ? "Speichert…" : "Zimmer anlegen"}
-        </button>
-      </form>
-    </Modal>
   );
 }
 

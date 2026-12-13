@@ -8,9 +8,11 @@ import type {
   OffenerKapazitaetsantragDto,
   StandortDto,
   ZimmerBewohnerDto,
+  ZimmerArt,
   ZimmerListEintragDto,
+  ZimmerMerkmalDto,
 } from "@zimmerakte/shared";
-import { ZIMMERSTATUS_LABEL } from "@zimmerakte/shared";
+import { ZIMMER_ART_LABEL, ZIMMERSTATUS_LABEL } from "@zimmerakte/shared";
 import { api, tokenBenutzerId } from "../api/client";
 import { formatDatum, heuteBerlin, initialen } from "../format";
 import { filterTextAus, type ListenExport } from "../export/listenExport";
@@ -29,6 +31,7 @@ import {
   IAufgaben,
   IAufklappen,
   IAuszug,
+  IBarrierefrei,
   IBearbeiten,
   IDeaktivieren,
   IEinziehen,
@@ -55,11 +58,10 @@ import {
   BelegungBearbeitenFenster,
   KapazitaetFenster,
   KlientZuweisenFenster,
-  NEUER_STANDORT,
   WartelisteFenster,
-  ZimmerAnlegenFenster,
-  ZimmerBearbeitenFenster,
 } from "./zimmer/ZimmerFenster";
+import { NEUER_STANDORT, ZimmerFormular } from "./zimmer/ZimmerFormular";
+import { ZimmerSteckbrief } from "./zimmer/ZimmerSteckbrief";
 
 /**
  * "teilweise" (Mehrbettzimmer mit noch freiem Platz) bekommt bewusst
@@ -141,6 +143,10 @@ export function Zimmer({
   const [kapazitaetAblehnenAntrag, setKapazitaetAblehnenAntrag] = useState<OffenerKapazitaetsantragDto | null>(null);
 
   const [benutzerListe, setBenutzerListe] = useState<BenutzerListEintragDto[]>([]);
+  // Nur Anzeige: ohne zimmer.kosten-sehen fragt der Dialog keine Miete ab.
+  // Der Server lehnt Miete ohne das Recht ohnehin ab (zimmer.service.ts).
+  const [darfKostenSehen, setDarfKostenSehen] = useState(false);
+  const [merkmale, setMerkmale] = useState<ZimmerMerkmalDto[]>([]);
   const [aufgabenAnzahl, setAufgabenAnzahl] = useState<Record<string, number>>({});
   const [ueberfaelligAnzahl, setUeberfaelligAnzahl] = useState<Record<string, number>>({});
   const [aufgabenImZimmer, setAufgabenImZimmer] = useState<AufgabeDto[]>([]);
@@ -190,6 +196,8 @@ export function Zimmer({
     ladeKlienten();
     ladeAufgabenAnzahl();
     api.benutzerListe().then(setBenutzerListe).catch(() => {});
+    api.einstellungenRechte().then((r) => setDarfKostenSehen(r.zimmerKosten)).catch(() => {});
+    api.zimmerMerkmale().then(setMerkmale).catch(() => {});
   }, []);
 
   function formularOeffnen() {
@@ -380,6 +388,8 @@ export function Zimmer({
   const [statusFilter, setStatusFilter] = useState("");
   const [standortFilter, setStandortFilter] = useState("");
   const [etageFilter, setEtageFilter] = useState("");
+  const [artFilter, setArtFilter] = useState("");
+  const [merkmalFilter, setMerkmalFilter] = useState("");
   const [sortierung, setSortierung] = useState<ZimmerSortierung>("nummer-auf");
 
   const imBereich = zimmer.filter((z) => !standortIds || standortIds.includes(z.standortId));
@@ -391,7 +401,9 @@ export function Zimmer({
           (!statusFilter || z.status === statusFilter) &&
           (!standortFilter || z.standortId === standortFilter) &&
           (!etageFilter || z.etage === etageFilter) &&
-          trifftSuche(suche, [z.nummer, z.etage, z.standortName, ...z.bewohner.map((b) => b.name)]),
+          (!artFilter || z.art === artFilter) &&
+          (!merkmalFilter || z.merkmalIds.includes(merkmalFilter)) &&
+          trifftSuche(suche, [z.nummer, z.etage, z.standortName, z.bezeichnung ?? "", ...z.bewohner.map((b) => b.name)]),
       )
       .sort((a, b) => {
         switch (sortierung) {
@@ -405,7 +417,7 @@ export function Zimmer({
       });
     // imBereich ist von zimmer/standortIds abgeleitet
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zimmer, standortIds, statusFilter, standortFilter, etageFilter, suche, sortierung]);
+  }, [zimmer, standortIds, statusFilter, standortFilter, etageFilter, artFilter, merkmalFilter, suche, sortierung]);
   function zimmerExport(): ListenExport {
     return {
       titel: "Zimmer und Belegung",
@@ -414,6 +426,8 @@ export function Zimmer({
         ["Status", statusFilter ? ZIMMERSTATUS_LABEL[statusFilter as keyof typeof ZIMMERSTATUS_LABEL] : ""],
         ["Standort", standortOptionen.find((o) => o.wert === standortFilter)?.label],
         ["Etage", etageFilter],
+        ["Art", artFilter ? ZIMMER_ART_LABEL[artFilter as ZimmerArt] : ""],
+        ["Merkmal", merkmale.find((m) => m.id === merkmalFilter)?.bezeichnung],
         ["Suche", suche.trim()],
       ]),
       spalten: [
@@ -436,7 +450,15 @@ export function Zimmer({
       ]),
     };
   }
-  const zimmerFilterAktiv = Boolean(statusFilter || standortFilter || etageFilter || suche.trim());
+  const zimmerFilterAktiv = Boolean(statusFilter || standortFilter || etageFilter || artFilter || merkmalFilter || suche.trim());
+  // Nur Arten und Merkmale anbieten, die im Bereich wirklich vorkommen -- ein
+  // Filter, der garantiert nichts findet, ist nur ein weiterer Klick.
+  const artOptionen = (Object.keys(ZIMMER_ART_LABEL) as ZimmerArt[])
+    .filter((a) => imBereich.some((z) => z.art === a))
+    .map((a) => ({ wert: a, label: ZIMMER_ART_LABEL[a] }));
+  const merkmalOptionen = merkmale
+    .filter((m) => imBereich.some((z) => z.merkmalIds.includes(m.id)))
+    .map((m) => ({ wert: m.id, label: m.bezeichnung }));
   const standortOptionen = [...new Map(imBereich.map((z) => [z.standortId, z.standortName])).entries()]
     .map(([wert, label]) => ({ wert, label }))
     .sort((a, b) => a.label.localeCompare(b.label, "de"));
@@ -481,7 +503,11 @@ export function Zimmer({
     });
   }
 
-  const etagenVorschlaege = Array.from(new Set(zimmer.map((z) => z.etage)));
+  /** Etagen des gewaehlten Standorts zuerst; ein neuer Standort bekommt die ueblichen aller Standorte. */
+  function etagenFuer(standortId: string): string[] {
+    const eigene = zimmer.filter((z) => z.standortId === standortId).map((z) => z.etage);
+    return Array.from(new Set(eigene.length ? eigene : zimmer.map((z) => z.etage)));
+  }
 
   /**
    * Inhalt des Zimmer-Panels. Aufbau wie die Klientenakte (Kopf mit einer
@@ -506,14 +532,14 @@ export function Zimmer({
           </span>
           <div className="zv-akte-titel">
             <h2>
-              Zimmer {z.nummer}
+              {ZIMMER_ART_LABEL[z.art]} {z.nummer}
               <span className={`zv-pill zv-pill-${z.status}`}>
                 <StatusIcon />
                 {ZIMMERSTATUS_LABEL[z.status]}
               </span>
             </h2>
             <p className="zv-akte-meta">
-              {[z.standortName, z.etage, `${z.bewohner.length} von ${z.kapazitaet} ${z.kapazitaet === 1 ? "Platz" : "Plätzen"} belegt`]
+              {[z.bezeichnung, z.standortName, z.etage, `${z.bewohner.length} von ${z.kapazitaet} ${z.kapazitaet === 1 ? "Platz" : "Plätzen"} belegt`]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
@@ -749,6 +775,8 @@ export function Zimmer({
             )}
           </section>
 
+          <ZimmerSteckbrief zimmer={z} onBearbeiten={() => setBearbeitetesZimmer(z)} />
+
           <section aria-label="Warteliste">
             <div className="zv-abschnittskopf">
               <h3>
@@ -909,6 +937,34 @@ export function Zimmer({
                 onWaehlen: setEtageFilter,
                 onEntfernen: () => setEtageFilter(""),
               },
+              ...(artOptionen.length > 1
+                ? [
+                    {
+                      id: "art",
+                      label: "Art",
+                      icon: <IZimmer />,
+                      wert: artFilter ? ZIMMER_ART_LABEL[artFilter as ZimmerArt] : null,
+                      optionen: artOptionen,
+                      gewaehlt: artFilter || null,
+                      onWaehlen: setArtFilter,
+                      onEntfernen: () => setArtFilter(""),
+                    },
+                  ]
+                : []),
+              ...(merkmalOptionen.length > 0
+                ? [
+                    {
+                      id: "merkmal",
+                      label: "Merkmal",
+                      icon: <IBarrierefrei />,
+                      wert: merkmale.find((m) => m.id === merkmalFilter)?.bezeichnung ?? null,
+                      optionen: merkmalOptionen,
+                      gewaehlt: merkmalFilter || null,
+                      onWaehlen: setMerkmalFilter,
+                      onEntfernen: () => setMerkmalFilter(""),
+                    },
+                  ]
+                : []),
             ]}
             sortierung={{
               optionen: (Object.keys(ZIMMER_SORTIERUNG_LABEL) as ZimmerSortierung[]).map((o) => ({ wert: o, label: ZIMMER_SORTIERUNG_LABEL[o] })),
@@ -921,6 +977,8 @@ export function Zimmer({
               setStatusFilter("");
               setStandortFilter("");
               setEtageFilter("");
+              setArtFilter("");
+              setMerkmalFilter("");
               setSuche("");
             }}
           >
@@ -997,32 +1055,30 @@ export function Zimmer({
           ))}
       </Seitenpanel>
 
-      <datalist id="zv-etagen-vorschlaege">
-        {etagenVorschlaege.map((e) => (
-          <option key={e} value={e} />
-        ))}
-      </datalist>
 
       {formularOffen && (
-        <ZimmerAnlegenFenster
-          standorte={standorte}
-          standortIds={standortIds}
-          einStandort={einStandort}
-          eingebettet={eingebettet}
-          standortAuswahl={standortAuswahl}
-          onStandortAuswahl={setStandortAuswahl}
+        <ZimmerFormular
+          standorte={standorte.filter((st) => st.aktiv && (!standortIds || standortIds.includes(st.id)))}
+          standardStandortId={standortAuswahl}
+          neuerStandortErlaubt={!eingebettet}
+          etagenFuer={etagenFuer}
+          darfKostenSehen={darfKostenSehen}
           onSchliessen={() => setFormularOffen(false)}
-          onAngelegt={() => {
+          onGespeichert={(id) => {
             setFormularOffen(false);
             ladeZimmer();
             ladeStandorte();
+            if (id) setAusgewaehltesZimmerId(id);
           }}
         />
       )}
 
       {bearbeitetesZimmer && (
-        <ZimmerBearbeitenFenster
+        <ZimmerFormular
           zimmer={bearbeitetesZimmer}
+          standorte={standorte}
+          etagenFuer={etagenFuer}
+          darfKostenSehen={darfKostenSehen}
           onSchliessen={() => setBearbeitetesZimmer(null)}
           onGespeichert={() => {
             setBearbeitetesZimmer(null);

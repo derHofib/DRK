@@ -1,5 +1,5 @@
-import { CSSProperties, FormEvent, useState, type ReactNode } from "react";
-import type { AbwesenheitGrundDto, AbwesenheitGrundFarbe, LeistungsartDto } from "@zimmerakte/shared";
+import { CSSProperties, FormEvent, useEffect, useState, type ReactNode } from "react";
+import type { AbwesenheitGrundDto, AbwesenheitGrundFarbe, LeistungsartDto, ZimmerMerkmalDto } from "@zimmerakte/shared";
 import { ABWESENHEIT_GRUND_FARBEN, ABWESENHEIT_GRUND_FARBE_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { Modal } from "../components/Modal";
@@ -443,5 +443,140 @@ function GesperrtErklaerung({ eintraege }: { eintraege: { name: string; warum?: 
         ))}
       </ul>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Zimmer-Merkmale (migrations/0110)
+// ---------------------------------------------------------------------------
+
+/**
+ * Merkmale, die man beim Zimmer ankreuzt und nach denen die Zimmerliste
+ * filtert (Balkon, Bad im Zimmer …). Eine Traeger-Liste statt fester Werte:
+ * welches Merkmal bei der Zuweisung zaehlt, weiss die Einrichtung, nicht wir.
+ * Nichts ist gesperrt -- an keinem Merkmal haengt Logik. Ein benutztes
+ * Merkmal laesst sich nur ausblenden, damit kein Zimmer es still verliert.
+ */
+export function ZimmerMerkmaleVerwaltung({ darf }: { darf: boolean }) {
+  const [liste, setListe] = useState<ZimmerMerkmalDto[]>([]);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<ZimmerMerkmalDto | "neu" | null>(null);
+
+  useEffect(() => {
+    api.zimmerMerkmale().then(setListe).catch((err) => setFehler(err instanceof Error ? err.message : "Merkmale konnten nicht geladen werden."));
+  }, []);
+
+  async function schieben(id: string, richtung: -1 | 1) {
+    const ids = getauscht(
+      liste.map((m) => m.id),
+      id,
+      richtung
+    );
+    if (!ids) return;
+    setFehler(null);
+    try {
+      setListe(await api.zimmerMerkmaleReihenfolge(ids));
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Reihenfolge konnte nicht gespeichert werden.");
+    }
+  }
+
+  return (
+    <div>
+      <Kopf
+        titel="Zimmer-Merkmale"
+        text="Was man beim Anlegen eines Zimmers ankreuzen kann, etwa Balkon oder eigenes Bad. Die Zimmerliste lässt sich danach filtern."
+        darf={darf}
+        neuText="Neues Merkmal"
+        onNeu={() => setDialog("neu")}
+      />
+      <Fehler text={fehler} />
+      <div className="zv-karten-liste zv-typen-liste" style={{ "--zv-liste-spalten": darf ? AKTIONEN_SPALTEN : "2fr 1.4fr 1fr" } as CSSProperties}>
+        <div className="zv-liste-kopf">
+          <span>Bezeichnung</span>
+          <span>Zimmer</span>
+          <span>Status</span>
+          <span></span>
+        </div>
+        {liste.map((m, i) => (
+          <div key={m.id} className={`zv-info-karte${m.aktiv ? "" : " zv-typen-aus"}`} data-testid="zimmer-merkmal">
+            <span className="zv-liste-zelle-titel">{m.bezeichnung}</span>
+            <span className="zv-liste-zelle" data-label="Zimmer">
+              {m.zimmerAnzahl === 0 ? "keins" : m.zimmerAnzahl === 1 ? "1 Zimmer" : `${m.zimmerAnzahl} Zimmer`}
+            </span>
+            <span className="zv-liste-zelle" data-label="Status">
+              <span className={`zv-pill ${m.aktiv ? "zv-pill-zugeordnet" : "zv-pill-neutral"}`}>{m.aktiv ? "Aktiv" : "Ausgeblendet"}</span>
+            </span>
+            <span className="zv-liste-zelle-aktionen">
+              {darf && (
+                <button type="button" className="zv-link-btn" onClick={() => setDialog(m)}>
+                  <IBearbeiten />
+                  Bearbeiten
+                </button>
+              )}
+              {darf && <Pfeile name={m.bezeichnung} i={i} anzahl={liste.length} onSchieben={(r) => void schieben(m.id, r)} />}
+            </span>
+          </div>
+        ))}
+      </div>
+      {!darf && <p className="zv-feld-hilfe">Ändern darf, wer Zimmer bearbeiten darf.</p>}
+      {dialog && (
+        <MerkmalDialog
+          merkmal={dialog === "neu" ? null : dialog}
+          onClose={() => setDialog(null)}
+          onGespeichert={(neu) => {
+            setListe(neu);
+            setDialog(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function MerkmalDialog({ merkmal, onClose, onGespeichert }: { merkmal: ZimmerMerkmalDto | null; onClose: () => void; onGespeichert: (liste: ZimmerMerkmalDto[]) => void }) {
+  const [bezeichnung, setBezeichnung] = useState(merkmal?.bezeichnung ?? "");
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [wirdGespeichert, setWirdGespeichert] = useState(false);
+
+  async function ausfuehren(f: () => Promise<ZimmerMerkmalDto[]>, fallback: string) {
+    setFehler(null);
+    try {
+      onGespeichert(await f());
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : fallback);
+    }
+  }
+
+  async function speichern(e: FormEvent) {
+    e.preventDefault();
+    setWirdGespeichert(true);
+    const b = bezeichnung.trim();
+    await ausfuehren(() => (merkmal ? api.zimmerMerkmalAendern(merkmal.id, { bezeichnung: b }) : api.zimmerMerkmalAnlegen(b)), "Merkmal konnte nicht gespeichert werden.");
+    setWirdGespeichert(false);
+  }
+
+  return (
+    <Modal titel={merkmal ? `Merkmal „${merkmal.bezeichnung}“` : "Neues Merkmal"} onClose={onClose}>
+      <form onSubmit={speichern}>
+        <Fehler text={fehler} />
+        <div className="zv-field">
+          <label htmlFor="merkmal-bezeichnung">Bezeichnung</label>
+          <input id="merkmal-bezeichnung" value={bezeichnung} onChange={(e) => setBezeichnung(e.target.value)} placeholder="z. B. Balkon" maxLength={40} required autoFocus />
+        </div>
+        <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert || !bezeichnung.trim()}>
+          <ISpeichern />
+          {wirdGespeichert ? "Speichert…" : merkmal ? "Speichern" : "Merkmal anlegen"}
+        </button>
+        {merkmal && (
+          <DialogFuss
+            aktiv={merkmal.aktiv}
+            onAktivSchalten={() => void ausfuehren(() => api.zimmerMerkmalAendern(merkmal.id, { aktiv: !merkmal.aktiv }), "Merkmal konnte nicht geändert werden.")}
+            onLoeschen={() => void ausfuehren(() => api.zimmerMerkmalLoeschen(merkmal.id), "Merkmal konnte nicht gelöscht werden.")}
+            hilfe="Ausgeblendet steht das Merkmal beim Anlegen nicht mehr zur Wahl; Zimmer, die es haben, behalten es. Löschen geht nur, solange kein Zimmer es hat."
+          />
+        )}
+      </form>
+    </Modal>
   );
 }

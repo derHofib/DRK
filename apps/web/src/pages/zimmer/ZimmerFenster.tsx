@@ -2,7 +2,6 @@ import { FormEvent, useState } from "react";
 import type {
   BelegungsverlaufEintragDto,
   KlientListEintragDto,
-  StandortDto,
   ZimmerBewohnerDto,
   ZimmerListEintragDto,
 } from "@zimmerakte/shared";
@@ -10,7 +9,7 @@ import { api } from "../../api/client";
 import { heuteBerlin } from "../../format";
 import { Modal } from "../../components/Modal";
 import { Datumsfeld, Zeitraumfeld } from "../../components/Datumsfeld";
-import { IAbbrechen, IAuszug, IEinziehen, IFehler, ISpeichern, IWarteliste } from "../../components/icons";
+import { IAuszug, IEinziehen, IFehler, ISpeichern, IWarteliste } from "../../components/icons";
 
 /**
  * Die Formular-Fenster der Zimmerseite. Standen vorher alle in Zimmer.tsx,
@@ -21,9 +20,6 @@ import { IAbbrechen, IAuszug, IEinziehen, IFehler, ISpeichern, IWarteliste } fro
  * Öffnen zurückgesetzt -- das tat die Seite vorher von Hand, jetzt ergibt
  * es sich daraus, dass ein geschlossenes Fenster nicht mehr existiert.
  */
-
-/** Sentinel-Wert im Standort-Select fuer "einen neuen Standort anlegen". */
-export const NEUER_STANDORT = "__neu__";
 
 function FensterFehler({ text }: { text: string | null }) {
   if (!text) return null;
@@ -39,225 +35,11 @@ function fehlerText(err: unknown, ersatz: string) {
   return err instanceof Error ? err.message : ersatz;
 }
 
-/**
- * Eigene Wohnanschrift einer Wohnung (Einzelwohnen, Migration 0079): dort
- * ist der Standort das Buero, die Klient:innen wohnen verstreut. Jede
- * Wohnung bleibt ein Zimmer, damit Belegung, Plaetze und Raumplan
- * unveraendert funktionieren -- nur die Anschrift kommt dazu.
+/*
+ * „Neues Zimmer“ und „Zimmer bearbeiten“ stehen seit dem Konzept vom
+ * 13.12.2026 in ZimmerFormular.tsx -- ein Formular fuer Zimmerseite und
+ * Raumplan statt zwei auseinanderlaufender Dialoge.
  */
-function ZimmerAnschriftFeld({ id, vorgabe }: { id: string; vorgabe?: string | null }) {
-  return (
-    <div className="zv-field">
-      <label htmlFor={id}>Eigene Wohnanschrift (optional)</label>
-      <input id={id} name="anschrift" defaultValue={vorgabe ?? ""} placeholder="Straße Nr., PLZ Ort" aria-describedby={`${id}-hinweis`} />
-      <p id={`${id}-hinweis`} className="zv-sub">
-        Nur wenn die Wohnung nicht unter der Anschrift des Standorts liegt, etwa im Einzelwohnen.
-      </p>
-    </div>
-  );
-}
-
-export function ZimmerAnlegenFenster({
-  standorte,
-  standortIds,
-  einStandort,
-  eingebettet,
-  standortAuswahl,
-  onStandortAuswahl,
-  onSchliessen,
-  onAngelegt,
-}: {
-  standorte: StandortDto[];
-  standortIds?: string[];
-  einStandort?: string;
-  eingebettet: boolean;
-  /** Bleibt in der Seite, damit die letzte Wahl beim nächsten Öffnen wieder steht. */
-  standortAuswahl: string;
-  onStandortAuswahl: (id: string) => void;
-  onSchliessen: () => void;
-  onAngelegt: () => void;
-}) {
-  const [formFehler, setFormFehler] = useState<string | null>(null);
-  const [wirdGespeichert, setWirdGespeichert] = useState(false);
-
-  async function zimmerAnlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formElement = e.currentTarget;
-    const form = new FormData(formElement);
-    const nummer = String(form.get("nummer") ?? "").trim();
-    const etage = String(form.get("etage") ?? "").trim();
-    const kapazitaet = Number(form.get("kapazitaet") ?? 1);
-    setFormFehler(null);
-    setWirdGespeichert(true);
-    try {
-      let zielStandortId = standortAuswahl;
-      if (zielStandortId === NEUER_STANDORT) {
-        const name = String(form.get("standortName") ?? "").trim();
-        const neuerStandort = await api.standortAnlegen({
-          name,
-          strasse: String(form.get("standortStrasse") ?? "").trim(),
-          plz: String(form.get("standortPlz") ?? "").trim() || null,
-          ort: String(form.get("standortOrt") ?? "").trim() || null,
-        });
-        zielStandortId = neuerStandort.id;
-      }
-      const anschrift = String(form.get("anschrift") ?? "").trim();
-      await api.zimmerAnlegen({
-        standortId: zielStandortId,
-        nummer,
-        etage: etage || undefined,
-        kapazitaet,
-        anschrift: anschrift || null,
-      });
-      onAngelegt();
-    } catch (err) {
-      setFormFehler(fehlerText(err, "Zimmer konnte nicht angelegt werden."));
-    } finally {
-      setWirdGespeichert(false);
-    }
-  }
-
-  return (
-    <Modal titel="Neues Zimmer" onClose={onSchliessen}>
-      <form onSubmit={zimmerAnlegen}>
-        <FensterFehler text={formFehler} />
-
-        {!einStandort && (
-          <>
-            <div className="zv-field">
-              <label htmlFor="zimmer-standort">Standort</label>
-              <select id="zimmer-standort" value={standortAuswahl} onChange={(e) => onStandortAuswahl(e.target.value)}>
-                {standorte
-                  .filter((s) => s.aktiv && (!standortIds || standortIds.includes(s.id)))
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                {!eingebettet && <option value={NEUER_STANDORT}>+ Neuen Standort anlegen…</option>}
-              </select>
-            </div>
-
-            {standortAuswahl === NEUER_STANDORT && (
-              <>
-                <div className="zv-field">
-                  <label htmlFor="zimmer-standort-name">Name des Standorts</label>
-                  <input id="zimmer-standort-name" name="standortName" placeholder="z. B. Wohnheim Nordstraße" required autoFocus />
-                </div>
-                <div className="zv-field">
-                  <label htmlFor="zimmer-standort-strasse">Straße und Hausnummer</label>
-                  <input id="zimmer-standort-strasse" name="standortStrasse" autoComplete="street-address" required />
-                </div>
-                <div className="zv-field-row">
-                  <div className="zv-field">
-                    <label htmlFor="zimmer-standort-plz">PLZ</label>
-                    <input id="zimmer-standort-plz" name="standortPlz" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required />
-                  </div>
-                  <div className="zv-field">
-                    <label htmlFor="zimmer-standort-ort">Ort</label>
-                    <input id="zimmer-standort-ort" name="standortOrt" required />
-                  </div>
-                </div>
-              </>
-            )}
-          </>
-        )}
-
-        <div className="zv-field-row">
-          <div className="zv-field">
-            <label htmlFor="zimmer-nummer">Zimmernummer</label>
-            <input
-              id="zimmer-nummer"
-              name="nummer"
-              placeholder="z. B. 101"
-              required
-              autoFocus={standortAuswahl !== NEUER_STANDORT}
-            />
-          </div>
-          <div className="zv-field">
-            <label htmlFor="zimmer-etage">Etage</label>
-            <input id="zimmer-etage" name="etage" list="zv-etagen-vorschlaege" placeholder="z. B. EG" defaultValue="EG" />
-          </div>
-        </div>
-
-        <div className="zv-field">
-          <label htmlFor="zimmer-kapazitaet">Kapazität (Bewohner:innen)</label>
-          <input id="zimmer-kapazitaet" name="kapazitaet" type="number" min={1} max={12} defaultValue={1} />
-        </div>
-
-        <ZimmerAnschriftFeld id="zimmer-anschrift" />
-
-        <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert}>
-          <ISpeichern />
-          {wirdGespeichert ? "Speichert…" : "Zimmer anlegen"}
-        </button>
-      </form>
-    </Modal>
-  );
-}
-
-export function ZimmerBearbeitenFenster({
-  zimmer,
-  onSchliessen,
-  onGespeichert,
-}: {
-  zimmer: ZimmerListEintragDto;
-  onSchliessen: () => void;
-  onGespeichert: () => void;
-}) {
-  const [bearbeitenFehler, setBearbeitenFehler] = useState<string | null>(null);
-  const [wirdGespeichert, setWirdGespeichert] = useState(false);
-
-  async function zimmerBearbeiten(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formElement = e.currentTarget;
-    const form = new FormData(formElement);
-    setBearbeitenFehler(null);
-    setWirdGespeichert(true);
-    try {
-      const etage = String(form.get("etage") ?? "").trim();
-      await api.zimmerAktualisieren(zimmer.id, {
-        nummer: String(form.get("nummer") ?? "").trim(),
-        etage: etage || undefined,
-        anschrift: String(form.get("anschrift") ?? "").trim() || null,
-      });
-      onGespeichert();
-    } catch (err) {
-      setBearbeitenFehler(fehlerText(err, "Zimmer konnte nicht gespeichert werden."));
-    } finally {
-      setWirdGespeichert(false);
-    }
-  }
-
-  return (
-    <Modal titel="Zimmer bearbeiten" onClose={onSchliessen}>
-      <form onSubmit={zimmerBearbeiten}>
-        <FensterFehler text={bearbeitenFehler} />
-        <div className="zv-field-row">
-          <div className="zv-field">
-            <label htmlFor="zimmer-bearbeiten-nummer">Zimmernummer</label>
-            <input id="zimmer-bearbeiten-nummer" name="nummer" defaultValue={zimmer.nummer} required autoFocus />
-          </div>
-          <div className="zv-field">
-            <label htmlFor="zimmer-bearbeiten-etage">Etage</label>
-            <input id="zimmer-bearbeiten-etage" name="etage" list="zv-etagen-vorschlaege" defaultValue={zimmer.etage} />
-          </div>
-        </div>
-        <ZimmerAnschriftFeld id="zimmer-bearbeiten-anschrift" vorgabe={zimmer.anschrift} />
-        <div className="zv-vorschau-zeile">
-          <button className="zv-btn" type="submit" disabled={wirdGespeichert}>
-            <ISpeichern />
-            {wirdGespeichert ? "Speichert…" : "Speichern"}
-          </button>
-          <button className="zv-btn zv-btn-still" type="button" onClick={onSchliessen}>
-            <IAbbrechen />
-            Abbrechen
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
 
 export function KlientZuweisenFenster({
   zimmer,
