@@ -228,6 +228,8 @@ export class AmtService {
       );
       await client.query("UPDATE klient SET amt_id = $2 WHERE amt_id = $1", [quelle.id, ziel.id]);
       await client.query("UPDATE kostenuebernahme SET amt_id = $2 WHERE amt_id = $1", [quelle.id, ziel.id]);
+      // Aufnahme-Vorlagen (0103) zeigen sonst auf ein stillgelegtes Amt, das die Auswahl nicht mehr anbietet.
+      await client.query("UPDATE klient_vorlage SET amt_id = $2 WHERE amt_id = $1", [quelle.id, ziel.id]);
       await client.query(
         `UPDATE amt_schreibweise SET amt_id = $2
          WHERE amt_id = $1 AND schreibweise NOT IN (SELECT schreibweise FROM amt_schreibweise WHERE amt_id = $2)`,

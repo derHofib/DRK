@@ -141,6 +141,8 @@ export interface EinstellungenRechteDto {
   aufgabenRegeln: boolean;
   /** Ämterliste pflegen und zusammenführen -- klienten.aemter-verwalten (migrations/0102). */
   aemter: boolean;
+  /** Aufnahme-Vorlagen anlegen und ändern (klienten.vorlagen-verwalten, 0103). */
+  klientVorlagen: boolean;
 }
 
 export interface RueckmeldungBerechtigungDto {
@@ -830,6 +832,8 @@ export interface KlientDetailDto extends KlientListEintragDto {
   stammdaten: KlientStammdatenDto | null;
   kontakte: KlientKontaktDto[];
   archiviertVonName: string | null;
+  /** Nur in der Antwort auf POST /klienten: Formulare der Aufnahme-Vorlage, die nicht angeheftet werden konnten. */
+  formulareNichtAngeheftet?: string[];
   // Ein Eintrag pro Archivierungsvorgang (append-only, siehe
   // klient_archiv_pdf) -- auch nach dem Entarchivieren bleiben fruehere
   // Snapshots herunterladbar.
@@ -7217,3 +7221,57 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
  * Server und Oberflaeche lesen denselben Wert.
  */
 export const PASSWORT_MIN_LAENGE = 12;
+
+// --- Aufnahme-Vorlagen (migrations/0103) ----------------------------------------
+
+/**
+ * Stammdaten-Felder, die eine Vorlage zusätzlich abfragen kann. Schlüssel =
+ * Spalte in klient_stammdaten; dieselbe Liste steht als CHECK in 0103.
+ */
+export const KLIENT_VORLAGE_ZUSATZFELDER = {
+  geburtsort: "Geburtsort",
+  nationalitaet: "Nationalität",
+  sprachen: "Sprachen",
+  sorgeberechtigt: "Sorgeberechtigt",
+  personensorgeberechtigte: "Personensorgeberechtigte",
+  schule: "Schule",
+  klassenstufe: "Klassenstufe",
+  krankenkasse: "Krankenkasse",
+  versichertennummer: "Versichertennummer",
+  allergien: "Allergien",
+  vorherige_einrichtung_traeger: "Vorherige Einrichtung",
+} as const;
+export type KlientVorlageZusatzfeld = keyof typeof KLIENT_VORLAGE_ZUSATZFELDER;
+
+export interface KlientVorlageDto {
+  id: string;
+  bezeichnung: string;
+  standortId: string | null;
+  standortName: string | null;
+  amtId: string | null;
+  amtBezeichnung: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formulare: { id: string; name: string }[];
+}
+
+export interface KlientVorlageEingabe {
+  bezeichnung: string;
+  standortId: string | null;
+  amtId: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formularIds: string[];
+}
+
+/** Was eine Vorlage anheften kann: veröffentlichte Klienten-Formulare. */
+export interface KlientVorlageFormularWahlDto {
+  id: string;
+  name: string;
+}

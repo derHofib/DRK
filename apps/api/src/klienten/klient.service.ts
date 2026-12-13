@@ -3,6 +3,8 @@ import { amtIdErmitteln } from "../aemter/amt-zuordnung";
 import { belegungEinfuegen, belegungFehler } from "../belegungen/belegung.service";
 import { kostenuebernahmeEinfuegen, kostenuebernahmeFehler } from "../kostenuebernahmen/kostenuebernahme.service";
 import { regelnAnstossen } from "../aufgaben/regel-anstoss";
+import { formularEntwurfAnheften } from "../protokolle/protokoll.service";
+import { KLIENT_VORLAGE_ZUSATZFELDER, type KlientVorlageZusatzfeld } from "@zimmerakte/shared";
 import { isPgError } from "../common/pg-error";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
@@ -169,6 +171,10 @@ export class KlientService {
     betreuungsstunden?: string;
     hzlAuszahlungsart?: "bar" | "ueberweisung";
     einzug?: { zimmerId: string; datum: string; kostenuebernahme: boolean; kostenuebernahmeBis?: string };
+    /** Weitere Stammdaten aus einer Aufnahme-Vorlage (nur Spalten aus KLIENT_VORLAGE_ZUSATZFELDER). */
+    zusatz?: Partial<Record<KlientVorlageZusatzfeld, string>>;
+    /** Aufnahme-Vorlage: deren Formulare hängen danach als Entwurf an der Akte. */
+    vorlageId?: string;
   }) {
     const { mandantId, benutzerId } = requireTenantContext();
     const ctx = { mandantId, benutzerId };
@@ -191,6 +197,10 @@ export class KlientService {
           ["betreuungsstunden", input.betreuungsstunden],
           ["hzl_auszahlungsart", input.hzlAuszahlungsart],
         ];
+        // Spaltennamen kommen aus der festen Liste (zod im Controller, CHECK in 0103), nie aus Freitext.
+        for (const [spalte, wert] of Object.entries(input.zusatz ?? {})) {
+          if (spalte in KLIENT_VORLAGE_ZUSATZFELDER) stammdaten.push([spalte, wert]);
+        }
         const gesetzt = stammdaten.filter(([, w]) => w !== undefined && w !== "");
         if (gesetzt.length) {
           if (input.bezugsbetreuerId) {
@@ -211,12 +221,27 @@ export class KlientService {
             await kostenuebernahmeEinfuegen(client, ctx, { klientId, amtId, von: belegung.einzug, bis: input.einzug.kostenuebernahmeBis ?? null });
           }
         }
+        // Formulare der Vorlage als Entwurf anheften -- NACH dem Einzug, weil
+        // das Angebot vom Standort der Klient:in abhängt (ladeAngebot).
+        const nichtAngeheftet: string[] = [];
+        if (input.vorlageId) {
+          const { rows: vf } = await client.query<{ id: string; name: string }>(
+            `SELECT f.id, f.name FROM klient_vorlage_formular vf JOIN formular f ON f.id = vf.formular_id
+             WHERE vf.vorlage_id = $1 ORDER BY vf.position`,
+            [input.vorlageId]
+          );
+          const darf = vf.length > 0 && (await this.rechte.hatRecht("protokolle", "ausfuellen"));
+          for (const f of vf) {
+            if (!darf || !(await formularEntwurfAnheften(client, ctx, klientId, f.id))) nichtAngeheftet.push(f.name);
+          }
+        }
+
         // Dieselbe Sicht wie GET /klienten/:id -- dann zeigt die Akte nach dem
         // Anlegen sofort Zimmer und Stammdaten, ohne zweiten Abruf. Wer auf
         // Einrichtungen beschraenkt ist, sieht eine Klient:in ohne Zimmer dort
         // nicht (standort-restriction.ts); dann nur die Kopfdaten wie bisher.
         const detail = await this.holeDetail(client, benutzerId, klientId);
-        if (detail) return detail;
+        if (detail) return { ...detail, formulareNichtAngeheftet: nichtAngeheftet };
         return {
           id: klientId,
           vorname: input.vorname,
@@ -227,6 +252,7 @@ export class KlientService {
           amt: (await client.query("SELECT bezeichnung FROM amt WHERE id = $1", [amtId])).rows[0].bezeichnung,
           hzlRhythmus: input.hzlRhythmus,
           aktuellesZimmer: null,
+          formulareNichtAngeheftet: nichtAngeheftet,
         };
       });
     } catch (err) {
