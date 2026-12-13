@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from "@nestj
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
 import { KlientService } from "../klienten/klient.service";
+import { AMT_FEHLT, amtFelder, hatAmt } from "../aemter/amt-zuordnung";
 import { AnwaerterService } from "./anwaerter.service";
 
 const statusSchema = z.enum(["offen", "angenommen", "abgelehnt"]);
@@ -28,9 +29,9 @@ const aktualisierenSchema = z.object({
 
 const annehmenSchema = z.object({
   aktenzeichen: z.string().trim().min(1),
-  amt: z.string().trim().min(1),
+  ...amtFelder,
   hzlRhythmus: z.enum(["monatlich", "woechentlich"]).default("monatlich"),
-});
+}).refine(hatAmt, { message: AMT_FEHLT });
 
 const ablehnenSchema = z.object({
   grund: z.string().trim().min(1, "Ein Grund ist erforderlich."),

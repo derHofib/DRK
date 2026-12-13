@@ -1,4 +1,10 @@
 import type {
+  AmtAendernEingabe,
+  AmtDoppelungDto,
+  AmtDto,
+  AmtEingabe,
+  AmtTrefferDto,
+  AmtZusammenfuehrenEingabe,
   AufgabeRegelDto,
   Baustein,
   AufgabeRegelEingabe,
@@ -978,9 +984,22 @@ export const api = {
     nachname: string;
     geburtsdatum: string;
     aktenzeichen: string;
-    amt: string;
+    amtId: string;
     hzlRhythmus: "monatlich" | "woechentlich";
   }) => request<KlientDetailDto>("/klienten", { method: "POST", body: JSON.stringify(payload) }),
+  klientZuordnungAendern: (id: string, payload: { amtId?: string; aktenzeichen?: string }) =>
+    request<KlientDetailDto>(`/klienten/${id}/zuordnung`, { method: "PATCH", body: JSON.stringify(payload) }),
+
+  // Ämterliste (migrations/0102)
+  aemter: () => request<AmtDto[]>("/aemter"),
+  aemterAehnlich: (name: string) => request<AmtTrefferDto[]>(`/aemter/aehnlich?name=${encodeURIComponent(name)}`),
+  aemterDoppelungen: () => request<AmtDoppelungDto[]>("/aemter/doppelungen"),
+  amtAnlegen: (eingabe: AmtEingabe) => request<AmtDto>("/aemter", { method: "POST", body: JSON.stringify(eingabe) }),
+  amtAendern: (id: string, eingabe: AmtAendernEingabe) => request<AmtDto>(`/aemter/${id}`, { method: "PATCH", body: JSON.stringify(eingabe) }),
+  aemterZusammenfuehren: (eingabe: AmtZusammenfuehrenEingabe) =>
+    request<AmtDto>("/aemter/zusammenfuehren", { method: "POST", body: JSON.stringify(eingabe) }),
+  aemterVerschieden: (amtA: string, amtB: string) =>
+    request<{ ok: true }>("/aemter/verschieden", { method: "POST", body: JSON.stringify({ amtA, amtB }) }),
   klientAnonymisieren: (id: string) => request<KlientDetailDto>(`/klienten/${id}/anonymisieren`, { method: "PATCH" }),
   klientArchivieren: (id: string) => request<KlientDetailDto>(`/klienten/${id}/archivieren`, { method: "PATCH" }),
   klientEntarchivieren: (id: string) =>
@@ -1020,7 +1039,7 @@ export const api = {
     }>
   ) => request<AnwaerterDto>(`/anwaerter/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   anwaerterLoeschen: (id: string) => request<{ ok: true }>(`/anwaerter/${id}`, { method: "DELETE" }),
-  anwaerterAnnehmen: (id: string, payload: { aktenzeichen: string; amt: string; hzlRhythmus: HzlRhythmus }) =>
+  anwaerterAnnehmen: (id: string, payload: { aktenzeichen: string; amtId: string; hzlRhythmus: HzlRhythmus }) =>
     request<KlientDetailDto>(`/anwaerter/${id}/annehmen`, { method: "PATCH", body: JSON.stringify(payload) }),
   anwaerterAblehnen: (id: string, grund: string) =>
     request<AnwaerterDto>(`/anwaerter/${id}/ablehnen`, { method: "PATCH", body: JSON.stringify({ grund }) }),
@@ -1214,7 +1233,7 @@ export const api = {
     request<HilfeplanDto>(`/hilfeplaene/ziele/${zielId}/verlauf`, { method: "POST", body: JSON.stringify(payload) }),
   kostenuebernahmenListe: (klientId: string) =>
     request<KostenuebernahmeDto[]>(`/kostenuebernahmen?klientId=${klientId}`),
-  kostenuebernahmeAnlegen: (payload: { klientId: string; amt: string; von: string; bis?: string }) =>
+  kostenuebernahmeAnlegen: (payload: { klientId: string; amtId: string; von: string; bis?: string }) =>
     request<KostenuebernahmeDto>("/kostenuebernahmen", { method: "POST", body: JSON.stringify(payload) }),
   kostenuebernahmeBeenden: (id: string, bis: string) =>
     request<KostenuebernahmeDto>(`/kostenuebernahmen/${id}/beenden`, {

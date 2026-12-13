@@ -612,7 +612,7 @@ export function KlientDetail({
             <HilfeplanTab klientId={klientId} onBerichtOeffnen={() => setAnsicht({ tab: "dokumentation", doku: "tagesberichte" })} />
           )}
           {sichtbarerTab === "finanzen" && ansicht.finanz === "kassenbuch" && <KlientKassenbuchTab klientId={klientId} />}
-          {sichtbarerTab === "finanzen" && ansicht.finanz === "kostenuebernahmen" && <KostenuebernahmenTab klientId={klientId} />}
+          {sichtbarerTab === "finanzen" && ansicht.finanz === "kostenuebernahmen" && <KostenuebernahmenTab klientId={klientId} amtId={klient?.amtId} />}
           {sichtbarerTab === "finanzen" && ansicht.finanz === "rechnungen" && <RechnungenTab klientId={klientId} />}
           {sichtbarerTab === "akte" && ansicht.akte === "stammdaten" && klient && (
             <StammdatenTab klient={klient} onGeaendert={laden} />
