@@ -6,7 +6,7 @@ import { neuerResetToken, resetTokenHash } from "../common/reset-token";
 import { isPgError } from "../common/pg-error";
 import { ermittleErlaubteStandortIds } from "../common/standort-restriction";
 import { ladeStandortSicht, siehtWeniger } from "../common/standort-sicht";
-import type { BenutzerAehnlichDto, BenutzerAngelegtDto, BenutzerZugang, EinladungDto, MitarbeiterZustaendigKurzDto, MitarbeiterZustaendigkeitDto, StandortSichtDto, StandortSichtVorschauDto } from "@zimmerakte/shared";
+import type { BenutzerAehnlichDto, BenutzerAngelegtDto, BenutzerNamensaenderungDto, MitarbeiterAnlegenRechteDto, BenutzerZugang, EinladungDto, MitarbeiterZustaendigKurzDto, MitarbeiterZustaendigkeitDto, StandortSichtDto, StandortSichtVorschauDto } from "@zimmerakte/shared";
 import { ladeZustaendigKurz, ladeZustaendigkeit } from "./zustaendigkeit";
 import { RechteService } from "../rechte/rechte.service";
 import { AuditService } from "../audit/audit.service";
@@ -27,6 +27,14 @@ const EINLADUNG_GUELTIGKEIT_TAGE = 7;
  * Gross/klein, Leerzeichen, Satzzeichen und ae/oe/ue/ss zaehlen nicht. So
  * findet "mira  hoffmann" auch "Mira Hoffmann".
  */
+export interface BenutzerAnlegenEingabe {
+  name: string;
+  email: string;
+  einladen: boolean;
+  rang?: { accountTypId: string; einheitIds?: string[] };
+  vertrag?: { giltAb: string; wochenminuten: number | null; personalnummer: string | null; minijob: boolean; jugendlich: boolean };
+}
+
 export function nameSchluessel(name: string): string {
   return name
     .toLowerCase()
@@ -226,10 +234,18 @@ export class BenutzerService {
    * Hash wird gespeichert); "einladen: false" legt das Konto ohne Link an,
    * z. B. Wochen vor dem ersten Arbeitstag.
    */
-  async anlegen(input: { name: string; email: string; einladen: boolean }): Promise<BenutzerAngelegtDto> {
+  async anlegen(input: BenutzerAnlegenEingabe): Promise<BenutzerAngelegtDto> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
       throw new ForbiddenException("Keine Berechtigung, neue Mitarbeitende anzulegen.");
+    }
+    // Vorab pruefen statt mitten in der Transaktion: ohne das Recht soll
+    // nicht erst ein Konto entstehen und dann alles zurueckrollen.
+    if (input.rang && !(await this.rechte.hatRecht("organigramm", "manage-permissions"))) {
+      throw new ForbiddenException("Den Rang vergibt die Geschäftsführung. Legen Sie das Konto ohne Rang an.");
+    }
+    if (input.vertrag && !(await this.rechte.hatRecht("arbeitszeit", "vertrag"))) {
+      throw new ForbiddenException("Für Vertragsdaten fehlt die Berechtigung. Legen Sie das Konto ohne Arbeitszeit an.");
     }
 
     try {
@@ -248,6 +264,19 @@ export class BenutzerService {
           objektId: b.id,
           nachher: { name: b.name, email: b.email, eingeladen: input.einladen },
         });
+        // Alles in derselben Transaktion (Konzept Stufe 2): scheitert der
+        // Rang oder der Vertrag, gibt es auch kein halbes Konto ohne Rechte.
+        if (input.rang) {
+          await this.rangSetzenIn(client, b.id, null, input.rang.accountTypId, input.rang.einheitIds);
+        }
+        if (input.vertrag) {
+          await client.query(
+            `INSERT INTO mitarbeiter_vertrag (mandant_id, benutzer_id, gilt_ab, wochenminuten, personalnummer, minijob, jugendlich, erstellt_von)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [ctx.mandantId, b.id, input.vertrag.giltAb, input.vertrag.wochenminuten, input.vertrag.personalnummer,
+             input.vertrag.minijob, input.vertrag.jugendlich, ctx.benutzerId]
+          );
+        }
         const einladung = input.einladen ? await this.einladungAusstellen(client, b.id) : null;
         return { ...b, einladung };
       });
@@ -259,6 +288,61 @@ export class BenutzerService {
       }
       throw err;
     }
+  }
+
+  /** Was der Dialog „Neuer Mitarbeiter“ anbieten darf (die Pruefung bleibt im Anlegen). */
+  async anlegenRechte(): Promise<MitarbeiterAnlegenRechteDto> {
+    const [anlegen, rangVergeben, vertrag] = await Promise.all([
+      this.rechte.hatRecht("mitarbeitende", "anlegen"),
+      this.rechte.hatRecht("organigramm", "manage-permissions"),
+      this.rechte.hatRecht("arbeitszeit", "vertrag"),
+    ]);
+    return { anlegen, rangVergeben, vertrag };
+  }
+
+  /**
+   * Name aendern (Heirat, Tippfehler). Der alte Name bleibt im Protokoll und
+   * ist ueber namensverlauf() lesbar; Tagesberichte usw. zeigen den Namen
+   * ueber den Bezug, also ab sofort den neuen.
+   */
+  async nameAendern(benutzerId: string, name: string): Promise<{ id: string; name: string }> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, Namen von Mitarbeitenden zu ändern.");
+    }
+    return this.db.withTenant(async (client) => {
+      const { rows } = await client.query<{ name: string }>("SELECT name FROM benutzer WHERE id = $1 FOR UPDATE", [benutzerId]);
+      if (rows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
+      const neu = name.trim();
+      if (rows[0].name === neu) return { id: benutzerId, name: neu };
+      await client.query("UPDATE benutzer SET name = $2 WHERE id = $1", [benutzerId, neu]);
+      await this.audit.protokollieren(client, {
+        modul: "mitarbeitende",
+        aktion: "name-aendern",
+        objektTyp: "benutzer",
+        objektId: benutzerId,
+        vorher: { name: rows[0].name },
+        nachher: { name: neu },
+      });
+      return { id: benutzerId, name: neu };
+    });
+  }
+
+  async namensverlauf(benutzerId: string): Promise<BenutzerNamensaenderungDto[]> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
+      throw new ForbiddenException("Keine Berechtigung, den Namensverlauf zu sehen.");
+    }
+    return this.db.withTenant(async (client) => {
+      const { rows } = await client.query<BenutzerNamensaenderungDto>(
+        `SELECT a.vorher->>'name' AS "vorher", a.nachher->>'name' AS "nachher",
+                to_char(a.erstellt_am AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD"T"HH24:MI:SS') AS "am",
+                COALESCE(g.name, '') AS "geaendertVon"
+         FROM audit_log a LEFT JOIN benutzer g ON g.id = a.benutzer_id
+         WHERE a.objekt_typ = 'benutzer' AND a.objekt_id = $1 AND a.aktion = 'name-aendern'
+         ORDER BY a.erstellt_am DESC`,
+        [benutzerId]
+      );
+      return rows;
+    });
   }
 
   /**
@@ -777,137 +861,9 @@ export class BenutzerService {
     }
 
     try {
-      return await this.db.withTenant(async (client) => {
-        const { rows: zielRows } = await client.query("SELECT id FROM benutzer WHERE id = $1", [zielBenutzerId]);
-        if (zielRows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
-
-        // Ein Rang ist der Account-Typ, nicht eine schon vorhandene Position:
-        // sonst waeren selbst angelegte Typen ohne Position nicht waehlbar.
-        let positionId = positionIdEingabe;
-        // Standorte nur mit gewaehltem Typ und nicht fuer Vollzugriff: dessen
-        // Rechte gelten ohnehin fuer den ganzen Mandanten.
-        let einheitIds = einheitIdsEingabe === undefined ? undefined : [...new Set(einheitIdsEingabe)];
-        if (accountTypId !== undefined) {
-          const ziel = await this.positionFuerAccountTyp(client, accountTypId, ctx.mandantId, ctx.benutzerId, einheitIds !== undefined);
-          positionId = ziel.id;
-          if (ziel.istVollzugriff) einheitIds = undefined;
-        } else {
-          einheitIds = undefined;
-        }
-        if (einheitIds !== undefined && einheitIds.length > 0) {
-          const { rows: gueltig } = await client.query(
-            "SELECT 1 FROM org_unit WHERE id = ANY($1) AND typ = 'einrichtung'",
-            [einheitIds]
-          );
-          if (gueltig.length !== einheitIds.length) {
-            throw new BadRequestException("Mindestens ein gewählter Standort ist keine Einrichtung dieses Mandanten.");
-          }
-        }
-
-        if (positionId !== null) {
-          const { rows: posRows } = await client.query<{ aktiv: boolean }>(
-            "SELECT aktiv FROM org_position WHERE id = $1",
-            [positionId]
-          );
-          if (posRows.length === 0) throw new NotFoundException("Position nicht gefunden.");
-          if (!posRows[0].aktiv) throw new ConflictException("Diese Position ist deaktiviert.");
-        }
-
-        const vorher = await this.ladePositionen(client, zielBenutzerId);
-
-        // Offen = laeuft heute oder beginnt spaeter. Eine schon in der
-        // Zukunft geplante Besetzung zaehlt mit -- sonst kaeme der alte Rang
-        // an ihrem Startdatum still zurueck.
-        // "laeuft" kommt aus SQL statt aus einem JS-Datum: CURRENT_DATE der
-        // Datenbank ist dieselbe Uhr, die auch die Rechte-Engine benutzt.
-        const { rows: offen } = await client.query<{ id: string; position_id: string; laeuft: boolean; rang: string }>(
-          `SELECT pb.id, pb.position_id, pb.gueltig_ab <= CURRENT_DATE AS laeuft,
-                  p.account_typ_id::text || ':' || p.titel AS rang
-           FROM org_position_besetzung pb JOIN org_position p ON p.id = pb.position_id
-           WHERE pb.benutzer_id = $1 AND (pb.gueltig_bis IS NULL OR pb.gueltig_bis >= CURRENT_DATE)`,
-          [zielBenutzerId]
-        );
-        // Derselbe Rang in einer anderen Einheit ist kein Wechsel: das
-        // Dropdown zeigt jeden Rang nur einmal, die gewaehlte ID ist nur der
-        // Vertreter -- sonst wuerde eine Person mit "Mitarbeiter" in sechs
-        // Einheiten beim Speichern auf eine einzige zusammenschrumpfen.
-        const zielRang = positionId === null ? null : await this.rangVon(client, positionId);
-        // Mit Standorten zaehlt nur die EXAKTE Position: ein gleichnamiger Rang
-        // in einer Einrichtung wird dann durch die Sammelposition ersetzt.
-        const mitStandorten = einheitIds !== undefined;
-        const behalten = offen.find(
-          (b) => b.laeuft && (b.position_id === positionId || (!mitStandorten && b.rang === zielRang))
-        );
-
-        const beenden = offen
-          .filter((b) => b !== behalten && (mitStandorten || !(zielRang !== null && b.rang === zielRang && b.laeuft)))
-          .map((b) => b.id);
-        let besetzungId = behalten?.id ?? null;
-        if (positionId !== null && !behalten) {
-          const { rows: neu } = await client.query<{ id: string }>(
-            `INSERT INTO org_position_besetzung (mandant_id, position_id, benutzer_id, erstellt_von)
-             VALUES ($1, $2, $3, $4) RETURNING id`,
-            [ctx.mandantId, positionId, zielBenutzerId, ctx.benutzerId]
-          );
-          besetzungId = neu[0].id;
-          // Die Standorte der Person ziehen mit um: ihre bisherigen Positionen
-          // waren ihr Standortzugang (je Einheit eine Position). Ohne
-          // Uebernahme haette sie nach dem Rangwechsel nur noch den Anker der
-          // neuen Position und still fuenf Standorte verloren.
-          if (beenden.length > 0 && !mitStandorten) {
-            await client.query(
-              `INSERT INTO org_position_besetzung_einheit (mandant_id, besetzung_id, org_unit_id)
-               SELECT $1, $2, u.id
-               FROM (
-                 SELECT p.org_unit_id AS id
-                   FROM org_position_besetzung b JOIN org_position p ON p.id = b.position_id
-                  WHERE b.id = ANY($3) AND p.typ = 'linie'
-                 UNION
-                 SELECT w.org_unit_id
-                   FROM org_position_besetzung b JOIN org_position_weitere_einheit w ON w.position_id = b.position_id
-                  WHERE b.id = ANY($3)
-                 UNION
-                 SELECT e.org_unit_id FROM org_position_besetzung_einheit e WHERE e.besetzung_id = ANY($3)
-               ) u
-               WHERE u.id <> (SELECT org_unit_id FROM org_position WHERE id = $4)
-                 AND (SELECT typ FROM org_position WHERE id = $4) = 'linie'`,
-              [ctx.mandantId, neu[0].id, beenden, positionId]
-            );
-          }
-        }
-        if (beenden.length > 0) {
-          await client.query(
-            `UPDATE org_position_besetzung SET gueltig_bis = GREATEST(gueltig_ab, CURRENT_DATE) - 1
-             WHERE id = ANY($1)`,
-            [beenden]
-          );
-        }
-        if (mitStandorten && besetzungId !== null) {
-          // Ersetzen statt ergaenzen: der Dialog zeigt den vollen Stand, was
-          // dort abgewaehlt wurde, soll auch wirklich weg sein.
-          await client.query("DELETE FROM org_position_besetzung_einheit WHERE besetzung_id = $1", [besetzungId]);
-          if (einheitIds!.length > 0) {
-            await client.query(
-              `INSERT INTO org_position_besetzung_einheit (mandant_id, besetzung_id, org_unit_id)
-               SELECT $1, $2, unnest($3::uuid[])`,
-              [ctx.mandantId, besetzungId, einheitIds]
-            );
-          }
-        }
-
-        const nachher = await this.ladePositionen(client, zielBenutzerId);
-        if ((positionId !== null && !behalten) || beenden.length > 0 || mitStandorten) {
-          await this.audit.protokollieren(client, {
-            modul: "mitarbeitende",
-            aktion: "rang-aendern",
-            objektTyp: "benutzer",
-            objektId: zielBenutzerId,
-            vorher: { positionen: vorher },
-            nachher: { positionen: nachher, ...(mitStandorten ? { standortIds: einheitIds } : {}) },
-          });
-        }
-        return { id: zielBenutzerId, positionen: nachher };
-      });
+      return await this.db.withTenant((client) =>
+        this.rangSetzenIn(client, zielBenutzerId, positionIdEingabe, accountTypId, einheitIdsEingabe)
+      );
     } catch (err) {
       if (isPgError(err) && err.code === RAISE_EXCEPTION) {
         throw new ConflictException(
@@ -916,6 +872,150 @@ export class BenutzerService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Rang (und "Arbeitet an") in der Transaktion des Aufrufers setzen. Die
+   * Rechtepruefung macht der Aufrufer: Rang aendern (positionWechseln) und
+   * Anlegen mit Rang pruefen sie verschieden, das SQL ist dasselbe.
+   */
+  private async rangSetzenIn(
+    client: PoolClient,
+    zielBenutzerId: string,
+    positionIdEingabe: string | null,
+    accountTypId?: string,
+    einheitIdsEingabe?: string[]
+  ): Promise<{ id: string; positionen: BenutzerListEintrag["positionen"] }> {
+    const ctx = requireTenantContext();
+    const { rows: zielRows } = await client.query("SELECT id FROM benutzer WHERE id = $1", [zielBenutzerId]);
+    if (zielRows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
+
+    // Ein Rang ist der Account-Typ, nicht eine schon vorhandene Position:
+    // sonst waeren selbst angelegte Typen ohne Position nicht waehlbar.
+    let positionId = positionIdEingabe;
+    // Standorte nur mit gewaehltem Typ und nicht fuer Vollzugriff: dessen
+    // Rechte gelten ohnehin fuer den ganzen Mandanten.
+    let einheitIds = einheitIdsEingabe === undefined ? undefined : [...new Set(einheitIdsEingabe)];
+    if (accountTypId !== undefined) {
+      const ziel = await this.positionFuerAccountTyp(client, accountTypId, ctx.mandantId, ctx.benutzerId, einheitIds !== undefined);
+      positionId = ziel.id;
+      if (ziel.istVollzugriff) einheitIds = undefined;
+    } else {
+      einheitIds = undefined;
+    }
+    if (einheitIds !== undefined && einheitIds.length > 0) {
+      const { rows: gueltig } = await client.query(
+        "SELECT 1 FROM org_unit WHERE id = ANY($1) AND typ = 'einrichtung'",
+        [einheitIds]
+      );
+      if (gueltig.length !== einheitIds.length) {
+        throw new BadRequestException("Mindestens ein gewählter Standort ist keine Einrichtung dieses Mandanten.");
+      }
+    }
+
+    if (positionId !== null) {
+      const { rows: posRows } = await client.query<{ aktiv: boolean }>(
+        "SELECT aktiv FROM org_position WHERE id = $1",
+        [positionId]
+      );
+      if (posRows.length === 0) throw new NotFoundException("Position nicht gefunden.");
+      if (!posRows[0].aktiv) throw new ConflictException("Diese Position ist deaktiviert.");
+    }
+
+    const vorher = await this.ladePositionen(client, zielBenutzerId);
+
+    // Offen = laeuft heute oder beginnt spaeter. Eine schon in der
+    // Zukunft geplante Besetzung zaehlt mit -- sonst kaeme der alte Rang
+    // an ihrem Startdatum still zurueck.
+    // "laeuft" kommt aus SQL statt aus einem JS-Datum: CURRENT_DATE der
+    // Datenbank ist dieselbe Uhr, die auch die Rechte-Engine benutzt.
+    const { rows: offen } = await client.query<{ id: string; position_id: string; laeuft: boolean; rang: string }>(
+      `SELECT pb.id, pb.position_id, pb.gueltig_ab <= CURRENT_DATE AS laeuft,
+              p.account_typ_id::text || ':' || p.titel AS rang
+       FROM org_position_besetzung pb JOIN org_position p ON p.id = pb.position_id
+       WHERE pb.benutzer_id = $1 AND (pb.gueltig_bis IS NULL OR pb.gueltig_bis >= CURRENT_DATE)`,
+      [zielBenutzerId]
+    );
+    // Derselbe Rang in einer anderen Einheit ist kein Wechsel: das
+    // Dropdown zeigt jeden Rang nur einmal, die gewaehlte ID ist nur der
+    // Vertreter -- sonst wuerde eine Person mit "Mitarbeiter" in sechs
+    // Einheiten beim Speichern auf eine einzige zusammenschrumpfen.
+    const zielRang = positionId === null ? null : await this.rangVon(client, positionId);
+    // Mit Standorten zaehlt nur die EXAKTE Position: ein gleichnamiger Rang
+    // in einer Einrichtung wird dann durch die Sammelposition ersetzt.
+    const mitStandorten = einheitIds !== undefined;
+    const behalten = offen.find(
+      (b) => b.laeuft && (b.position_id === positionId || (!mitStandorten && b.rang === zielRang))
+    );
+
+    const beenden = offen
+      .filter((b) => b !== behalten && (mitStandorten || !(zielRang !== null && b.rang === zielRang && b.laeuft)))
+      .map((b) => b.id);
+    let besetzungId = behalten?.id ?? null;
+    if (positionId !== null && !behalten) {
+      const { rows: neu } = await client.query<{ id: string }>(
+        `INSERT INTO org_position_besetzung (mandant_id, position_id, benutzer_id, erstellt_von)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [ctx.mandantId, positionId, zielBenutzerId, ctx.benutzerId]
+      );
+      besetzungId = neu[0].id;
+      // Die Standorte der Person ziehen mit um: ihre bisherigen Positionen
+      // waren ihr Standortzugang (je Einheit eine Position). Ohne
+      // Uebernahme haette sie nach dem Rangwechsel nur noch den Anker der
+      // neuen Position und still fuenf Standorte verloren.
+      if (beenden.length > 0 && !mitStandorten) {
+        await client.query(
+          `INSERT INTO org_position_besetzung_einheit (mandant_id, besetzung_id, org_unit_id)
+           SELECT $1, $2, u.id
+           FROM (
+             SELECT p.org_unit_id AS id
+               FROM org_position_besetzung b JOIN org_position p ON p.id = b.position_id
+              WHERE b.id = ANY($3) AND p.typ = 'linie'
+             UNION
+             SELECT w.org_unit_id
+               FROM org_position_besetzung b JOIN org_position_weitere_einheit w ON w.position_id = b.position_id
+              WHERE b.id = ANY($3)
+             UNION
+             SELECT e.org_unit_id FROM org_position_besetzung_einheit e WHERE e.besetzung_id = ANY($3)
+           ) u
+           WHERE u.id <> (SELECT org_unit_id FROM org_position WHERE id = $4)
+             AND (SELECT typ FROM org_position WHERE id = $4) = 'linie'`,
+          [ctx.mandantId, neu[0].id, beenden, positionId]
+        );
+      }
+    }
+    if (beenden.length > 0) {
+      await client.query(
+        `UPDATE org_position_besetzung SET gueltig_bis = GREATEST(gueltig_ab, CURRENT_DATE) - 1
+         WHERE id = ANY($1)`,
+        [beenden]
+      );
+    }
+    if (mitStandorten && besetzungId !== null) {
+      // Ersetzen statt ergaenzen: der Dialog zeigt den vollen Stand, was
+      // dort abgewaehlt wurde, soll auch wirklich weg sein.
+      await client.query("DELETE FROM org_position_besetzung_einheit WHERE besetzung_id = $1", [besetzungId]);
+      if (einheitIds!.length > 0) {
+        await client.query(
+          `INSERT INTO org_position_besetzung_einheit (mandant_id, besetzung_id, org_unit_id)
+           SELECT $1, $2, unnest($3::uuid[])`,
+          [ctx.mandantId, besetzungId, einheitIds]
+        );
+      }
+    }
+
+    const nachher = await this.ladePositionen(client, zielBenutzerId);
+    if ((positionId !== null && !behalten) || beenden.length > 0 || mitStandorten) {
+      await this.audit.protokollieren(client, {
+        modul: "mitarbeitende",
+        aktion: "rang-aendern",
+        objektTyp: "benutzer",
+        objektId: zielBenutzerId,
+        vorher: { positionen: vorher },
+        nachher: { positionen: nachher, ...(mitStandorten ? { standortIds: einheitIds } : {}) },
+      });
+    }
+    return { id: zielBenutzerId, positionen: nachher };
   }
 
   /**

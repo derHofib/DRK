@@ -451,7 +451,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     o.recht === "rueckmeldungen"
       ? rmRecht.verwalten
       : o.recht === "typen"
-        ? !!(traegerRechte?.kassenbuch || traegerRechte?.termintypen || traegerRechte?.aemter || traegerRechte?.zimmer)
+        ? !!(traegerRechte?.kassenbuch || traegerRechte?.termintypen || traegerRechte?.aemter || traegerRechte?.klientVorlagen || traegerRechte?.zimmer)
         : !!traegerRechte?.[o.recht]
   );
   const [organisatorischOffen, setOrganisatorischOffen] = useState(() => ladeBoolean(SIDEBAR_ORGANISATORISCH_SPEICHER));

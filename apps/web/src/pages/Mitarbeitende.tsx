@@ -12,6 +12,7 @@ import type {
 import { BENUTZER_ZUGANG_LABEL, STANDORT_SICHT_HERKUNFT_LABEL } from "@zimmerakte/shared";
 import { EinladungFenster } from "../components/mitarbeiter/EinladungFenster";
 import { NeuerMitarbeiterDialog } from "../components/mitarbeiter/NeuerMitarbeiterDialog";
+import { NameAendernFenster } from "../components/mitarbeiter/NameAendernFenster";
 import { formatDatum } from "../format";
 import { api } from "../api/client";
 import { AktionsMenue } from "../components/AktionsMenue";
@@ -43,6 +44,7 @@ export function Mitarbeitende({
   const [einladungAnzeige, setEinladungAnzeige] = useState<{ name: string; einladung: EinladungDto; neu: boolean } | null>(null);
   const [traegerName, setTraegerName] = useState("");
   const [emailZiel, setEmailZiel] = useState<BenutzerListEintragDto | null>(null);
+  const [nameZiel, setNameZiel] = useState<BenutzerListEintragDto | null>(null);
   const [emailFehler, setEmailFehler] = useState<string | null>(null);
   const [resetLink, setResetLink] = useState<{ name: string; url: string; laeuftAbAm: string } | null>(null);
   const [kopiert, setKopiert] = useState(false);
@@ -309,6 +311,17 @@ export function Mitarbeitende({
         />
       )}
 
+      {nameZiel && (
+        <NameAendernFenster
+          person={nameZiel}
+          onClose={() => setNameZiel(null)}
+          onGespeichert={() => {
+            setNameZiel(null);
+            laden();
+          }}
+        />
+      )}
+
       {emailZiel && (
         <Modal titel={`E-Mail korrigieren — ${emailZiel.name}`} onClose={() => setEmailZiel(null)}>
           <form onSubmit={emailSpeichern}>
@@ -488,6 +501,10 @@ export function Mitarbeitende({
                   <button role="menuitem" onClick={() => rangOeffnen(b)}>
                     <IMitarbeitende />
                     Rang ändern
+                  </button>
+                  <button role="menuitem" onClick={() => setNameZiel(b)}>
+                    <IBearbeiten />
+                    Name ändern
                   </button>
                   {b.zugang === "aktiv" ? (
                     <button role="menuitem" onClick={() => passwortZuruecksetzen(b)}>

@@ -5,8 +5,9 @@ import { Hauskonten } from "./Hauskonten";
 import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung, ZimmerMerkmaleVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
 import { AemterVerwaltung } from "./AemterVerwaltung";
+import { AufnahmeVorlagen } from "./AufnahmeVorlagen";
 
-type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter" | "zimmermerkmale";
+type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter" | "aufnahmevorlagen" | "zimmermerkmale";
 
 interface ListenEintrag {
   wert: Liste;
@@ -38,6 +39,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
       : []),
     { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
     { wert: "aemter", label: "Ämter", gruppe: "Klient:innen" },
+    { wert: "aufnahmevorlagen", label: "Aufnahme-Vorlagen", gruppe: "Klient:innen" },
     // Nur mit Recht: anders als Abwesenheitsgruende brauchen Betreuer:innen
     // die Liste nicht zu sehen -- sie begegnen Merkmalen nur am Zimmer.
     ...(rechte?.zimmer ? [{ wert: "zimmermerkmale" as const, label: "Zimmer-Merkmale", gruppe: "Einrichtungen" }] : []),
@@ -85,6 +87,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
         {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}
         {aktiv.wert === "leistungsarten" && <LeistungsartenVerwaltung darf={!!rechte?.stunden} />}
         {aktiv.wert === "aemter" && <AemterVerwaltung darf={!!rechte?.aemter} />}
+        {aktiv.wert === "aufnahmevorlagen" && <AufnahmeVorlagen darf={!!rechte?.klientVorlagen} />}
         {aktiv.wert === "zimmermerkmale" && <ZimmerMerkmaleVerwaltung darf={!!rechte?.zimmer} />}
       </section>
     </div>
