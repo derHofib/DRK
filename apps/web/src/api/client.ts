@@ -1,6 +1,10 @@
 import type {
   AmtAendernEingabe,
   AmtDoppelungDto,
+  KlientVorlageDto,
+  KlientVorlageEingabe,
+  KlientVorlageFormularWahlDto,
+  KlientVorlageZusatzfeld,
   AmtDto,
   AmtEingabe,
   AmtTrefferDto,
@@ -1009,7 +1013,17 @@ export const api = {
     betreuungsstunden?: string;
     hzlAuszahlungsart?: "bar" | "ueberweisung";
     einzug?: { zimmerId: string; datum: string; kostenuebernahme: boolean; kostenuebernahmeBis?: string };
+    zusatz?: Partial<Record<KlientVorlageZusatzfeld, string>>;
+    vorlageId?: string;
   }) => request<KlientDetailDto>("/klienten", { method: "POST", body: JSON.stringify(payload) }),
+
+  // Aufnahme-Vorlagen (migrations/0103)
+  klientVorlagen: () => request<KlientVorlageDto[]>("/klient-vorlagen"),
+  klientVorlageFormulare: () => request<KlientVorlageFormularWahlDto[]>("/klient-vorlagen/formulare"),
+  klientVorlageAnlegen: (e: KlientVorlageEingabe) => request<KlientVorlageDto>("/klient-vorlagen", { method: "POST", body: JSON.stringify(e) }),
+  klientVorlageAendern: (id: string, e: KlientVorlageEingabe) =>
+    request<KlientVorlageDto>(`/klient-vorlagen/${id}`, { method: "PATCH", body: JSON.stringify(e) }),
+  klientVorlageLoeschen: (id: string) => request<{ ok: true }>(`/klient-vorlagen/${id}`, { method: "DELETE" }),
   klientZuordnungAendern: (id: string, payload: { amtId?: string; aktenzeichen?: string }) =>
     request<KlientDetailDto>(`/klienten/${id}/zuordnung`, { method: "PATCH", body: JSON.stringify(payload) }),
 

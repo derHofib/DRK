@@ -143,6 +143,8 @@ export interface EinstellungenRechteDto {
   aufgabenRegeln: boolean;
   /** Ämterliste pflegen und zusammenführen -- klienten.aemter-verwalten (migrations/0102). */
   aemter: boolean;
+  /** Aufnahme-Vorlagen anlegen und ändern (klienten.vorlagen-verwalten, 0103). */
+  klientVorlagen: boolean;
   /** Mitarbeiter-Vorlagen pflegen -- organigramm.manage-permissions (migrations/0107). */
   mitarbeiterVorlagen: boolean;
 }
@@ -953,6 +955,8 @@ export interface KlientDetailDto extends KlientListEintragDto {
   stammdaten: KlientStammdatenDto | null;
   kontakte: KlientKontaktDto[];
   archiviertVonName: string | null;
+  /** Nur in der Antwort auf POST /klienten: Formulare der Aufnahme-Vorlage, die nicht angeheftet werden konnten. */
+  formulareNichtAngeheftet?: string[];
   // Ein Eintrag pro Archivierungsvorgang (append-only, siehe
   // klient_archiv_pdf) -- auch nach dem Entarchivieren bleiben fruehere
   // Snapshots herunterladbar.
@@ -7342,6 +7346,60 @@ export function amtTreffer(alle: AmtDto[], name: string): AmtTrefferDto[] {
  */
 export const PASSWORT_MIN_LAENGE = 12;
 
+// --- Aufnahme-Vorlagen (migrations/0103) ----------------------------------------
+
+/**
+ * Stammdaten-Felder, die eine Vorlage zusätzlich abfragen kann. Schlüssel =
+ * Spalte in klient_stammdaten; dieselbe Liste steht als CHECK in 0103.
+ */
+export const KLIENT_VORLAGE_ZUSATZFELDER = {
+  geburtsort: "Geburtsort",
+  nationalitaet: "Nationalität",
+  sprachen: "Sprachen",
+  sorgeberechtigt: "Sorgeberechtigt",
+  personensorgeberechtigte: "Personensorgeberechtigte",
+  schule: "Schule",
+  klassenstufe: "Klassenstufe",
+  krankenkasse: "Krankenkasse",
+  versichertennummer: "Versichertennummer",
+  allergien: "Allergien",
+  vorherige_einrichtung_traeger: "Vorherige Einrichtung",
+} as const;
+export type KlientVorlageZusatzfeld = keyof typeof KLIENT_VORLAGE_ZUSATZFELDER;
+
+export interface KlientVorlageDto {
+  id: string;
+  bezeichnung: string;
+  standortId: string | null;
+  standortName: string | null;
+  amtId: string | null;
+  amtBezeichnung: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formulare: { id: string; name: string }[];
+}
+
+export interface KlientVorlageEingabe {
+  bezeichnung: string;
+  standortId: string | null;
+  amtId: string | null;
+  betreuungsstunden: string | null;
+  hzlRhythmus: HzlRhythmus | null;
+  hzlAuszahlungsart: "bar" | "ueberweisung" | null;
+  kuAbEinzug: boolean;
+  zusatzfelder: KlientVorlageZusatzfeld[];
+  formularIds: string[];
+}
+
+/** Was eine Vorlage anheften kann: veröffentlichte Klienten-Formulare. */
+export interface KlientVorlageFormularWahlDto {
+  id: string;
+  name: string;
+}
+
 /* ==================================================================
    Rechte-Katalog. Steht bewusst in dieser Datei statt in einer eigenen:
    die API laedt das Paket zur Entwicklung als ESM direkt aus src/, wo ein
@@ -7450,6 +7508,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("klienten.anlegen", "Neue Klient:innen anlegen", "Legt eine neue Akte an und darf dabei ein noch fehlendes Amt in die Ämterliste aufnehmen.", "mitarbeiten"),
           r("klienten.bearbeiten", "Stammdaten ändern", "Ändert Angaben zur Person und zur Betreuung.", "mitarbeiten"),
           r("klienten.aemter-verwalten", "Ämterliste pflegen", "Benennt Ämter um und führt doppelte Schreibweisen zusammen. Das wirkt auf alle Akten mit diesem Amt.", "verwalten"),
+          r("klienten.vorlagen-verwalten", "Aufnahme-Vorlagen pflegen", "Legt Vorlagen an, die beim Anlegen einer Klient:in Einrichtung, Amt und Betreuung vorbelegen und Formulare anheften.", "verwalten"),
           r("klienten.archivieren", "Archivieren", "Beendet die Betreuung in der App und holt Akten aus dem Archiv zurück. Die Akte bleibt bis zur Löschfrist lesbar.", "verwalten"),
           r("klienten.anonymisieren", "Anonymisieren", "Entfernt Name und Geburtsdatum aus einer Akte. Das lässt sich nicht zurücknehmen.", "besonders"),
           r("klienten.exportieren", "Akte exportieren", "Lädt die Akte als ZIP oder PDF herunter. Die Daten verlassen damit die App.", "besonders"),
