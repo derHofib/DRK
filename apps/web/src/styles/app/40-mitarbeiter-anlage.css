@@ -309,3 +309,55 @@
   gap: var(--zv-space-1);
   font-size: var(--zv-text-m);
 }
+
+/* Stufe 3: Vorlagen */
+.zv-ma-freigabe {
+  align-items: flex-start;
+}
+.zv-ma-freigabe input {
+  margin-top: 3px;
+}
+.zv-ma-freigabe span,
+.zv-ma-wahl span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zv-ma-freigabe small {
+  color: var(--zv-text-muted);
+  font-size: var(--zv-text-s);
+}
+.zv-ma-beschaeftigung-spalte {
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: var(--zv-space-3);
+}
+.zv-ma-vorlage-wahl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+}
+.zv-ma-aus-vorlage {
+  font-size: var(--zv-text-s);
+  color: var(--zv-text-muted);
+}
+/* Rang aus der Vorlage: sichtbar gesperrt statt eines ausgegrauten Selects,
+   damit klar ist, WARUM er nicht waehlbar ist. Chips leihen sich das
+   gemessene Paar aus dem Kassenbuch (.zv-kb-chip). */
+.zv-ma-rang-gesperrt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--zv-space-2);
+  min-height: 40px;
+  padding: 9px 11px;
+  border-radius: var(--zv-radius-s);
+  border: 1px dashed var(--zv-border-strong);
+  background: var(--zv-surface);
+}
+.zv-ma-rang-gesperrt svg {
+  width: var(--zv-icon-s);
+  height: var(--zv-icon-s);
+  color: var(--zv-text-muted);
+}

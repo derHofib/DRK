@@ -128,7 +128,7 @@ describe("Neuer Mitarbeiter mit Abschnitten", () => {
     ]);
 
     const rechte = await als(tokenGfA).get("/benutzer/anlegen-rechte");
-    expect(rechte.body).toEqual({ anlegen: true, rangVergeben: true, vertrag: true });
+    expect(rechte.body).toEqual({ anlegen: true, rangVergeben: true, vertrag: true, eigeneEinrichtungen: [] });
   });
 
   it("scheitert der Rang, entsteht auch kein Konto (eine Transaktion)", async () => {
@@ -155,7 +155,7 @@ describe("Neuer Mitarbeiter mit Abschnitten", () => {
 
   it("Einrichtungsleitung: ohne Rang ja, mit Rang oder Vertrag 403 und kein Konto", async () => {
     const el = als(tokenEinrichtungsleitungA);
-    expect((await el.get("/benutzer/anlegen-rechte")).body).toEqual({ anlegen: true, rangVergeben: false, vertrag: false });
+    expect((await el.get("/benutzer/anlegen-rechte")).body).toEqual({ anlegen: true, rangVergeben: false, vertrag: false, eigeneEinrichtungen: [] });
 
     const mitRang = await el.post("/benutzer", { name: "Rita Rang", email: mail("rita"), rang: { accountTypId: mitarbeiterTypId } });
     expect(mitRang.status).toBe(403);

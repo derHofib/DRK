@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useState } from "react";
-import type { AccountTypDto, BenutzerAehnlichDto, BenutzerAngelegtDto, BenutzerAnlegenDto, MitarbeiterAnlegenRechteDto, OrgUnitDto } from "@zimmerakte/shared";
+import type { AccountTypDto, BenutzerAehnlichDto, BenutzerAngelegtDto, BenutzerAnlegenDto, MitarbeiterAnlegenRechteDto, MitarbeiterVorlageDto } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { formatDatum } from "../../format";
 import { Modal } from "../Modal";
-import { IAktivieren, IArbeitszeit, IFehler, IInfo, IMail, IPasswort, IPerson, IPosition, ISpeichern } from "../icons";
+import { IAktivieren, IArbeitszeit, IFehler, IInfo, IMail, IPasswort, IPerson, IPosition, ISpeichern, ISperre } from "../icons";
 
 /**
  * "Neuer Mitarbeiter" (Konzept mitarbeiter-anlage, Stufe 1): kein
@@ -36,7 +36,9 @@ export function NeuerMitarbeiterDialog({
 
   const [rechte, setRechte] = useState<MitarbeiterAnlegenRechteDto | null>(null);
   const [typen, setTypen] = useState<AccountTypDto[]>([]);
-  const [einrichtungen, setEinrichtungen] = useState<OrgUnitDto[]>([]);
+  const [einrichtungen, setEinrichtungen] = useState<{ id: string; name: string }[]>([]);
+  const [vorlagen, setVorlagen] = useState<MitarbeiterVorlageDto[]>([]);
+  const [vorlage, setVorlage] = useState<MitarbeiterVorlageDto | null>(null);
   const [typId, setTypId] = useState("");
   const [einheitIds, setEinheitIds] = useState<string[]>([]);
   const [stunden, setStunden] = useState("");
@@ -50,7 +52,12 @@ export function NeuerMitarbeiterDialog({
       .benutzerAnlegenRechte()
       .then(async (r) => {
         setRechte(r);
-        if (!r.rangVergeben) return;
+        api.mitarbeiterVorlagen().then(setVorlagen).catch(() => setVorlagen([]));
+        if (!r.rangVergeben) {
+          // Ohne Rang-Recht nur ueber eine Vorlage, und nur an eigenen Einrichtungen.
+          setEinrichtungen(r.eigeneEinrichtungen);
+          return;
+        }
         const [t, einheiten] = await Promise.all([api.organigrammAccountTypen(), api.organigrammOrgUnits()]);
         // Vollzugriff steht bewusst nicht im Dialog: die Geschaeftsfuehrung
         // vergibt man bewusst unter „Rang ändern“, nicht nebenbei beim Anlegen.
@@ -60,7 +67,7 @@ export function NeuerMitarbeiterDialog({
         // Bei nur einer Einrichtung gibt es nichts zu waehlen.
         if (eigene.length === 1) setEinheitIds([eigene[0].id]);
       })
-      .catch(() => setRechte({ anlegen: true, rangVergeben: false, vertrag: false }));
+      .catch(() => setRechte({ anlegen: true, rangVergeben: false, vertrag: false, eigeneEinrichtungen: [] }));
   }, []);
 
   // Leicht verzoegert nachfragen, damit nicht jeder Tastendruck eine Anfrage
@@ -91,6 +98,7 @@ export function NeuerMitarbeiterDialog({
     setSpeichert(true);
     try {
       const daten: BenutzerAnlegenDto = { name: name.trim(), email: email.trim(), einladen };
+      if (vorlage) daten.vorlageId = vorlage.id;
       if (typId) daten.rang = { accountTypId: typId, einheitIds };
       if (vertragAusgefuellt) {
         daten.vertrag = {
@@ -126,7 +134,28 @@ export function NeuerMitarbeiterDialog({
   const vertragAusgefuellt = Boolean(rechte?.vertrag && (stunden.trim() || personalnummer.trim() || eintritt || minijob || jugendlich));
   const vertragUnvollstaendig = vertragAusgefuellt && !eintritt;
   const stundenUngueltig = stunden.trim() !== "" && !(Number(stunden.replace(",", ".")) >= 0 && Number(stunden.replace(",", ".")) <= 60);
-  const typName = typen.find((t) => t.id === typId)?.name;
+  // Leitung ohne Rang-Recht: Rang kommt gesperrt aus der Vorlage (Stufe 3).
+  const rangAusVorlage = Boolean(rechte && !rechte.rangVergeben && vorlage?.leitungDarfRang && vorlage.accountTypId);
+  const typName = typen.find((t) => t.id === typId)?.name ?? (rangAusVorlage ? vorlage?.accountTypName ?? undefined : undefined);
+
+  function vorlageWaehlen(v: MitarbeiterVorlageDto | null) {
+    setVorlage(v);
+    if (!v) return;
+    const darfTyp = rechte?.rangVergeben || v.leitungDarfRang;
+    setTypId(darfTyp && v.accountTypId ? v.accountTypId : "");
+    const eigene = (rechte?.eigeneEinrichtungen ?? []).map((e) => e.id);
+    setEinheitIds(
+      v.arbeitetAn === "fest" && v.einheitId
+        ? // Eine feste Einrichtung, an der die Leitung selbst nicht arbeitet, faellt weg.
+          rechte?.rangVergeben || eigene.includes(v.einheitId) ? [v.einheitId] : []
+        : v.arbeitetAn === "wie_anlegende"
+          ? eigene
+          : []
+    );
+    setStunden(v.wochenminuten != null ? String(v.wochenminuten / 60).replace(".", ",") : "");
+    setMinijob(v.minijob);
+    setJugendlich(v.jugendlich);
+  }
 
   return (
     <Modal titel="Neuer Mitarbeiter" onClose={onClose} breit>
@@ -135,6 +164,19 @@ export function NeuerMitarbeiterDialog({
           <div className="zv-hinweis zv-hinweis-fehler">
             <IFehler />
             {fehler}
+          </div>
+        )}
+
+        {vorlagen.length > 0 && (
+          <div className="zv-ma-vorlage-wahl" role="radiogroup" aria-label="Vorlage">
+            <button type="button" role="radio" aria-checked={!vorlage} className={`zv-kb-chip${!vorlage ? " active" : ""}`} onClick={() => vorlageWaehlen(null)}>
+              Ohne Vorlage
+            </button>
+            {vorlagen.map((v) => (
+              <button key={v.id} type="button" role="radio" aria-checked={vorlage?.id === v.id} className={`zv-kb-chip${vorlage?.id === v.id ? " active" : ""}`} onClick={() => vorlageWaehlen(v)}>
+                {v.name}
+              </button>
+            ))}
           </div>
         )}
 
@@ -200,10 +242,17 @@ export function NeuerMitarbeiterDialog({
           <IPosition />
           Rang und Einrichtung
         </h4>
-        {rechte?.rangVergeben ? (
+        {rechte?.rangVergeben || rangAusVorlage ? (
           <>
             <div className="zv-field">
               <label htmlFor="ma-rang">Rang</label>
+              {rangAusVorlage ? (
+                <div className="zv-ma-rang-gesperrt" id="ma-rang-vorlage">
+                  <ISperre />
+                  <span>{vorlage?.accountTypName}</span>
+                  <span className="zv-ma-aus-vorlage">aus Vorlage „{vorlage?.name}“</span>
+                </div>
+              ) : (
               <select id="ma-rang" value={typId} onChange={(e) => setTypId(e.target.value)}>
                 <option value="">Noch keinen Rang</option>
                 {typen.map((t) => (
@@ -212,12 +261,17 @@ export function NeuerMitarbeiterDialog({
                   </option>
                 ))}
               </select>
+              )}
             </div>
             {typId && (
               <fieldset className="zv-ma-einrichtungen">
                 <legend>Arbeitet an</legend>
                 {einrichtungen.length === 0 ? (
-                  <p className="zv-sub">Es gibt noch keine Einrichtung im Organigramm.</p>
+                  <p className="zv-sub">
+                    {rangAusVorlage
+                      ? "Sie arbeiten laut Rang an keiner Einrichtung; die Geschäftsführung ordnet die Person zu."
+                      : "Es gibt noch keine Einrichtung im Organigramm."}
+                  </p>
                 ) : (
                   <div className="zv-ma-einrichtungen-liste">
                     {einrichtungen.map((u) => (
@@ -245,7 +299,9 @@ export function NeuerMitarbeiterDialog({
         ) : (
           <p className="zv-hinweis-zeile">
             <IInfo />
-            Den Rang vergibt die Geschäftsführung unter „Rang ändern“. Bis dahin sieht das Konto nichts.
+            {vorlagen.some((v) => v.leitungDarfRang)
+              ? "Ohne passende Vorlage vergibt die Geschäftsführung den Rang; sie sieht das Konto unter Freigaben."
+              : "Den Rang vergibt die Geschäftsführung; sie sieht das Konto unter Freigaben. Bis dahin sieht das Konto nichts."}
           </p>
         )}
 
