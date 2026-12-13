@@ -201,7 +201,7 @@ export class VerlaufService {
 
       // 5. Kostenuebernahmen: Beginn und Ende.
       if (kuAnsehen) {
-        const { rows: ku } = await client.query("SELECT id, amt, von, bis FROM kostenuebernahme WHERE klient_id = $1", [klientId]);
+        const { rows: ku } = await client.query("SELECT id, (SELECT bezeichnung FROM amt WHERE id = kostenuebernahme.amt_id) AS amt, von, bis FROM kostenuebernahme WHERE klient_id = $1", [klientId]);
         for (const k of ku) {
           if (k.von <= heute && k.von >= von && k.von <= bis) {
             zeilen.push(ganztag(`kostenuebernahme:${k.id}:von`, "kostenuebernahme", k.von, `Kostenübernahme beginnt (${k.amt})`));
@@ -228,6 +228,28 @@ export class VerlaufService {
         if (tag >= von && tag <= bis) {
           zeilen.push({ schluessel: `akte:${klientId}:archiviert`, quelle: "akte", zeitpunkt: am, ganztaegig: false, titel: "Akte archiviert", text: null, autorName: null, bezugId: null, eintrag: null });
         }
+      }
+
+      // 7b. Amt oder Aktenzeichen geaendert (0102): die Historie schreibt ein
+      // Datenbank-Trigger, hier wird sie nur gezeigt.
+      const { rows: zuordnung } = await client.query(
+        `SELECT za.id, za.feld, za.vorher, za.nachher, za.geaendert_am, b.name AS autor_name
+         FROM klient_zuordnung_aenderung za LEFT JOIN benutzer b ON b.id = za.geaendert_von
+         WHERE za.klient_id = $1 AND (za.geaendert_am AT TIME ZONE 'Europe/Berlin')::date BETWEEN $2 AND $3`,
+        [klientId, von, bis]
+      );
+      for (const z of zuordnung) {
+        zeilen.push({
+          schluessel: `akte:${z.id}:zuordnung`,
+          quelle: "akte",
+          zeitpunkt: iso(z.geaendert_am),
+          ganztaegig: false,
+          titel: z.feld === "amt" ? "Zuständiges Amt geändert" : "Aktenzeichen geändert",
+          text: `${z.vorher} → ${z.nachher}`,
+          autorName: z.autor_name ?? null,
+          bezugId: null,
+          eintrag: null,
+        });
       }
 
       // 8. Exporte der Akte (0093): wer hat wann was herausgegeben, und wozu.

@@ -1,7 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { amtIdErmitteln } from "../aemter/amt-zuordnung";
+import { isPgError } from "../common/pg-error";
 import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
-import { ermittleErlaubteStandortIds, klientStandortBedingung } from "../common/standort-restriction";
+import { ermittleErlaubteStandortIds, klientIstArchiviert, klientIstErlaubt, klientStandortBedingung } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
 import type { KlientArchivPdfEintrag } from "./klient-archiv.service";
 
@@ -13,6 +15,7 @@ export interface KlientListEintrag {
   nachname: string;
   aktenzeichen: string;
   amt: string;
+  amtId: string;
   hzlRhythmus: "monatlich" | "woechentlich";
   aktuellesZimmer:
     | { id: string; nummer: string; standortName: string; belegungId: string; einzug: string; auszug: string | null; auszugGeplant: string | null }
@@ -123,10 +126,11 @@ export class KlientService {
       const { rows } = await client.query(
         `
         SELECT
-          k.id, k.vorname, k.nachname, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am, k.archiviert_am,
+          k.id, k.vorname, k.nachname, k.aktenzeichen, a.bezeichnung AS amt, k.amt_id, k.hzl_rhythmus, k.anonymisiert_am, k.archiviert_am,
           z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
           b.einzug, b.auszug, b.auszug_geplant, left(pb.inhalt_hash, 12) AS bild_version
         FROM klient k
+        JOIN amt a ON a.id = k.amt_id
         LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
         LEFT JOIN belegung b ON b.klient_id = k.id
           AND b.einzug <= CURRENT_DATE AND (b.auszug IS NULL OR b.auszug > CURRENT_DATE)
@@ -146,20 +150,25 @@ export class KlientService {
     nachname: string;
     geburtsdatum: string;
     aktenzeichen: string;
-    amt: string;
+    amtId?: string;
+    amt?: string;
     hzlRhythmus: "monatlich" | "woechentlich";
   }) {
     const { mandantId } = requireTenantContext();
     return this.db.withTenant(async (client) => {
+      const amtId = await amtIdErmitteln(client, mandantId, input);
       const { rows } = await client.query(
-        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt, hzl_rhythmus)
+        `INSERT INTO klient (mandant_id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, vorname, nachname, geburtsdatum, aktenzeichen, amt, hzl_rhythmus`,
-        [mandantId, input.vorname, input.nachname, input.geburtsdatum, input.aktenzeichen, input.amt, input.hzlRhythmus]
+         RETURNING id, vorname, nachname, geburtsdatum, aktenzeichen, amt_id, hzl_rhythmus,
+           (SELECT bezeichnung FROM amt WHERE id = $6) AS amt`,
+        [mandantId, input.vorname, input.nachname, input.geburtsdatum, input.aktenzeichen, amtId, input.hzlRhythmus]
       );
+      const { amt_id, hzl_rhythmus, ...rest } = rows[0];
       return {
-        ...rows[0],
-        hzlRhythmus: rows[0].hzl_rhythmus,
+        ...rest,
+        amtId: amt_id,
+        hzlRhythmus: hzl_rhythmus,
         aktuellesZimmer: null,
         anonymisiertAm: null,
         archiviertAm: null,
@@ -193,6 +202,43 @@ export class KlientService {
    * bleiben, weil Kassenbuch/Rechnungen weiterhin darauf verweisen und beide
    * fuer sich genommen keine Person identifizieren.
    */
+  /**
+   * Amt und Aktenzeichen korrigieren (Zustaendigkeitswechsel, Tippfehler).
+   * Bis 0102 sperrte die Datenbank beides ganz. Jede Aenderung schreibt ein
+   * Trigger in klient_zuordnung_aenderung -- die Historie haengt nicht an
+   * diesem Code. Kostenuebernahmen bleiben, wie sie sind: dort zaehlt, wer
+   * damals gezahlt hat.
+   */
+  async zuordnungAendern(id: string, input: { amtId?: string; amt?: string; aktenzeichen?: string }): Promise<KlientDetail> {
+    const ctx = requireTenantContext();
+    if (!(await this.rechte.hatRecht("klienten", "bearbeiten"))) {
+      throw new ForbiddenException("Amt und Aktenzeichen ändern darf nur, wer Klient:innen bearbeiten darf.");
+    }
+    try {
+      await this.db.withTenant(async (client) => {
+        if (!(await klientIstErlaubt(client, ctx.benutzerId, id))) throw new NotFoundException("Klient nicht gefunden.");
+        if (await klientIstArchiviert(client, id)) {
+          throw new BadRequestException("Dieser Klient ist archiviert und kann nicht mehr bearbeitet werden.");
+        }
+        const setzt: string[] = [];
+        const werte: unknown[] = [id];
+        if (input.amtId || input.amt) {
+          werte.push(await amtIdErmitteln(client, ctx.mandantId, input));
+          setzt.push(`amt_id = $${werte.length}`);
+        }
+        if (input.aktenzeichen !== undefined) {
+          werte.push(input.aktenzeichen);
+          setzt.push(`aktenzeichen = $${werte.length}`);
+        }
+        if (setzt.length > 0) await client.query(`UPDATE klient SET ${setzt.join(", ")} WHERE id = $1 AND anonymisiert_am IS NULL`, werte);
+      });
+    } catch (err) {
+      if (isPgError(err) && err.code === "23505") throw new ConflictException("Dieses Aktenzeichen ist schon vergeben.");
+      throw err;
+    }
+    return this.findeEinen(id);
+  }
+
   async anonymisieren(id: string): Promise<KlientDetail> {
     const ctx = requireTenantContext();
     if (!(await this.rechte.hatRecht("klienten", "anonymisieren"))) {
@@ -227,11 +273,12 @@ export class KlientService {
     const { rows } = await client.query(
       `
       SELECT
-        k.id, k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, k.amt, k.hzl_rhythmus, k.anonymisiert_am,
+        k.id, k.vorname, k.nachname, k.geburtsdatum, k.aktenzeichen, a.bezeichnung AS amt, k.amt_id, k.hzl_rhythmus, k.anonymisiert_am,
         k.archiviert_am, ab.name AS archiviert_von_name,
         z.id AS zimmer_id, z.nummer AS zimmer_nummer, s.name AS standort_name, b.id AS belegung_id,
         b.einzug, b.auszug, b.auszug_geplant, left(pb.inhalt_hash, 12) AS bild_version
       FROM klient k
+      JOIN amt a ON a.id = k.amt_id
       LEFT JOIN klient_profilbild pb ON pb.klient_id = k.id
       LEFT JOIN benutzer ab ON ab.id = k.archiviert_von
       LEFT JOIN belegung b ON b.klient_id = k.id
@@ -333,6 +380,7 @@ function zuListEintrag(r: any): KlientListEintrag {
     nachname: r.nachname,
     aktenzeichen: r.aktenzeichen,
     amt: r.amt,
+    amtId: r.amt_id,
     hzlRhythmus: r.hzl_rhythmus,
     aktuellesZimmer: r.zimmer_id
       ? {

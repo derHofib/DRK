@@ -216,14 +216,21 @@ describe("Klient anonymisieren (Art. 17 DSGVO)", () => {
       });
     });
 
-    it("erlaubt der App-Rolle keine Schreibrechte auf aktenzeichen oder amt", async () => {
-      for (const spalte of ["aktenzeichen = 'gekapert'", "amt = 'gekapert'"]) {
+    // Seit 0102 sind Amt (amt_id) und Aktenzeichen korrigierbar -- aber nicht
+    // mehr nach dem Anonymisieren: dann sind sie die einzige administrative
+    // Referenz. Das sichert ein Trigger, nicht der Service. Die alte
+    // Freitextspalte amt bleibt ganz gesperrt.
+    it("laesst Aktenzeichen und Amt einer anonymisierten Klient:in nicht aendern", async () => {
+      for (const spalte of ["aktenzeichen = 'gekapert'", "amt_id = amt_aufloesen(mandant_id, 'Gekapertes Amt')"]) {
         await alsMandant(async () => {
           await expect(
             appRolle.query(`UPDATE klient SET ${spalte} WHERE id = $1`, [klientId])
-          ).rejects.toThrow(/permission denied/i);
+          ).rejects.toThrow(/bleiben unverändert/);
         });
       }
+      await alsMandant(async () => {
+        await expect(appRolle.query("UPDATE klient SET amt = 'gekapert' WHERE id = $1", [klientId])).rejects.toThrow(/permission denied/i);
+      });
     });
   });
 });

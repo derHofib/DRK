@@ -4,8 +4,9 @@ import { KassenbuchTypen } from "./KassenbuchTypen";
 import { Hauskonten } from "./Hauskonten";
 import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
+import { AemterVerwaltung } from "./AemterVerwaltung";
 
-type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten";
+type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter";
 
 interface ListenEintrag {
   wert: Liste;
@@ -36,6 +37,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
         ]
       : []),
     { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
+    { wert: "aemter", label: "Ämter", gruppe: "Klient:innen" },
   ];
   const [gewaehlt, setGewaehlt] = useState<Liste | null>(null);
   const aktiv = listen.find((l) => l.wert === gewaehlt) ?? listen[0];
@@ -79,6 +81,7 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
         )}
         {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}
         {aktiv.wert === "leistungsarten" && <LeistungsartenVerwaltung darf={!!rechte?.stunden} />}
+        {aktiv.wert === "aemter" && <AemterVerwaltung darf={!!rechte?.aemter} />}
       </section>
     </div>
   );

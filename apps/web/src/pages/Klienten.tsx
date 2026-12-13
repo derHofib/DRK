@@ -30,6 +30,7 @@ import {
 import { KlientDetail } from "./KlientDetail";
 import type { ProtokollSprung } from "../components/ProtokollSprung";
 import { Datumsfeld } from "../components/Datumsfeld";
+import { AmtAuswahl } from "../components/AmtAuswahl";
 import {
   AnsichtPille,
   KlientBelegung,
@@ -84,6 +85,8 @@ export function Klienten({
   const [klienten, setKlienten] = useState<KlientListEintragDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
+  // Gewähltes Amt der beiden Anlege-Dialoge; ein Dialog ist immer nur einer offen.
+  const [neuAmtId, setNeuAmtId] = useState<string | null>(null);
   const [formFehler, setFormFehler] = useState<string | null>(null);
   const [ausgewaehlterKlientId, setAusgewaehlterKlientId] = useState<string | null>(oeffneKlientId ?? null);
   // Nur fuer das erste Oeffnen dieser Akte; wer schliesst oder wechselt, kommt normal zurueck.
@@ -251,13 +254,17 @@ export function Klienten({
     const formElement = e.currentTarget;
     const form = new FormData(formElement);
     setFormFehler(null);
+    if (!neuAmtId) {
+      setFormFehler("Bitte ein Amt auswählen.");
+      return;
+    }
     try {
       await api.klientAnlegen({
         vorname: String(form.get("vorname")),
         nachname: String(form.get("nachname")),
         geburtsdatum: String(form.get("geburtsdatum")),
         aktenzeichen: String(form.get("aktenzeichen")),
-        amt: String(form.get("amt")),
+        amtId: neuAmtId,
         hzlRhythmus: form.get("hzlRhythmus") as HzlRhythmus,
       });
       setFormularOffen(false);
@@ -324,10 +331,14 @@ export function Klienten({
     if (!anwaerterAnnehmenEintrag) return;
     const form = new FormData(e.currentTarget);
     setAnwaerterFormFehler(null);
+    if (!neuAmtId) {
+      setAnwaerterFormFehler("Bitte ein Amt auswählen.");
+      return;
+    }
     try {
       const klient = await api.anwaerterAnnehmen(anwaerterAnnehmenEintrag.id, {
         aktenzeichen: String(form.get("aktenzeichen")),
-        amt: String(form.get("amt")),
+        amtId: neuAmtId,
         hzlRhythmus: form.get("hzlRhythmus") as HzlRhythmus,
       });
       setAnwaerterAnnehmenEintrag(null);
@@ -370,6 +381,7 @@ export function Klienten({
             className="zv-btn"
             onClick={() => {
               setFormFehler(null);
+              setNeuAmtId(null);
               setFormularOffen(true);
             }}
           >
@@ -420,11 +432,11 @@ export function Klienten({
                 <input name="aktenzeichen" required />
               </div>
             </div>
+            <div className="zv-field">
+              <label htmlFor="klient-neu-amt">Zuständiges Amt</label>
+              <AmtAuswahl id="klient-neu-amt" wert={neuAmtId} onWaehlen={(a) => setNeuAmtId(a.id)} required />
+            </div>
             <div className="zv-field-row">
-              <div className="zv-field">
-                <label>Amtszuordnung</label>
-                <input name="amt" required />
-              </div>
               <div className="zv-field">
                 <label>HZL-Rhythmus</label>
                 <select name="hzlRhythmus" defaultValue="monatlich">
@@ -697,6 +709,7 @@ export function Klienten({
                         className="zv-link-btn"
                         onClick={() => {
                           setAnwaerterFormFehler(null);
+                          setNeuAmtId(null);
                           setAnwaerterAnnehmenEintrag(a);
                         }}
                       >
@@ -850,10 +863,10 @@ export function Klienten({
                 <label>Aktenzeichen</label>
                 <input name="aktenzeichen" required autoFocus />
               </div>
-              <div className="zv-field">
-                <label>Amtszuordnung</label>
-                <input name="amt" required />
-              </div>
+            </div>
+            <div className="zv-field">
+              <label htmlFor="anfrage-annehmen-amt">Zuständiges Amt</label>
+              <AmtAuswahl id="anfrage-annehmen-amt" wert={neuAmtId} onWaehlen={(a) => setNeuAmtId(a.id)} required />
             </div>
             <div className="zv-field">
               <label>HZL-Rhythmus</label>

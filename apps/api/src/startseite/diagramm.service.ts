@@ -438,7 +438,7 @@ export class DiagrammService {
       params.push(bereich);
       filter = `z.standort_id = ANY($${params.length}::uuid[])`;
     }
-    return `SELECT ku.amt, ku.bis FROM kostenuebernahme ku
+    return `SELECT (SELECT bezeichnung FROM amt WHERE id = ku.amt_id) AS amt, ku.bis FROM kostenuebernahme ku
             WHERE ku.von <= CURRENT_DATE AND (ku.bis IS NULL OR ku.bis >= CURRENT_DATE)
               AND EXISTS (SELECT 1 FROM belegung b JOIN zimmer z ON z.id = b.zimmer_id
                           WHERE b.klient_id = ku.klient_id AND b.einzug <= CURRENT_DATE
