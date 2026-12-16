@@ -5,6 +5,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { klientIstErlaubt } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
+import { AuditService } from "../audit/audit.service";
 import { ArchivPdfInput, erzeugeArchivPdf } from "./klient-archiv-pdf";
 import { zuKontaktDto, zuStammdatenDto } from "./klient.service";
 import {
@@ -25,7 +26,8 @@ export interface KlientArchivPdfEintrag {
 export class KlientArchivService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly rechte: RechteService
+    private readonly rechte: RechteService,
+    private readonly audit: AuditService
   ) {}
 
   /**
@@ -120,6 +122,17 @@ export class KlientArchivService {
       );
       if (rows.length === 0) return null;
       if (!(await klientIstErlaubt(client, benutzerId, klientId))) return null;
+      // Der Auszug ist die Akte als Datei -- also gehört er ebenso ins
+      // Protokoll wie das Öffnen (siehe KlientService.akteLesen()).
+      // Objekt ist die Person, nicht der Snapshot: wer später fragt, wer
+      // eine Akte gesehen hat, filtert nach objekt_typ "klient".
+      await this.audit.protokollieren(client, {
+        modul: "klienten",
+        aktion: "lesen-aktenauszug",
+        objektTyp: "klient",
+        objektId: klientId,
+        nachher: { archivId },
+      });
       const dateiname = `Aktenauszug_${rows[0].nachname}_${rows[0].vorname}.pdf`.replace(/\s+/g, "_");
       return { pdf: rows[0].pdf, hash: rows[0].pdf_hash, dateiname };
     });
