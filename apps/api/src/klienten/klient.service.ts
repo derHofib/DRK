@@ -10,6 +10,7 @@ import { DatabaseService } from "../database/database.service";
 import { requireTenantContext } from "../common/tenant-context";
 import { ermittleErlaubteStandortIds, klientIstArchiviert, klientIstErlaubt, klientStandortBedingung } from "../common/standort-restriction";
 import { RechteService } from "../rechte/rechte.service";
+import { AuditService } from "../audit/audit.service";
 import type { KlientArchivPdfEintrag } from "./klient-archiv.service";
 
 const ANONYM_PLATZHALTER = "Anonymisiert";
@@ -105,7 +106,8 @@ export interface KlientDetail extends KlientListEintrag {
 export class KlientService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly rechte: RechteService
+    private readonly rechte: RechteService,
+    private readonly audit: AuditService
   ) {}
 
   /**
@@ -282,10 +284,30 @@ export class KlientService {
    * in findeEinen(), weil Aktionen wie Archivieren oder Anonymisieren danach
    * ebenfalls die Akte zurueckgeben; wer nur archivieren darf, soll nicht
    * nach erledigter Aktion ein 403 sehen.
+   *
+   * Aus demselben Grund steht auch der Protokolleintrag nur hier: das Audit-Log
+   * soll nachweisen, wer eine Akte angesehen hat (Kopf von
+   * migrations/0044_audit_log.sql), nicht jede Antwort einer Aktion doppeln.
+   * Eintrag und Lesen laufen in EINER Transaktion -- scheitert der Eintrag,
+   * gibt es auch keine Akte. Ein Zugriff ohne Spur waere genau die Lücke, die
+   * das Protokoll schließen soll. Erst nach der Sichtbarkeitsprüfung, damit
+   * ein 404 (fremder Standort, fremder Träger) keinen Eintrag erzeugt.
+   * Im Eintrag stehen nur Kennungen, keine Inhalte der Akte.
    */
   async akteLesen(id: string): Promise<KlientDetail> {
     await this.rechte.verlange("klienten", "lesen-akte", "Die Akte darf nur öffnen, wer Akten lesen darf.");
-    return this.findeEinen(id);
+    const ctx = requireTenantContext();
+    return this.db.withTenant(async (client) => {
+      const detail = await this.holeDetail(client, ctx.benutzerId, id);
+      if (!detail) throw new NotFoundException("Klient nicht gefunden.");
+      await this.audit.protokollieren(client, {
+        modul: "klienten",
+        aktion: "lesen-akte",
+        objektTyp: "klient",
+        objektId: id,
+      });
+      return detail;
+    });
   }
 
   async findeEinen(id: string): Promise<KlientDetail> {
