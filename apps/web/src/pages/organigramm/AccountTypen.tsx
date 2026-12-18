@@ -28,6 +28,50 @@ export const SCOPE_LABEL: Record<string, string> = {
 const NIE_KOPIEREN = "organigramm.manage-permissions";
 
 /**
+ * Account-Typen als Bereich der Admin-Konsole (Einstellungen). Bis
+ * 18.12.2026 ein Reiter im Organigramm; Dennis: Träger-Einstellungen gehören
+ * gesammelt in die Einstellungen, nicht in die Strukturansicht. Laedt seine
+ * Daten deshalb selbst statt sie vom Organigramm zu bekommen.
+ *
+ * Positionen braucht nur die Personenzahl je Typ (personenMitTyp); fehlt
+ * dafuer organigramm.ansehen, bleibt die Liste trotzdem bedienbar.
+ */
+export function AccountTypenVerwaltung() {
+  const [accountTypen, setAccountTypen] = useState<AccountTypDto[]>([]);
+  const [registry, setRegistry] = useState<RechtRegistryEintragDto[]>([]);
+  const [positionen, setPositionen] = useState<PositionDto[]>([]);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [geladen, setGeladen] = useState(false);
+
+  function laden() {
+    return Promise.all([api.organigrammAccountTypen(), api.rechteRegistry(), api.organigrammPositionen().catch(() => [] as PositionDto[])])
+      .then(([a, r, p]) => {
+        setAccountTypen(a);
+        setRegistry(r);
+        setPositionen(p);
+        setFehler(null);
+      })
+      .catch((err) => setFehler(err instanceof Error ? err.message : "Account-Typen konnten nicht geladen werden."))
+      .finally(() => setGeladen(true));
+  }
+
+  useEffect(() => {
+    laden();
+  }, []);
+
+  if (!geladen) return <p className="zv-sub">Lädt…</p>;
+  if (fehler && accountTypen.length === 0) {
+    return (
+      <div className="zv-hinweis zv-hinweis-fehler">
+        <IFehler />
+        {fehler}
+      </div>
+    );
+  }
+  return <AccountTypenAnsicht accountTypen={accountTypen} registry={registry} positionen={positionen} onAktualisiert={laden} />;
+}
+
+/**
  * Account-Typ-Verwaltung: Liste mit Anzahl erlaubter Rechte und Personen,
  * "Neuer Account-Typ" (leer oder als Kopie) und die Rechte-Einstellung als
  * eigene Ansicht statt im Seitenpanel -- sieben Kategorien mit Navigation

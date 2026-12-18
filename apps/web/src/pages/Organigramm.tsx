@@ -4,14 +4,13 @@ import type {
   BenutzerListEintragDto,
   OrgUnitDto,
   PositionDto,
-  RechtRegistryEintragDto,
 } from "@zimmerakte/shared";
 import { ORG_UNIT_TYP_LABEL } from "@zimmerakte/shared";
 import { api } from "../api/client";
 import { Leerzustand } from "../components/Leerzustand";
 import { Seitenpanel } from "../components/Seitenpanel";
 import {
-  IAnpassen,
+  IAccountTypen,
   IAnzeigenAls,
   IFehler,
   ILeerOrganigramm,
@@ -38,7 +37,6 @@ import {
   wendeLeitungsStruktur,
   zielOptionen,
 } from "./organigramm/baum";
-import { AccountTypenAnsicht } from "./organigramm/AccountTypen";
 import { SimulationAnsicht } from "./organigramm/SimulationAnsicht";
 import { TabellenAnsicht } from "./organigramm/TabellenAnsicht";
 import { KnotenBox, Verbindungen } from "./organigramm/KnotenBox";
@@ -60,7 +58,7 @@ import { PositionPanel } from "./organigramm/PositionPanel";
  * Alternative, nicht nur eine andere Form desselben Mauswege. Beide Wege
  * nutzen dieselbe gueltigeZiele()-Funktion, damit sie nie auseinanderlaufen.
  */
-export function Organigramm() {
+export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?: () => void }) {
   const [orgUnits, setOrgUnits] = useState<OrgUnitDto[]>([]);
   const [positionen, setPositionen] = useState<PositionDto[]>([]);
   const [accountTypen, setAccountTypen] = useState<AccountTypDto[]>([]);
@@ -85,25 +83,9 @@ export function Organigramm() {
   );
   const [gezogenerSchluessel, setGezogenerSchluessel] = useState<string | null>(null);
   const [zielSchluessel, setZielSchluessel] = useState<string | null>(null);
-  const [ansicht, setAnsicht] = useState<"baum" | "account-typen" | "simulation" | "tabelle">("baum");
-  // Registry separat und erst bei Bedarf laden (nicht im Haupt-laden()):
-  // GET /rechte/registry braucht organigramm.manage-permissions, waehrend
-  // der Baum selbst nur organigramm.ansehen braucht -- ein Konto ohne das
-  // engere Recht soll beim blossen Oeffnen der Organigramm-Seite keinen
-  // Fehlerbanner sehen, nur falls es tatsaechlich auf "Account-Typen"
-  // wechselt.
-  const [registry, setRegistry] = useState<RechtRegistryEintragDto[]>([]);
-  const [registryFehler, setRegistryFehler] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (ansicht !== "account-typen" || registry.length > 0) return;
-    api
-      .rechteRegistry()
-      .then(setRegistry)
-      .catch((err) => setRegistryFehler(err instanceof Error ? err.message : "Rechte-Übersicht konnte nicht geladen werden."));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ansicht]);
-
+  // Account-Typen waren bis 18.12.2026 eine vierte Ansicht hier; sie stehen
+  // jetzt in Einstellungen -> Admin-Konsole (AccountTypenVerwaltung).
+  const [ansicht, setAnsicht] = useState<"baum" | "simulation" | "tabelle">("baum");
   function laden() {
     return Promise.all([
       api.organigrammOrgUnits(),
@@ -435,6 +417,12 @@ export function Organigramm() {
 
       <div className="zv-seiten-kopf">
         <h2>Organigramm</h2>
+        {onAccountTypenOeffnen && (
+          <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={onAccountTypenOeffnen}>
+            <IAccountTypen />
+            Account-Typen &amp; Rechte
+          </button>
+        )}
       </div>
 
       <div className="zv-segmented" role="radiogroup" aria-label="Ansicht" style={{ marginBottom: 16 }}>
@@ -447,16 +435,6 @@ export function Organigramm() {
         >
           <IOrganigramm />
           Baum
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={ansicht === "account-typen"}
-          className={ansicht === "account-typen" ? "active" : ""}
-          onClick={() => setAnsicht("account-typen")}
-        >
-          <IAnpassen />
-          Account-Typen
         </button>
         <button
           type="button"
@@ -480,17 +458,7 @@ export function Organigramm() {
         </button>
       </div>
 
-      {ansicht === "account-typen" ? (
-        <>
-          {registryFehler && (
-            <div className="zv-hinweis zv-hinweis-fehler">
-              <IFehler />
-              {registryFehler}
-            </div>
-          )}
-          <AccountTypenAnsicht accountTypen={accountTypen} registry={registry} positionen={positionen} onAktualisiert={laden} />
-        </>
-      ) : ansicht === "simulation" ? (
+      {ansicht === "simulation" ? (
         <SimulationAnsicht benutzerListe={benutzerListe} positionen={positionen} orgUnitNamen={orgUnitNamen} />
       ) : ansicht === "tabelle" ? (
         <TabellenAnsicht

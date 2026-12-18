@@ -1125,7 +1125,18 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
             />
           )}
           {tab === "vertretung" && <Vertretung />}
-          {tab === "organigramm" && <Organigramm />}
+          {tab === "organigramm" && (
+            <Organigramm
+              onAccountTypenOeffnen={
+                traegerRechte?.accountTypen
+                  ? () => {
+                      sessionStorage.setItem(EINSTELLUNGEN_BEREICH_SPEICHER, "account-typen");
+                      geheZu("einstellungen");
+                    }
+                  : undefined
+              }
+            />
+          )}
           {tab === "formulare" && <Formulare />}
           {tab === "aufgabenregeln" && (
             <OrganisatorischSeite eintrag="aufgabenregeln">
@@ -1156,6 +1167,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               onHoverAusklappenAendern={setHoverAusklappen}
               menuReihenfolge={menuReihenfolge}
               onMenuReihenfolgeAendern={setMenuReihenfolge}
+              // Rueckmeldungen sind ein Eingang, keine Einstellung -- nicht in die Admin-Konsole.
+              organisatorisch={organisatorisch.filter((o) => o.wert !== "rueckmeldungen")}
               onOrganisatorischOeffnen={tabWaehlen}
             />
           )}

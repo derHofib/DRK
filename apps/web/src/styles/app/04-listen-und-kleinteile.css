@@ -530,6 +530,14 @@
   min-width: 0;
 }
 
+/* Spruenge aus der Admin-Konsole nach "Organisatorisch": anders als die
+   Bereiche oeffnen sie eine andere Seite. Der Pfeil nach rechts oben steht
+   deshalb immer da (auch am Desktop), damit niemand einen Bereich daneben
+   erwartet und dann die Seite wechselt. */
+.zv-einstellungen-sprung-pfeil {
+  color: var(--zv-text-sekundaer);
+}
+
 .zv-einstellungen-zurueck {
   display: none;
 }

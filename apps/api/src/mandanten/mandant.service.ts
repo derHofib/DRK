@@ -91,7 +91,7 @@ export class MandantService {
       this.rechte.hatRecht("zimmer", "bearbeiten"),
       this.rechte.hatRecht("zimmer", "kosten-sehen"),
     ]);
-    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, mitarbeiterVorlagen, klientVorlagen, zimmer, zimmerKosten };
+    return { erscheinungsbild, standorte: standortAnlegen || standortBearbeiten, kassenbuch, datenschutz, formulare, stunden, termintypen, buchhaltung, datevExport, kassenbuchUebernahme, aufgabenRegeln, aemter, mitarbeiterVorlagen, accountTypen: mitarbeiterVorlagen, klientVorlagen, zimmer, zimmerKosten };
   }
 
   /**
