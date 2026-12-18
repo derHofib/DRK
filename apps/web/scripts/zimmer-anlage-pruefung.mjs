@@ -24,6 +24,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+import { konsoleBereich } from "./konsole-weg.mjs";
 // sharp gehoert der API; nur fuer zwei Testbilder ohne Menschen darauf.
 const sharp = createRequire(fileURLToPath(new URL("../../api/package.json", import.meta.url)))("sharp");
 
@@ -269,10 +270,7 @@ async function abschnittOeffnen(dialog, text) {
   await page.keyboard.press("Escape");
 
   // Typen & Listen
-  const lasche = page.locator(".zv-aktenlippe-lasche");
-  await lasche.waitFor({ timeout: 10000 });
-  if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click();
-  await page.locator("#zv-organisatorisch button:has-text('Typen & Listen')").click();
+  await konsoleBereich(page, "Typen & Listen");
   await page.locator(".zv-typen-nav-punkt", { hasText: "Zimmer-Merkmale" }).click();
   await page.waitForSelector("[data-testid=zimmer-merkmal]");
   const zeilen = await page.locator("[data-testid=zimmer-merkmal]").count();

@@ -18,6 +18,7 @@
  * Ein Lauf, der nichts misst, schlaegt fehl (siehe unten).
  */
 import { createRequire } from "node:module";
+import { konsoleBereich } from "./konsole-weg.mjs";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 const require = createRequire(import.meta.url);
 const { chromium } = (() => {
@@ -99,16 +100,7 @@ const kontrast = (page, selektor) =>
   }, selektor);
 
 async function oeffneListe(page, liste) {
-  const lasche = page.locator(".zv-aktenlippe-lasche");
-  if (page.viewportSize().width > 900) {
-    await lasche.waitFor({ timeout: 10000 });
-    if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click();
-    await page.locator("#zv-organisatorisch button:has-text('Typen & Listen')").click();
-  } else {
-    await page.click('.zv-tabbar-app button:has-text("Mehr")');
-    await page.waitForSelector("#zv-sammelmenue-panel");
-    await page.click('#zv-sammelmenue-panel button:has-text("Typen & Listen")');
-  }
+  await konsoleBereich(page, "Typen & Listen");
   await page.waitForSelector("h2:has-text('Typen & Listen')");
   await page.locator(".zv-typen-nav-punkt", { hasText: liste }).click();
   await page.waitForSelector(`.zv-typen-inhalt h3:has-text('${liste}')`);

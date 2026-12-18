@@ -1,7 +1,7 @@
 /**
  * Browserpruefung Admin-Konsole + "Anzeigen als" (18.12.2026). Misst:
  *
- *   1 Leitung sieht die Gruppe "Admin-Konsole" mit "Account-Typen & Rechte"
+ *   1 Leitung sieht die Admin-Konsole (seit 18.12.2026 eigene Seite) mit "Account-Typen & Rechte"
  *     und "Anzeigen als…"; das Organigramm hat keine Ansicht "Account-Typen"
  *     und kein "Anzeigen als…" mehr, nur Spruenge in die Admin-Konsole.
  *   2 Betreuer sieht keine Admin-Konsole.
@@ -62,13 +62,7 @@ async function geheZu(page, titel) {
   await page.waitForTimeout(800);
 }
 
-async function einstellungen(page) {
-  const rechte = page.waitForResponse((r) => r.url().includes("/mandant/me/einstellungen-rechte"));
-  await page.click('.zv-sidebar-foot button[title="Einstellungen"]');
-  await page.waitForSelector(".zv-einstellungen-menue");
-  await rechte.catch(() => undefined);
-  await page.waitForTimeout(200);
-}
+const KONSOLE = '.zv-sidebar-foot button[title="Admin-Konsole"]';
 
 const klientenAnzahl = async (page) => {
   const res = await page.evaluate(async () => {
@@ -84,13 +78,13 @@ const klientenAnzahl = async (page) => {
 
 // 1 Leitung: Admin-Konsole
 const page = await anmelden(leitungEmail, 1440);
-await einstellungen(page);
-const gruppen = await page.$$eval(".zv-einstellungen-menue .zv-gruppenlabel", (g) => g.map((x) => x.textContent.trim()));
-pruefe(gruppen.some((g) => g.startsWith("Admin-Konsole")), `Gruppe Admin-Konsole da (${gruppen.join(" | ")})`);
+pruefe((await page.$(KONSOLE)) !== null, "Menüpunkt Admin-Konsole da");
+await page.click(KONSOLE);
+await page.waitForSelector(".zv-konsole .zv-einstellungen-menue");
 const punkte = await page.$$eval(".zv-einstellungen-menue button", (b) => b.map((x) => x.textContent.trim()));
 pruefe(punkte.includes("Account-Typen & Rechte"), "Bereich „Account-Typen & Rechte“ da");
 pruefe(punkte.includes("Anzeigen als…"), "Bereich „Anzeigen als…“ da");
-pruefe(punkte.includes("Einrichtungen") && punkte.includes("Typen & Listen"), `Sprünge nach Organisatorisch da (${punkte.join(", ")})`);
+pruefe(punkte.includes("Einrichtungen") && punkte.includes("Typen & Listen"), `Einrichtungen und Typen & Listen in der Konsole (${punkte.join(", ")})`);
 await page.click('.zv-einstellungen-menue button:has-text("Account-Typen & Rechte")');
 await page.waitForSelector(".zv-einstellungen-inhalt .zv-karten-liste");
 pruefe((await page.$$(".zv-einstellungen-inhalt .zv-info-karte")).length >= 2, "Account-Typen-Liste in den Einstellungen geladen");
@@ -104,7 +98,7 @@ pruefe(ohneModus === 3, `Leitung sieht ohne Modus 3 Klient:innen (${ohneModus})`
 
 // 3 Modus starten
 const karte = page.locator(".zv-einstellungen-inhalt .zv-info-karte", { hasText: "Familienhilfe" });
-await Promise.all([page.waitForNavigation({ waitUntil: "networkidle" }), karte.locator('button:has-text("Ansehen")').click()]);
+await Promise.all([page.waitForNavigation({ waitUntil: "load" }), karte.locator('button:has-text("Ansehen")').click()]);
 await page.waitForSelector(".zv-anzeigen-als-leiste");
 const leiste = await page.$eval(".zv-anzeigen-als-leiste", (e) => e.textContent);
 pruefe(leiste.includes("Familienhilfe"), `Rahmen oben nennt den Typ (${leiste.trim()})`);
@@ -118,9 +112,7 @@ pruefe(imModus === 0, `im Modus „Familienhilfe“ keine Klient:innen (${imModu
 await bild(page, "3-modus-heute-hell");
 await geheZu(page, "Klienten");
 await bild(page, "4-modus-klienten-hell");
-await einstellungen(page);
-const gruppenModus = await page.$$eval(".zv-einstellungen-menue .zv-gruppenlabel", (g) => g.map((x) => x.textContent.trim()));
-pruefe(!gruppenModus.some((g) => g.startsWith("Admin-Konsole")), `im Modus keine Admin-Konsole (${gruppenModus.join(" | ")})`);
+pruefe((await page.$(KONSOLE)) === null, "im Modus kein Menüpunkt Admin-Konsole");
 
 // 4 Speichern abgelehnt
 const status = await page.evaluate(async () => {
@@ -136,7 +128,7 @@ pruefe(status === 403, `Speichern im Modus abgelehnt (${status})`);
 
 // 5 Beenden
 await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.click('.zv-anzeigen-als-leiste button[aria-label="Anzeigen als beenden"]')]);
-await page.waitForSelector(".zv-einstellungen-menue");
+await page.waitForSelector(".zv-konsole .zv-einstellungen-menue");
 await page.waitForTimeout(300);
 pruefe((await page.$(".zv-anzeigen-als-leiste")) === null, "nach dem X kein Rahmen mehr");
 const aktiv = await page.$eval(".zv-einstellungen-menue button.active", (b) => b.textContent.trim()).catch(() => "");
@@ -145,7 +137,8 @@ const danach = await klientenAnzahl(page);
 pruefe(danach === 3, `danach wieder 3 Klient:innen (${danach})`);
 
 // Organigramm ohne die alten Ansichten
-await page.click('.zv-einstellungen-menue button:has-text("Account-Typen & Rechte")');
+await page.click('.zv-konsole-kopf button:has-text("Zurück zu hecaso")');
+await page.waitForSelector(".zv-sidebar");
 await geheZu(page, "Organigramm");
 await page.waitForSelector(".zv-segmented");
 const ansichten = await page.$$eval('.zv-segmented[aria-label="Ansicht"] button', (b) => b.map((x) => x.textContent.trim()));
@@ -156,9 +149,7 @@ await page.context().close();
 // 2 Betreuer
 {
   const p = await anmelden(betreuerEmail, 1440);
-  await einstellungen(p);
-  const g = await p.$$eval(".zv-einstellungen-menue .zv-gruppenlabel", (x) => x.map((y) => y.textContent.trim()));
-  pruefe(!g.some((x) => x.startsWith("Admin-Konsole")), `Betreuer ohne Admin-Konsole (${g.join(" | ")})`);
+  pruefe((await p.$(KONSOLE)) === null, "Betreuer ohne Admin-Konsole");
   await p.context().close();
 }
 

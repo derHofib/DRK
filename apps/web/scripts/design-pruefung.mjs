@@ -96,7 +96,7 @@ const SCHREIBE_SCREENSHOTS = process.env.SCREENSHOTS !== "0";
 const AUSGABE = "design-sources/screenshots";
 
 /** Untergrenze der zu messenden Paare -- siehe Schranke in main(). */
-const ERWARTETE_PAARE = 41 + 3 * 7 + 8 + 1 + 4 + 3 + 6 + 18 + 1 + 7;
+const ERWARTETE_PAARE = 41 + 3 * 7 + 8 + 1 + 4 + 3 + 6 + 18 + 1 + 7 + 4;
 
 /** Muss zu DESIGNS in src/theme/theme.ts spiegeln. */
 const DESIGNS = ["classic", "modern"];
@@ -298,6 +298,13 @@ async function messePaare(page) {
       pruefe("Kassenbuch: Stand je Zeile (muted)", q(".zv-pruef-kb-stand"), 4.5);
       pruefe("Kassenbuch: Tageskopf-Anzahl auf Flaeche 2", q(".zv-pruef-kb-tag"), 4.5);
       pruefe("Kassenbuch: Wartet-Link auf Warnflaeche", q(".zv-pruef-kb-wartet-link"), 4.5);
+      // Admin-Konsole (18.12.2026): Kennzahlen der Kacheln stehen in Frist-/
+      // Erledigt-Schrift direkt auf der Kachel (nicht auf der Tag-Flaeche),
+      // die Hinweis-Zeichen auf ihrer Status-Flaeche.
+      pruefe("Admin-Konsole: Kennzahl „fehlt“ auf Kachel", q(".zv-pruef-konsole-achtung"), 4.5);
+      pruefe("Admin-Konsole: Kennzahl „an“ auf Kachel", q(".zv-pruef-konsole-ok"), 4.5);
+      pruefe("Admin-Konsole: Hinweis-Zeichen Achtung", q(".zv-pruef-konsole-warn"), 3);
+      pruefe("Admin-Konsole: Hinweis-Zeichen Info", q(".zv-pruef-konsole-info"), 3);
       pruefe("Kassenbuch: Wartet-Link auf Infoflaeche", q(".zv-pruef-kb-info-link"), 4.5);
       pruefe("Kassenbuch: aktiver Buchungstyp-Chip", q(".zv-pruef-kb-chip"), 4.5);
       pruefe("Kassenbuch: Erlaeuterung in gewaehlter Buchungsart", q(".zv-pruef-kb-art"), 4.5);
@@ -469,6 +476,8 @@ ${["bg", "surface", "s2"].map((f) => `
   </div>
   <ul class="zv-kb-zeilen"><li class="zv-kb-zeile zv-kb-ausgewaehlt"><span class="zv-kb-beleg zv-pruef-kb-beleg-aus">KB-00065</span><span class="zv-kb-betrag zv-kb-einnahme zv-pruef-kb-ein-aus">+220,00 &euro;</span></li></ul>
   <div class="zv-kb-tag"><div class="zv-kb-tag-kopf"><span class="zv-kb-tag-anzahl zv-pruef-kb-tag">4 Buchungen</span></div></div>
+  <div class="zv-konsole-kachel"><span class="zv-konsole-kachel-zeile"><span>Logo</span><span class="zv-konsole-kachel-wert zv-pruef-konsole-achtung" data-ton="achtung">fehlt</span></span><span class="zv-konsole-kachel-zeile"><span>2FA</span><span class="zv-konsole-kachel-wert zv-pruef-konsole-ok" data-ton="ok">an</span></span></div>
+  <ul class="zv-konsole-hinweise"><li><span class="zv-konsole-hinweis-zeichen zv-pruef-konsole-warn">!</span></li><li data-art="info"><span class="zv-konsole-hinweis-zeichen zv-pruef-konsole-info">i</span></li></ul>
   <div class="zv-kb-wartet-eintrag zv-kb-wartet-achtung"><span>wartet</span><button class="zv-link-btn zv-pruef-kb-wartet-link">Ansehen</button></div>
   <div class="zv-kb-wartet-eintrag zv-kb-wartet-info"><span>offen</span><button class="zv-link-btn zv-pruef-kb-info-link">Zur HZL</button></div>
   <div style="background:var(--zv-surface);padding:8px"><button class="zv-kb-chip active zv-pruef-kb-chip">HZL</button><button class="zv-kb-art-wahl active"><span><strong>Ausgabe</strong><small class="zv-pruef-kb-art">Auszahlung</small></span></button></div>

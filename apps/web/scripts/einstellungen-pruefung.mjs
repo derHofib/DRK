@@ -1,3 +1,7 @@
+// UEBERHOLT seit 18.12.2026: die Traeger-Bereiche stehen nicht mehr in den
+// Einstellungen, sondern in der eigenen Admin-Konsole. Massgeblich ist jetzt
+// scripts/admin-konsole-pruefung.mjs; dieses Skript bleibt als Beleg fuer den
+// Stand vom 13.12.2026 und schlaegt gegen den heutigen Code fehl.
 /**
  * Browserpruefung der Einstellungen (Menuespalte "Mein Konto" / "Traeger",
  * volle Breite, Handy-Liste). Misst statt anzusehen:

@@ -1554,8 +1554,14 @@ Tabellenansicht/Export.
   statt eines eigenen Hauptmenüpunkts -- Account-Typen sind ein
   Verwaltungsaspekt des Organigramms, kein eigenständiges Modul.
   *Seit 18.12.2026 überholt:* Account-Typen & Rechte stehen in
-  Einstellungen → **Admin-Konsole** (`AccountTypenVerwaltung`), zusammen mit
+  der **Admin-Konsole** (`AccountTypenVerwaltung`), zusammen mit
   allen anderen Träger-Einstellungen; das Organigramm verlinkt nur noch dorthin.
+  Die Admin-Konsole ist eine eigene Seite (`pages/admin/AdminKonsole.tsx`,
+  Menüpunkt über „Einstellungen“): sie ersetzt beim Öffnen die Seitenleiste,
+  hat eine Übersicht mit „Zu erledigen“ und eine Suche; die Bereiche stehen an
+  einer Stelle in `pages/admin/bereiche.ts`. Einrichtungen und Typen & Listen
+  sind dorthin umgezogen, Formulare und Aufgabenregeln bleiben unter
+  „Organisatorisch“. Die Einstellungen zeigen nur noch „Mein Konto“.
 - **Liste + Anlegen/Umbenennen** nach dem Muster von `KassenbuchTypen.tsx`:
   `ist_system`-Zeilen (Systemvorlagen) bekommen keinen
   „Umbenennen"-Knopf, ihre Rechte-Matrix bleibt trotzdem bearbeitbar --

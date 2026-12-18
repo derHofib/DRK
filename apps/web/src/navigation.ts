@@ -22,7 +22,6 @@ import {
   IRueckmeldungen,
   IStandort,
   IStunden,
-  ITag,
   ITagesberichte,
   IVertretung,
   type IconKomponente,
@@ -61,9 +60,11 @@ export type UnterReiter =
   // Gruppe "Organisatorisch" (siehe ORGANISATORISCH): nicht frei sortierbar,
   // immer ganz unten und eingeklappt.
   | "formulare"
-  | "standorte-verwalten"
-  | "buchungstypen"
-  | "aufgabenregeln";
+  | "aufgabenregeln"
+  // Eigene Seite statt Unterpunkt (pages/admin/AdminKonsole.tsx): ersetzt beim
+  // Oeffnen die ganze Oberflaeche. Einrichtungen und Typen & Listen wohnen
+  // seit 18.12.2026 dort (vorher "standorte-verwalten"/"buchungstypen" hier).
+  | "admin-konsole";
 
 export type Tab = HauptReiter | UnterReiter;
 
@@ -120,9 +121,10 @@ export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptRei
  * Gruppe "Organisatorisch" (Rueckmeldungen "Formulare", 18.11.2026, und
  * "Organisatorisch Reiter links im Menue", 20.11.2026): Strukturen des
  * Traegers, die man anlegt und pflegt -- im Unterschied zu den
- * Einstellungen, die nur regeln, WIE sich die Zimmerakte verhaelt. Deshalb
- * wohnen Standorte und Buchungstypen hier und nicht mehr in den
- * Einstellungen.
+ * Einstellungen, die nur regeln, WIE sich die Zimmerakte verhaelt.
+ * Einrichtungen und Typen & Listen standen bis 18.12.2026 ebenfalls hier und
+ * sind in die Admin-Konsole gewandert; Formulare und Aufgabenregeln bleiben
+ * (Entscheidung Dennis: "Formulare und Aufgabenregel können bleiben").
  *
  * Die Gruppe steht IMMER ganz unten im Hauptmenue und ist standardmaessig
  * eingeklappt -- als kleine, blasse Karteilasche. Bewusst nicht Teil von
@@ -131,19 +133,9 @@ export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptRei
  * Unauffaelligkeit, um die es geht. Jeder Eintrag nennt das Recht, ohne das
  * er nicht erscheint (nur Ausblenden -- verbindlich prueft der Service).
  */
-/** "typen": Buchungs- ODER Termintypen verwalten (Shell.tsx) -- jede Liste der Seite prueft ihr eigenes Recht. */
-export type OrganisatorischRecht = "standorte" | "typen" | "formulare" | "aufgabenRegeln" | "rueckmeldungen";
+export type OrganisatorischRecht = "formulare" | "aufgabenRegeln" | "rueckmeldungen";
 
 export const ORGANISATORISCH: (UnterpunktEintrag & { recht: OrganisatorischRecht; beschreibung: string })[] = [
-  // Label "Einrichtungen" statt "Standorte" (Rueckmeldungen aa35163c und
-  // dad178b5, 30.11.2026): "Standorte" stand sonst zweimal im Menue -- oben
-  // die Uebersicht, unten die Verwaltung. Interner Wert und Recht bleiben
-  // "standorte" (gemerkte Spruenge, Rechtenamen in der DB).
-  { wert: "standorte-verwalten", label: "Einrichtungen", icon: IStandort, recht: "standorte", beschreibung: "Einrichtungen des Trägers anlegen, bearbeiten und stilllegen." },
-  // Interner Wert bleibt "buchungstypen" (gemerkte Spruenge zeigen darauf);
-  // seit den Termintypen (migrations/0085) buendelt die Seite alle
-  // Auswahllisten des Traegers -- Wunsch Dennis: "nur auf einer Seite".
-  { wert: "buchungstypen", label: "Typen & Listen", icon: ITag, recht: "typen", beschreibung: "Alle Auswahllisten des Trägers an einem Ort: was man bei Terminen, Buchungen, Abwesenheiten und Ämtern auswählen kann." },
   { wert: "formulare", label: "Formulare", icon: IDokument, recht: "formulare", beschreibung: "Formulare für Protokolle und Tagesberichte bauen." },
   { wert: "aufgabenregeln", label: "Aufgabenregeln", icon: IRegel, recht: "aufgabenRegeln", beschreibung: "Aufgaben, die hecaso von selbst anlegt: zum Beispiel einen Monat vor dem Auszug für Bezugsbetreuung und Leitung." },
   { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "rueckmeldungen", beschreibung: "Ideen und Fehler aus dem Team prüfen und freigeben." },

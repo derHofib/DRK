@@ -18,6 +18,7 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+import { konsoleBereich } from "./konsole-weg.mjs";
 
 const [, , slug, leitungEmail, passwort, bildordner] = process.argv;
 if (!slug || !leitungEmail || !passwort) {
@@ -92,10 +93,7 @@ try {
   await api(page, `/formulare/${f.id}/veroeffentlichen`, "POST");
 
   // --- Typen & Listen → Aufnahme-Vorlagen ----------------------------------
-  const lasche = page.locator(".zv-aktenlippe-lasche");
-  await lasche.waitFor({ timeout: 10000 });
-  if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click();
-  await page.locator("#zv-organisatorisch button:has-text('Typen & Listen')").click();
+  await konsoleBereich(page, "Typen & Listen");
   await page.locator(".zv-typen-nav-punkt", { hasText: "Aufnahme-Vorlagen" }).click();
   await page.waitForSelector(".zv-typen-inhalt h3:has-text('Aufnahme-Vorlagen')");
   await page.getByRole("button", { name: "Neue Vorlage" }).click();
