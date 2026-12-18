@@ -12,14 +12,15 @@ import { tenantContextStorage } from "./tenant-context";
 @Injectable()
 export class TeilnehmerContextInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const teilnehmer = context.switchToHttp().getRequest<Request>().teilnehmer;
+    const request = context.switchToHttp().getRequest<Request>();
+    const teilnehmer = request.teilnehmer;
     if (!teilnehmer) {
       throw new Error("TeilnehmerContextInterceptor ohne vorherigen TeilnehmerGuard verwendet.");
     }
     const ctx =
       teilnehmer.art === "klient"
         ? { mandantId: teilnehmer.mandantId, benutzerId: "", klientId: teilnehmer.id }
-        : { mandantId: teilnehmer.mandantId, benutzerId: teilnehmer.id };
+        : { mandantId: teilnehmer.mandantId, benutzerId: teilnehmer.id, anzeigenAlsAccountTypId: request.anzeigenAls };
 
     return new Observable((subscriber) => {
       tenantContextStorage.run(ctx, () => {

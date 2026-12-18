@@ -23,6 +23,7 @@ import { ArbeitszeitEinstellungen } from "../components/ArbeitszeitEinstellungen
 import { KassenbuchEinstellungen } from "../components/kassenbuch/KassenbuchEinstellungen";
 import { BuchhaltungEinstellungen } from "../components/BuchhaltungEinstellungen";
 import { AccountTypenVerwaltung } from "./organigramm/AccountTypen";
+import { AnzeigenAlsVerwaltung } from "./organigramm/AnzeigenAls";
 import {
   IAnpassen,
   IBestaetigen,
@@ -48,6 +49,7 @@ import {
   IStunden,
   IArbeitszeit,
   IAccountTypen,
+  IAnzeigenAls,
   ISeiteWechseln,
   type IconKomponente,
 } from "../components/icons";
@@ -63,7 +65,7 @@ import {
 } from "../navigation";
 
 type KontoBereich = "profil" | "darstellung" | "kalender-stunden" | "anmeldung";
-type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "kassenbuch" | "buchhaltung" | "arbeitszeit" | "rueckmeldungen" | "account-typen";
+type TraegerBereich = "erscheinungsbild" | "dokumente" | "datenschutz" | "stunden" | "kassenbuch" | "buchhaltung" | "arbeitszeit" | "rueckmeldungen" | "account-typen" | "anzeigen-als";
 type Bereich = KontoBereich | TraegerBereich;
 
 interface BereichEintrag<B extends Bereich> {
@@ -94,6 +96,8 @@ const TRAEGER_BEREICHE: (BereichEintrag<TraegerBereich> & { recht: keyof Einstel
   { wert: "dokumente", label: "Angaben für Dokumente", icon: IDokument, recht: "erscheinungsbild", beschreibung: "Logos und Trägerangaben, die PDF-Exporte verwenden können." },
   // Bis 18.12.2026 ein Reiter im Organigramm (siehe AccountTypenVerwaltung).
   { wert: "account-typen", label: "Account-Typen & Rechte", icon: IAccountTypen, recht: "accountTypen", beschreibung: "Welche Account-Typen es gibt, was sie dürfen und welche Klient:innen sie sehen." },
+  // Ebenfalls aus dem Organigramm; seit 18.12.2026 ein echter Modus (AnzeigenAlsVerwaltung).
+  { wert: "anzeigen-als", label: "Anzeigen als…", icon: IAnzeigenAls, recht: "accountTypen", beschreibung: "hecaso so ansehen, wie ein Account-Typ es sieht, ohne etwas zu speichern." },
   { wert: "datenschutz", label: "Datenschutz", icon: ISicherheit, recht: "datenschutz", beschreibung: "Löschfristen und Zwei-Faktor-Anmeldung für neue Konten." },
   { wert: "stunden", label: "Stunden", icon: IStunden, recht: "stunden", beschreibung: "Ob Kalendertermine als Betreuungszeit gebucht werden dürfen." },
   { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit, recht: "arbeitszeit", beschreibung: "Regelwerk (Tarif, Betriebsvereinbarung), Dienstarten und Angaben für den Lohnexport." },
@@ -146,13 +150,22 @@ export function Einstellungen({
   // DATEV-Export) legt den Zielbereich einmalig hier ab.
   const [bereich, setBereich] = useState<Bereich>(() => {
     try {
-      const ziel = sessionStorage.getItem(EINSTELLUNGEN_BEREICH_SPEICHER);
-      sessionStorage.removeItem(EINSTELLUNGEN_BEREICH_SPEICHER);
-      return (ziel as Bereich | null) ?? "profil";
+      // Nur lesen, entfernt wird im Effekt darunter: der React-StrictMode
+      // ruft Initialisierer doppelt auf, der zweite Aufruf faende sonst
+      // nichts mehr und landete auf "Profil" (gemessen beim Zuruecksprung
+      // aus "Anzeigen als", scripts/anzeigen-als-pruefung.mjs).
+      return (sessionStorage.getItem(EINSTELLUNGEN_BEREICH_SPEICHER) as Bereich | null) ?? "profil";
     } catch {
       return "profil";
     }
   });
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(EINSTELLUNGEN_BEREICH_SPEICHER);
+    } catch {
+      // egal
+    }
+  }, []);
   // Nur auf schmalen Bildschirmen relevant: dort ist entweder die Liste oder
   // ein Bereich zu sehen (app.css, .zv-einstellungen[data-ansicht]).
   const [ansicht, setAnsicht] = useState<"liste" | "bereich">("liste");
@@ -328,6 +341,7 @@ export function Einstellungen({
           </div>
         )}
         {aktuell.wert === "account-typen" && <AccountTypenVerwaltung />}
+        {aktuell.wert === "anzeigen-als" && <AnzeigenAlsVerwaltung />}
         {aktuell.wert === "rueckmeldungen" && mandant && (
           <div className="zv-einstellungen-raster">
             <RueckmeldungWeitergabe mandant={mandant} onMandantAktualisiert={onMandantAktualisiert} />

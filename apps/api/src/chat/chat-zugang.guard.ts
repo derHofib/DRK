@@ -21,10 +21,11 @@ export class ChatZugangGuard implements CanActivate {
   constructor(private readonly rechte: RechteService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const teilnehmer = context.switchToHttp().getRequest<Request>().teilnehmer;
+    const request = context.switchToHttp().getRequest<Request>();
+    const teilnehmer = request.teilnehmer;
     if (!teilnehmer) throw new ForbiddenException("Kein Zugriff.");
     if (teilnehmer.art === "klient") return true;
-    const erlaubt = await tenantContextStorage.run({ mandantId: teilnehmer.mandantId, benutzerId: teilnehmer.id }, () =>
+    const erlaubt = await tenantContextStorage.run({ mandantId: teilnehmer.mandantId, benutzerId: teilnehmer.id, anzeigenAlsAccountTypId: request.anzeigenAls }, () =>
       this.rechte.hatRecht("chat", "kanal-zugriff")
     );
     if (!erlaubt) throw new ForbiddenException("Der Chat ist für dieses Konto ausgeschaltet.");

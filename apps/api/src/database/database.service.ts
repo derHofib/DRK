@@ -49,6 +49,8 @@ export class DatabaseService implements OnModuleDestroy {
       await client.query("SELECT set_config('app.benutzer_id', $1, true)", [ctx.benutzerId]);
       // Leer = ausdruecklich kein Klient; Policies vergleichen per NULLIF(..., '').
       await client.query("SELECT set_config('app.klient_id', $1, true)", [ctx.klientId ?? ""]);
+      // Liest benutzer_anzeigen_als() (Migration 0114) fuer Reichweite und Standort-Sicht.
+      await client.query("SELECT set_config('app.anzeigen_als', $1, true)", [ctx.anzeigenAlsAccountTypId ?? ""]);
       const result = await fn(client);
       await client.query("COMMIT");
       return result;

@@ -75,6 +75,8 @@ export class RechteService {
 
       const eigenes = await this.aufloesen(client, ctx.benutzerId, modul, aktion);
       if (eigenes.eigenerGrant) return true;
+      // "Anzeigen als" zeigt den Account-Typ, nicht die eigene Vertretung.
+      if (ctx.anzeigenAlsAccountTypId) return false;
 
       const delegiertes = await this.delegierteAufloesung(client, ctx.benutzerId, modul, aktion);
       return delegiertes?.eigenerGrant ?? false;
@@ -112,7 +114,7 @@ export class RechteService {
       if (await this.istVollzugriff(client, ctx.benutzerId)) return "alle";
 
       const eigenes = await this.aufloesen(client, ctx.benutzerId, modul, aktion);
-      const delegiertes = await this.delegierteAufloesung(client, ctx.benutzerId, modul, aktion);
+      const delegiertes = ctx.anzeigenAlsAccountTypId ? null : await this.delegierteAufloesung(client, ctx.benutzerId, modul, aktion);
       const vereint = delegiertes ? vereinigen(eigenes, delegiertes) : eigenes;
 
       // Deny gewinnt: das eigene Verbot zieht IMMER ab, auch wenn eine
@@ -132,6 +134,11 @@ export class RechteService {
    * keinem Vollzugriff-Account die Standort-Zuweisung aendern).
    */
   async istVollzugriff(client: import("pg").PoolClient, benutzerId: string): Promise<boolean> {
+    const simuliert = this.anzeigenAlsFuer(benutzerId);
+    if (simuliert) {
+      const { rows } = await client.query<{ ist_vollzugriff: boolean }>("SELECT ist_vollzugriff FROM account_typ WHERE id = $1", [simuliert]);
+      return rows[0]?.ist_vollzugriff ?? false;
+    }
     const { rows } = await client.query(
       `SELECT 1
        FROM org_position_besetzung b
@@ -146,7 +153,28 @@ export class RechteService {
     return rows.length > 0;
   }
 
+  /**
+   * Account-Typ des Modus "Anzeigen als", aber nur fuer die anfragende
+   * Person selbst -- fragt der Code nach einer anderen Person (Vertretung,
+   * Vollzugriff-Schutz eines Ziels), gelten deren echte Rechte.
+   */
+  private anzeigenAlsFuer(benutzerId: string): string | undefined {
+    const ctx = requireTenantContext();
+    return ctx.anzeigenAlsAccountTypId && ctx.benutzerId === benutzerId ? ctx.anzeigenAlsAccountTypId : undefined;
+  }
+
   private async aktivePositionen(client: import("pg").PoolClient, benutzerId: string): Promise<AktivePosition[]> {
+    const echte = await this.echteAktivePositionen(client, benutzerId);
+    const simuliert = this.anzeigenAlsFuer(benutzerId);
+    if (!simuliert) return echte;
+    // "Anzeigen als": derselbe Platz im Organigramm (die Anker bleiben die
+    // eigenen), aber der gewaehlte Account-Typ. Die Position-Id wird
+    // geleert, damit weder Overrides noch Stabsstellen-Scopes der echten
+    // Position mitwirken -- gezeigt wird der Typ, nicht die Person.
+    return echte.map((p) => ({ ...p, id: "00000000-0000-0000-0000-000000000000", typ: "linie" as const, accountTypId: simuliert, istVollzugriff: false }));
+  }
+
+  private async echteAktivePositionen(client: import("pg").PoolClient, benutzerId: string): Promise<AktivePosition[]> {
     const { rows } = await client.query(
       `SELECT p.id, p.org_unit_id, p.typ, p.account_typ_id, p.ist_sammelrang, a.ist_vollzugriff,
               COALESCE(

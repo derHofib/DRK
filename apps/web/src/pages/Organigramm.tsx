@@ -37,7 +37,6 @@ import {
   wendeLeitungsStruktur,
   zielOptionen,
 } from "./organigramm/baum";
-import { SimulationAnsicht } from "./organigramm/SimulationAnsicht";
 import { TabellenAnsicht } from "./organigramm/TabellenAnsicht";
 import { KnotenBox, Verbindungen } from "./organigramm/KnotenBox";
 import { EinheitPanel } from "./organigramm/EinheitPanel";
@@ -58,7 +57,7 @@ import { PositionPanel } from "./organigramm/PositionPanel";
  * Alternative, nicht nur eine andere Form desselben Mauswege. Beide Wege
  * nutzen dieselbe gueltigeZiele()-Funktion, damit sie nie auseinanderlaufen.
  */
-export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?: () => void }) {
+export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?: (bereich: "account-typen" | "anzeigen-als") => void }) {
   const [orgUnits, setOrgUnits] = useState<OrgUnitDto[]>([]);
   const [positionen, setPositionen] = useState<PositionDto[]>([]);
   const [accountTypen, setAccountTypen] = useState<AccountTypDto[]>([]);
@@ -83,9 +82,9 @@ export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?:
   );
   const [gezogenerSchluessel, setGezogenerSchluessel] = useState<string | null>(null);
   const [zielSchluessel, setZielSchluessel] = useState<string | null>(null);
-  // Account-Typen waren bis 18.12.2026 eine vierte Ansicht hier; sie stehen
-  // jetzt in Einstellungen -> Admin-Konsole (AccountTypenVerwaltung).
-  const [ansicht, setAnsicht] = useState<"baum" | "simulation" | "tabelle">("baum");
+  // "Account-Typen" und "Anzeigen als…" waren bis 18.12.2026 Ansichten hier;
+  // sie stehen jetzt in Einstellungen -> Admin-Konsole.
+  const [ansicht, setAnsicht] = useState<"baum" | "tabelle">("baum");
   function laden() {
     return Promise.all([
       api.organigrammOrgUnits(),
@@ -417,11 +416,17 @@ export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?:
 
       <div className="zv-seiten-kopf">
         <h2>Organigramm</h2>
-        {onAccountTypenOeffnen && (
-          <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={onAccountTypenOeffnen}>
-            <IAccountTypen />
-            Account-Typen &amp; Rechte
-          </button>
+        {onAdminKonsoleOeffnen && (
+          <div className="zv-vorschau-zeile">
+            <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={() => onAdminKonsoleOeffnen("account-typen")}>
+              <IAccountTypen />
+              Account-Typen &amp; Rechte
+            </button>
+            <button type="button" className="zv-btn zv-btn-sekundaer zv-btn-klein" onClick={() => onAdminKonsoleOeffnen("anzeigen-als")}>
+              <IAnzeigenAls />
+              Anzeigen als…
+            </button>
+          </div>
         )}
       </div>
 
@@ -439,16 +444,6 @@ export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?:
         <button
           type="button"
           role="radio"
-          aria-checked={ansicht === "simulation"}
-          className={ansicht === "simulation" ? "active" : ""}
-          onClick={() => setAnsicht("simulation")}
-        >
-          <IAnzeigenAls />
-          Anzeigen als…
-        </button>
-        <button
-          type="button"
-          role="radio"
           aria-checked={ansicht === "tabelle"}
           className={ansicht === "tabelle" ? "active" : ""}
           onClick={() => setAnsicht("tabelle")}
@@ -458,9 +453,7 @@ export function Organigramm({ onAccountTypenOeffnen }: { onAccountTypenOeffnen?:
         </button>
       </div>
 
-      {ansicht === "simulation" ? (
-        <SimulationAnsicht benutzerListe={benutzerListe} positionen={positionen} orgUnitNamen={orgUnitNamen} />
-      ) : ansicht === "tabelle" ? (
+      {ansicht === "tabelle" ? (
         <TabellenAnsicht
           orgUnits={orgUnits}
           positionen={positionen}

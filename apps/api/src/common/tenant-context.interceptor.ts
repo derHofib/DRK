@@ -24,7 +24,7 @@ export class TenantContextInterceptor implements NestInterceptor {
 
     return new Observable((subscriber) => {
       tenantContextStorage.run(
-        { mandantId: benutzer.mandantId, benutzerId: benutzer.sub },
+        { mandantId: benutzer.mandantId, benutzerId: benutzer.sub, anzeigenAlsAccountTypId: request.anzeigenAls },
         () => {
           next.handle().subscribe(subscriber);
         }
