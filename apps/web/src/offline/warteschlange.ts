@@ -1,3 +1,4 @@
+import { anzeigenAls } from "../api/anzeigenAls";
 import { useEffect, useState } from "react";
 import { ApiFehler, api, tokenBenutzerId, type KassenbuchungAnlegenPayload } from "../api/client";
 import type { KassenbuchungDto } from "@zimmerakte/shared";
@@ -78,6 +79,9 @@ export function eigeneEintraege(): WarteschlangenEintrag[] {
 }
 
 export function einreihen(payload: KassenbuchungAnlegenPayload): WarteschlangenEintrag {
+  // "Anzeigen als": der Server lehnt jede Buchung ab -- in der Warteschlange
+  // laege sie danach als "abgelehnt" herum, obwohl nie Geld floss.
+  if (anzeigenAls()) throw new Error("Im Modus „Anzeigen als“ wird nichts gespeichert. Beende den Modus oben über das X.");
   const benutzerId = tokenBenutzerId();
   if (!benutzerId) throw new Error("Nicht angemeldet.");
   const eintrag: WarteschlangenEintrag = {
@@ -150,6 +154,10 @@ export async function senden(
 let laufend: Promise<void> | null = null;
 
 async function lauf(): Promise<void> {
+  // Im Modus "Anzeigen als" weist der Server jede Buchung mit 403 ab; ein
+  // echter, noch wartender Eintrag wuerde dadurch endgueltig "abgelehnt".
+  // Also warten, bis der Modus beendet ist.
+  if (anzeigenAls()) return;
   for (const eintrag of eigeneEintraege().filter((e) => e.status === "wartet" && !imFlug.has(e.schluessel))) {
     const { ergebnis } = await senden(eintrag);
     // Keine Verbindung: die uebrigen Eintraege scheitern genauso.

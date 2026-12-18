@@ -54,6 +54,8 @@ import { Mitarbeitende } from "./Mitarbeitende";
 import { Kassenbuch } from "./Kassenbuch";
 import { DatevExport } from "./DatevExport";
 import { EINSTELLUNGEN_BEREICH_SPEICHER } from "./Einstellungen";
+import { NACH_ANZEIGEN_ALS_SPEICHER } from "../api/anzeigenAls";
+import { AnzeigenAlsRahmen } from "../components/AnzeigenAlsRahmen";
 import type { UebergabeStart } from "./HzlUebergabe";
 import { Befehl, Befehlspalette, zuletztLoeschen, zuletztMerken } from "../components/Befehlspalette";
 import { terminTypenVergessen } from "../kalender/terminTypen";
@@ -232,6 +234,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       // Nur lesen: der React-StrictMode ruft Initialisierer doppelt auf, ein
       // Entfernen hier ginge im zweiten Aufruf ins Leere (siehe Effekt unten).
       if (sessionStorage.getItem("zv-nach-uebergabe-tab") === "hzl") return "hzl";
+      // Nach "Anzeigen als" zurueck in die Admin-Konsole (api/anzeigenAls.ts).
+      if (sessionStorage.getItem(NACH_ANZEIGEN_ALS_SPEICHER)) return "einstellungen";
     } catch {
       // egal
     }
@@ -240,6 +244,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   useEffect(() => {
     try {
       sessionStorage.removeItem("zv-nach-uebergabe-tab");
+      sessionStorage.removeItem(NACH_ANZEIGEN_ALS_SPEICHER);
     } catch {
       // egal
     }
@@ -730,6 +735,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
 
   return (
     <div className="zv-app-layout">
+      <AnzeigenAlsRahmen />
       {/* Nur ab einer bestimmten Breite sichtbar (app.css) -- auf dem Handy
           uebernimmt weiterhin .zv-tabbar-app ganz unten, siehe dort fuer die
           Begruendung (kein position:fixed, echte Mobilbrowser-Tests). */}
@@ -1125,7 +1131,18 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
             />
           )}
           {tab === "vertretung" && <Vertretung />}
-          {tab === "organigramm" && <Organigramm />}
+          {tab === "organigramm" && (
+            <Organigramm
+              onAdminKonsoleOeffnen={
+                traegerRechte?.accountTypen
+                  ? (bereich) => {
+                      sessionStorage.setItem(EINSTELLUNGEN_BEREICH_SPEICHER, bereich);
+                      geheZu("einstellungen");
+                    }
+                  : undefined
+              }
+            />
+          )}
           {tab === "formulare" && <Formulare />}
           {tab === "aufgabenregeln" && (
             <OrganisatorischSeite eintrag="aufgabenregeln">
@@ -1156,6 +1173,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               onHoverAusklappenAendern={setHoverAusklappen}
               menuReihenfolge={menuReihenfolge}
               onMenuReihenfolgeAendern={setMenuReihenfolge}
+              // Rueckmeldungen sind ein Eingang, keine Einstellung -- nicht in die Admin-Konsole.
+              organisatorisch={organisatorisch.filter((o) => o.wert !== "rueckmeldungen")}
               onOrganisatorischOeffnen={tabWaehlen}
             />
           )}

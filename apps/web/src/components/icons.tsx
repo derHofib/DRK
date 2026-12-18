@@ -151,6 +151,7 @@ import {
   UserRoundPlus,
   UserRoundSearch,
   UserRoundX,
+  UserCog,
   Users,
   Wallet,
   Workflow,
@@ -299,6 +300,10 @@ export const I2faAus = baue(ShieldOff);
 export const IEinklappen = baue(PanelLeftClose);
 export const IAusklappen = baue(PanelLeftOpen);
 export const IAnpassen = baue(SlidersHorizontal);
+/** Admin-Konsole: Account-Typen und ihre Rechte. */
+export const IAccountTypen = baue(UserCog);
+/** Menuepunkt, der auf eine andere Seite fuehrt (Admin-Konsole -> Organisatorisch). */
+export const ISeiteWechseln = baue(ArrowUpRight);
 export const IKapazitaet = baue(BedDouble);
 export const IAktivieren = baue(Power);
 export const IDeaktivieren = baue(PowerOff);

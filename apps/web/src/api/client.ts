@@ -1,3 +1,4 @@
+import { anzeigenAlsKopf } from "./anzeigenAls";
 import type {
   AmtAendernEingabe,
   AmtDoppelungDto,
@@ -355,13 +356,22 @@ export interface TypRegelPayload {
   belegNoetig: boolean;
 }
 
+/**
+ * Token plus, im Modus "Anzeigen als", der Account-Typ (api/anzeigenAls.ts).
+ * Der Modus-Header geht nur mit Token mit: ohne Sitzung gibt es nichts
+ * anzuzeigen, und Einladungs-/Login-Aufrufe sollen ihn nie tragen.
+ */
+function authKopf(token: string | null): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}`, ...anzeigenAlsKopf() } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit, ohneToken = false): Promise<T> {
   const token = ohneToken ? null : getToken();
   const res = await fetch(`/api${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...authKopf(token),
       ...init?.headers,
     },
   });
@@ -416,7 +426,7 @@ function stundenFilterText(filter: Record<string, string | undefined>): string {
 async function blobUrl(path: string): Promise<string> {
   const token = getToken();
   const res = await fetch(`/api${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: authKopf(token),
   });
   if (!res.ok) throw new Error(`Datei konnte nicht geladen werden (${res.status})`);
   const blob = await res.blob();
@@ -428,7 +438,7 @@ async function profilbildHochladen(path: string, datei: File): Promise<{ version
   const token = getToken();
   const res = await fetch(`/api${path}`, {
     method: "PUT",
-    headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": datei.type, ...authKopf(token) },
     body: datei,
   });
   if (res.status === 401 && token) sitzungBeenden();
@@ -446,7 +456,7 @@ async function zimmerFotoHochladen(zimmerId: string, datei: File, beschriftung: 
   const q = beschriftung ? `?beschriftung=${encodeURIComponent(beschriftung)}` : "";
   const res = await fetch(`/api/zimmer/${zimmerId}/fotos${q}`, {
     method: "POST",
-    headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": datei.type, ...authKopf(token) },
     body: datei,
   });
   if (res.status === 401 && token) sitzungBeenden();
@@ -463,7 +473,7 @@ async function belegHochladen(kassenbuchungId: string, datei: File): Promise<Kas
   const token = getToken();
   const res = await fetch(`/api/kassenbuchungen/${kassenbuchungId}/belege?name=${encodeURIComponent(datei.name || "Beleg")}`, {
     method: "POST",
-    headers: { "Content-Type": datei.type || "application/octet-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": datei.type || "application/octet-stream", ...authKopf(token) },
     body: datei,
   });
   if (res.status === 401 && token) sitzungBeenden();
@@ -477,7 +487,7 @@ async function belegHochladen(kassenbuchungId: string, datei: File): Promise<Kas
 
 async function profilbildEntfernen(path: string): Promise<void> {
   const token = getToken();
-  const res = await fetch(`/api${path}`, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`/api${path}`, { method: "DELETE", headers: authKopf(token) });
   if (res.status === 401 && token) sitzungBeenden();
   if (!res.ok) throw new Error(`Entfernen fehlgeschlagen (${res.status})`);
 }
@@ -489,7 +499,7 @@ async function profilbildEntfernen(path: string): Promise<void> {
 async function dateiHerunterladen(path: string, dateiname: string): Promise<void> {
   const token = getToken();
   const res = await fetch(`/api${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: authKopf(token),
   });
   if (!res.ok) throw new Error(`Datei konnte nicht geladen werden (${res.status})`);
   const blob = await res.blob();
@@ -509,7 +519,7 @@ async function pdfAnfordern(path: string, body: unknown): Promise<Blob> {
   const token = getToken();
   const res = await fetch(`/api${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": "application/json", ...authKopf(token) },
     body: JSON.stringify(body),
   });
   if (res.status === 401 && token) sitzungBeenden();
@@ -527,7 +537,7 @@ async function dateiPerPostHerunterladen(path: string, body: unknown, ersatzname
   const token = getToken();
   const res = await fetch(`/api${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": "application/json", ...authKopf(token) },
     body: JSON.stringify(body),
   });
   if (res.status === 401 && token) sitzungBeenden();
@@ -630,7 +640,7 @@ export function abonniereChatEreignisse(onEreignis: (e: ChatEreignis) => void): 
       if (!token) return;
       try {
         const res = await fetch("/api/chat/ereignisse", {
-          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+          headers: { ...authKopf(token), Accept: "text/event-stream" },
           signal: abbruch.signal,
         });
         if (res.status === 401) {
@@ -803,7 +813,7 @@ export const api = {
       headers: {
         "Content-Type": datei.type || "application/octet-stream",
         "X-Dateiname": encodeURIComponent(datei.name),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authKopf(token),
       },
       body: datei,
     });
@@ -873,7 +883,7 @@ export const api = {
     const token = getToken();
     const res = await fetch(`/api/rueckmeldungen/${id}/screenshot`, {
       method: "PUT",
-      headers: { "Content-Type": "image/png", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": "image/png", ...authKopf(token) },
       body: png,
     });
     if (!res.ok) throw new Error(`Screenshot konnte nicht gesendet werden (${res.status})`);
@@ -963,7 +973,7 @@ export const api = {
       headers: {
         "Content-Type": datei.type,
         "X-Dateiname": encodeURIComponent(datei.name),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authKopf(token),
       },
       body: datei,
     });
@@ -1530,6 +1540,9 @@ export const api = {
   // Organigramm-Modul (Organigramm-Plan, Lieferreihenfolge Schritt 7/UI).
   organigrammOrgUnits: () => request<OrgUnitDto[]>("/organigramm/org-units"),
   organigrammPositionen: () => request<PositionDto[]>("/organigramm/positions"),
+  /** Fragt einmal mit dem Modus-Header an, bevor die App neu laedt (organigramm/AnzeigenAls.tsx). */
+  anzeigenAlsProbieren: (accountTypId: string) =>
+    request<unknown>("/mandant/me/einstellungen-rechte", { headers: { "X-Anzeigen-Als": accountTypId } }),
   organigrammAccountTypen: () => request<AccountTypDto[]>("/organigramm/account-typen"),
   organigrammAccountTypAnlegen: (payload: { name: string; kategorie?: "intern" | "extern"; reichweite?: AccountTypReichweite }) =>
     request<AccountTypDto>("/organigramm/account-typen", { method: "POST", body: JSON.stringify(payload) }),
@@ -1679,7 +1692,7 @@ export const api = {
     if (text?.trim()) query.set("text", text.trim());
     const res = await fetch(`/api/chat/${id}/bilder?${query}`, {
       method: "POST",
-      headers: { "Content-Type": datei.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": datei.type, ...authKopf(token) },
       body: datei,
     });
     if (res.status === 401 && token) {

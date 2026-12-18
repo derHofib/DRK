@@ -3,6 +3,7 @@ import { JwtService } from "@nestjs/jwt";
 import { Request } from "express";
 import { DatabaseService } from "../database/database.service";
 import { tenantContextStorage } from "../common/tenant-context";
+import { anzeigenAlsPruefen } from "./anzeigen-als";
 
 export interface JwtPayload {
   typ: "access";
@@ -13,6 +14,8 @@ export interface JwtPayload {
 declare module "express" {
   interface Request {
     benutzer?: JwtPayload;
+    /** Gepruefter Account-Typ fuer "Anzeigen als", siehe anzeigen-als.ts. */
+    anzeigenAls?: string;
   }
 }
 
@@ -66,6 +69,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException("Konto ist deaktiviert.");
     }
 
+    request.anzeigenAls = await anzeigenAlsPruefen(request, payload, this.db);
     request.benutzer = payload;
     return true;
   }
@@ -133,6 +137,7 @@ export class TeilnehmerGuard implements CanActivate {
       if (rows.length === 0 || !rows[0].aktiv) {
         throw new UnauthorizedException("Konto ist deaktiviert.");
       }
+      request.anzeigenAls = await anzeigenAlsPruefen(request, payload, this.db);
       request.teilnehmer = { art: "benutzer", id: payload.sub, mandantId: payload.mandantId };
       request.benutzer = payload;
       return true;

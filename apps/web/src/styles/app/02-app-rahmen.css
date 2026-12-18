@@ -546,12 +546,6 @@
    ansetzt. Frueher erschienen die Eintraege rahmenlos UEBER der Lasche, und
    man sah nicht, woraus sie kamen (Rueckmeldung "Organisatorisch Reiter
    links im Menue", 20.11.2026). */
-.zv-einstellungen-umzug {
-  margin: var(--zv-space-4) var(--zv-space-3) 0;
-  font-size: var(--zv-text-meta);
-  color: var(--zv-text-sekundaer);
-}
-
 .zv-aktenlippe {
   margin-top: auto;
   /* Zugeklappt: den Spalt (gap der Seitenleiste) bis zur Linie schliessen,

@@ -147,6 +147,12 @@ export interface EinstellungenRechteDto {
   klientVorlagen: boolean;
   /** Mitarbeiter-Vorlagen pflegen -- organigramm.manage-permissions (migrations/0107). */
   mitarbeiterVorlagen: boolean;
+  /**
+   * Account-Typen und ihre Rechte -- organigramm.manage-permissions. Dasselbe
+   * Recht wie mitarbeiterVorlagen, aber ein eigener Name: die Admin-Konsole
+   * (Einstellungen) soll nicht an einem Feld haengen, das nach Vorlagen klingt.
+   */
+  accountTypen: boolean;
   /** Zimmer-Merkmale (und Zimmer-Vorlagen) unter Typen & Listen -- zimmer.bearbeiten (migrations/0110). */
   zimmer: boolean;
   /** Miete und Vermieter im Zimmer-Dialog -- zimmer.kosten-sehen (migrations/0111). */

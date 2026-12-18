@@ -38,7 +38,7 @@ export class RechteGuard implements CanActivate {
     if (!benutzer) throw new ForbiddenException("Kein Zugriff.");
 
     const erlaubt = await tenantContextStorage.run(
-      { mandantId: benutzer.mandantId, benutzerId: benutzer.sub },
+      { mandantId: benutzer.mandantId, benutzerId: benutzer.sub, anzeigenAlsAccountTypId: request.anzeigenAls },
       () => this.rechte.hatRecht(anforderung.modul, anforderung.aktion)
     );
     if (!erlaubt) {

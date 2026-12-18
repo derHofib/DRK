@@ -6,6 +6,13 @@ export interface TenantContext {
   benutzerId: string;
   /** Nur bei Klient-Sitzungen gesetzt (Zugang aus klient_zugang). */
   klientId?: string;
+  /**
+   * Modus "Anzeigen als" (Admin-Konsole): die Rechte dieses Account-Typs
+   * gelten statt der eigenen, an den eigenen Positionen. Gesetzt nur von
+   * anzeigenAlsPruefen() (auth/anzeigen-als.ts) -- dort stehen die
+   * Bedingungen und dass in diesem Modus nichts geschrieben wird.
+   */
+  anzeigenAlsAccountTypId?: string;
 }
 
 /**

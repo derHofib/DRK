@@ -69,7 +69,7 @@ const bild = async (page, name) => bildordner && page.screenshot({ path: `${bild
   const punkte = await menuePunkte(page);
   pruefe(punkte.length === 8, `GF sieht 8 Bereiche (gemessen ${punkte.length}: ${punkte.join(", ")})`);
   const g = await gruppen(page);
-  pruefe(g.length === 2 && g[1].startsWith("Träger"), `GF sieht Gruppen Mein Konto + Träger (${g.join(" | ")})`);
+  pruefe(g.length === 2 && g[1].startsWith("Admin-Konsole"), `GF sieht Gruppen Mein Konto + Admin-Konsole (${g.join(" | ")})`);
 
   await page.click('.zv-einstellungen-menue button:has-text("Darstellung")');
   const inhaltBreite = await page.$eval(".zv-einstellungen-inhalt", (e) => e.getBoundingClientRect().width);
