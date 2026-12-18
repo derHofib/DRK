@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BenutzerListEintragDto, EinstellungenRechteDto, MandantDto, RueckmeldungBerechtigungDto, StandortDto } from "@zimmerakte/shared";
+import type { ArbeitszeitRechteDto, BenutzerListEintragDto, EinstellungenRechteDto, MandantDto, RueckmeldungBerechtigungDto, StandortDto } from "@zimmerakte/shared";
 import { api, clearToken } from "../api/client";
 import { akzentSetzen, dunkelGrundfarbeSetzen } from "../theme/theme";
 import { WarteschlangeLeiste } from "../components/WarteschlangeLeiste";
@@ -22,6 +22,7 @@ import {
   IRueckmeldung,
   IRueckmeldungen,
   IStandort,
+  IAdminKonsole,
   ITagesberichte,
   ITraeger,
   IAufklappen,
@@ -53,7 +54,9 @@ import { Klienten } from "./Klienten";
 import { Mitarbeitende } from "./Mitarbeitende";
 import { Kassenbuch } from "./Kassenbuch";
 import { DatevExport } from "./DatevExport";
-import { EINSTELLUNGEN_BEREICH_SPEICHER } from "./Einstellungen";
+import { AdminKonsole } from "./admin/AdminKonsole";
+import { ADMIN_BEREICH_SPEICHER, sichtbareAdminBereiche, type AdminBereich, type AdminRechte } from "./admin/bereiche";
+import { adminHinweise, useAdminLage } from "./admin/adminLage";
 import { NACH_ANZEIGEN_ALS_SPEICHER } from "../api/anzeigenAls";
 import { AnzeigenAlsRahmen } from "../components/AnzeigenAlsRahmen";
 import type { UebergabeStart } from "./HzlUebergabe";
@@ -73,8 +76,6 @@ import { Nachrichten } from "./Nachrichten";
 import { Kalender } from "./Kalender";
 import { Rueckmeldungen } from "./Rueckmeldungen";
 import { Formulare } from "./Formulare";
-import { Standorte } from "./Standorte";
-import { TypenUndListen } from "./TypenUndListen";
 import { RueckmeldungDialog } from "../components/RueckmeldungDialog";
 import { ProtokollSprungKontext, type ProtokollSprung } from "../components/ProtokollSprung";
 import { SICHTBAR_ATTRIBUT } from "../rueckmeldung/maskierung";
@@ -174,8 +175,6 @@ const BREITE_REITER = new Set<Tab>([
   "organigramm",
   "rueckmeldungen",
   "formulare",
-  "standorte-verwalten",
-  "buchungstypen",
   "aufgabenregeln",
 ]);
 
@@ -235,12 +234,15 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       // Entfernen hier ginge im zweiten Aufruf ins Leere (siehe Effekt unten).
       if (sessionStorage.getItem("zv-nach-uebergabe-tab") === "hzl") return "hzl";
       // Nach "Anzeigen als" zurueck in die Admin-Konsole (api/anzeigenAls.ts).
-      if (sessionStorage.getItem(NACH_ANZEIGEN_ALS_SPEICHER)) return "einstellungen";
+      if (sessionStorage.getItem(NACH_ANZEIGEN_ALS_SPEICHER)) return "admin-konsole";
     } catch {
       // egal
     }
     return "dashboard";
   });
+  // adminKonsoleOeffnen steht vor geheZu (braucht die Rechte von oben) --
+  // der Ref haelt die stabile Funktion, die erst beim Klick gebraucht wird.
+  const geheZuRef = useRef<(ziel: Tab, extra?: { standortId?: string }) => void>(() => undefined);
   useEffect(() => {
     try {
       sessionStorage.removeItem("zv-nach-uebergabe-tab");
@@ -408,17 +410,17 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offenesPanel]);
 
-  // Neu laden, sobald man die Einstellungen verlaesst oder betritt: dort
-  // werden Standorte angelegt, umbenannt und deaktiviert -- sonst bliebe das
-  // Menue bis zum naechsten Seitenaufruf veraltet.
-  const inEinstellungen = tab === "einstellungen";
+  // Neu laden, sobald man die Admin-Konsole verlaesst oder betritt: dort
+  // werden Einrichtungen angelegt, umbenannt und stillgelegt -- sonst bliebe
+  // das Menue bis zum naechsten Seitenaufruf veraltet.
+  const inKonsole = tab === "admin-konsole";
   useEffect(() => {
     api
       .standorteListe()
       .then((liste) => setStandorte(liste.filter((s) => s.aktiv)))
       .catch(() => {})
       .finally(() => setStandorteGeladen(true));
-  }, [inEinstellungen]);
+  }, [inKonsole]);
 
   useEffect(() => {
     api
@@ -452,13 +454,37 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       .then(setTraegerRechte)
       .catch(() => {});
   }, []);
-  const organisatorisch = ORGANISATORISCH.filter((o) =>
-    o.recht === "rueckmeldungen"
-      ? rmRecht.verwalten
-      : o.recht === "typen"
-        ? !!(traegerRechte?.kassenbuch || traegerRechte?.termintypen || traegerRechte?.aemter || traegerRechte?.klientVorlagen || traegerRechte?.zimmer)
-        : !!traegerRechte?.[o.recht]
+  const organisatorisch = ORGANISATORISCH.filter((o) => (o.recht === "rueckmeldungen" ? rmRecht.verwalten : !!traegerRechte?.[o.recht]));
+
+  // --- Admin-Konsole -----------------------------------------------------
+  // Sichtbar, sobald die Person mindestens einen Traeger-Bereich pflegen
+  // darf (bereiche.ts). Die Arbeitszeit-Rechte kommen nicht aus
+  // EinstellungenRechteDto, sondern aus der Arbeitszeit selbst.
+  const [azRechte, setAzRechte] = useState<ArbeitszeitRechteDto | null>(null);
+  useEffect(() => {
+    api
+      .arbeitszeitRechte()
+      .then(setAzRechte)
+      .catch(() => setAzRechte(null));
+  }, []);
+  const adminRechte: AdminRechte | null = useMemo(
+    () => (traegerRechte ? { traeger: traegerRechte, arbeitszeit: azRechte } : null),
+    [traegerRechte, azRechte],
   );
+  const adminBereiche = sichtbareAdminBereiche(adminRechte);
+  const adminLage = useAdminLage(adminRechte, inKonsole);
+  // "Zu erledigen" der Uebersicht -- dieselbe Liste ergibt die Zahl am Menuepunkt.
+  const adminHinweisListe = adminHinweise(adminLage, mandant, adminRechte);
+  const adminKonsoleOeffnen = useCallback((bereich: AdminBereich = "uebersicht", extra: { standortId?: string } = {}) => {
+    try {
+      sessionStorage.setItem(ADMIN_BEREICH_SPEICHER, bereich);
+    } catch {
+      // egal: dann startet die Konsole mit der Uebersicht
+    }
+    // Ueber geheZu (unten), damit navZiel.nonce die Konsole neu einhaengt
+    // und sie den Sprung liest -- auch wenn sie schon offen ist.
+    geheZuRef.current("admin-konsole", extra);
+  }, []);
   const [organisatorischOffen, setOrganisatorischOffen] = useState(() => ladeBoolean(SIDEBAR_ORGANISATORISCH_SPEICHER));
   useEffect(() => speichereBoolean(SIDEBAR_ORGANISATORISCH_SPEICHER, organisatorischOffen), [organisatorischOffen]);
   // Wer ueber die Befehlspalette auf eine Seite darin springt, soll sehen, wo sie wohnt.
@@ -541,7 +567,11 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     setNavZiel((alt) => ({ nonce: alt.nonce + 1, ...extra }));
     setTab(ziel);
     setOffenesPanel(null);
+    // Die Konsole ersetzt die Seite: ein Wechsel soll oben anfangen, nicht
+    // an der Scrollstelle der vorigen Seite.
+    if (ziel === "admin-konsole") window.scrollTo({ top: 0 });
   }, []);
+  geheZuRef.current = geheZu;
 
   // Variante B (Konzept protokoll-ansicht): ausserhalb der Akte gibt es kein
   // Panel, in dem das Protokoll aufgehen koennte -- „In der Akte öffnen“
@@ -595,6 +625,15 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       .filter(unterpunktSichtbar)
       .map((u) => ({ schluessel: `nav:${u.wert}`, titel: u.label, icon: u.icon, ausfuehren: () => geheZu(u.wert) })),
     ...organisatorisch.map((o) => ({ schluessel: `nav:${o.wert}`, titel: o.label, hinweis: "Organisatorisch", icon: o.icon, ausfuehren: () => geheZu(o.wert) })),
+    // Jeder Konsolen-Bereich einzeln: wer "Löschfristen" tippt, will dorthin,
+    // nicht erst in die Uebersicht.
+    ...adminBereiche.map((b) => ({
+      schluessel: `nav:admin:${b.wert}`,
+      titel: b.wert === "uebersicht" ? "Admin-Konsole" : b.label,
+      hinweis: b.wert === "uebersicht" ? undefined : "Admin-Konsole",
+      icon: b.wert === "uebersicht" ? IAdminKonsole : b.icon,
+      ausfuehren: () => adminKonsoleOeffnen(b.wert),
+    })),
     ...standorte.map((st) => ({
       schluessel: `nav:standort:${st.id}`,
       titel: `Belegung: ${st.name}`,
@@ -736,6 +775,21 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   return (
     <div className="zv-app-layout">
       <AnzeigenAlsRahmen />
+      {tab === "admin-konsole" && adminRechte && adminBereiche.length > 0 ? (
+        <AdminKonsole
+          key={navZiel.nonce}
+          mandant={mandant}
+          onMandantAktualisiert={setMandant}
+          rechte={adminRechte}
+          lage={adminLage}
+          hinweise={adminHinweisListe}
+          oeffneStandortId={navZiel.standortId}
+          onZurueck={() => geheZu("dashboard")}
+          onOrganigramm={() => geheZu("organigramm")}
+          onChatOeffnen={(chatId) => geheZu("nachrichten", { chatId })}
+        />
+      ) : (
+      <>
       {/* Nur ab einer bestimmten Breite sichtbar (app.css) -- auf dem Handy
           uebernimmt weiterhin .zv-tabbar-app ganz unten, siehe dort fuer die
           Begruendung (kein position:fixed, echte Mobilbrowser-Tests). */}
@@ -829,6 +883,13 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
 
           <div className="zv-sidebar-foot">
             <nav className="zv-sidebar-nav" aria-label="Einstellungen" {...{ [SICHTBAR_ATTRIBUT]: "" }}>
+              {adminBereiche.length > 0 && (
+                <button type="button" onClick={() => adminKonsoleOeffnen()} title="Admin-Konsole">
+                  <IAdminKonsole />
+                  <span className="zv-sidebar-label">Admin-Konsole</span>
+                  <NavBadge anzahl={adminHinweisListe.length} wort="offen" />
+                </button>
+              )}
               {STANDARD_REITER.filter((r) => r.wert === "einstellungen").map(renderReiter)}
             </nav>
             <div
@@ -979,6 +1040,13 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
                 <NavBadge anzahl={badgeFuer(wert)} wort={wert === "aufgaben" ? "offen" : "ungelesen"} />
               </button>
             ))}
+            {adminBereiche.length > 0 && (
+              <button role="menuitem" onClick={() => adminKonsoleOeffnen()}>
+                <IAdminKonsole />
+                Admin-Konsole
+                <NavBadge anzahl={adminHinweisListe.length} wort="offen" />
+              </button>
+            )}
             {organisatorisch.length > 0 && (
               <>
                 <div className="zv-sammelmenue-trenner" role="presentation">
@@ -1104,14 +1172,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           {tab === "hzl" && <Kassenbuch ansicht="hzl" onUebergabeStarten={onUebergabeStarten} />}
           {tab === "datev-export" && (
             <DatevExport
-              onEinstellungenOeffnen={
-                traegerRechte?.buchhaltung
-                  ? () => {
-                      sessionStorage.setItem(EINSTELLUNGEN_BEREICH_SPEICHER, "buchhaltung");
-                      geheZu("einstellungen");
-                    }
-                  : undefined
-              }
+              onEinstellungenOeffnen={traegerRechte?.buchhaltung ? () => adminKonsoleOeffnen("kassenbuch-datev") : undefined}
             />
           )}
           {tab === "stunden" && <Stunden key={navZiel.nonce} />}
@@ -1133,14 +1194,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           {tab === "vertretung" && <Vertretung />}
           {tab === "organigramm" && (
             <Organigramm
-              onAdminKonsoleOeffnen={
-                traegerRechte?.accountTypen
-                  ? (bereich) => {
-                      sessionStorage.setItem(EINSTELLUNGEN_BEREICH_SPEICHER, bereich);
-                      geheZu("einstellungen");
-                    }
-                  : undefined
-              }
+              onAdminKonsoleOeffnen={traegerRechte?.accountTypen ? (bereich) => adminKonsoleOeffnen(bereich) : undefined}
             />
           )}
           {tab === "formulare" && <Formulare />}
@@ -1149,37 +1203,20 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               <AufgabenRegeln key={navZiel.nonce} />
             </OrganisatorischSeite>
           )}
-          {tab === "standorte-verwalten" && (
-            <OrganisatorischSeite eintrag="standorte-verwalten">
-              <Standorte
-                key={navZiel.nonce}
-                oeffneStandortId={navZiel.standortId}
-                onOrganigramm={() => geheZu("organigramm")}
-                onChatOeffnen={(chatId) => geheZu("nachrichten", { chatId })}
-              />
-            </OrganisatorischSeite>
-          )}
-          {tab === "buchungstypen" && (
-            <OrganisatorischSeite eintrag="buchungstypen">
-              <TypenUndListen rechte={traegerRechte} />
-            </OrganisatorischSeite>
-          )}
           {tab === "rueckmeldungen" && <Rueckmeldungen mandant={mandant} onGeaendert={rmRechtLaden} />}
           {tab === "einstellungen" && (
             <Einstellungen
-              mandant={mandant}
-              onMandantAktualisiert={setMandant}
               hoverAusklappen={hoverAusklappen}
               onHoverAusklappenAendern={setHoverAusklappen}
               menuReihenfolge={menuReihenfolge}
               onMenuReihenfolgeAendern={setMenuReihenfolge}
-              // Rueckmeldungen sind ein Eingang, keine Einstellung -- nicht in die Admin-Konsole.
-              organisatorisch={organisatorisch.filter((o) => o.wert !== "rueckmeldungen")}
-              onOrganisatorischOeffnen={tabWaehlen}
+              onAdminKonsoleOeffnen={adminBereiche.length > 0 ? () => adminKonsoleOeffnen() : undefined}
             />
           )}
         </div>
       </div>
+      </>
+      )}
       {rmDialog && (
         <RueckmeldungDialog
           screenshot={rmDialog.screenshot}

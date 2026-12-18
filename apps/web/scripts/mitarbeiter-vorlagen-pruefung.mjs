@@ -20,6 +20,7 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+import { konsoleBereich } from "./konsole-weg.mjs";
 
 const [, , slug, leitungEmail, passwort, bildordner] = process.argv;
 const EL_EMAIL = process.env.PRUEF_EL_EMAIL;
@@ -107,10 +108,7 @@ const api = (page, pfad) =>
 
 
 async function zuVorlagen(page) {
-  const lasche = page.locator(".zv-aktenlippe-lasche");
-  await lasche.waitFor({ timeout: 10000 });
-  if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click();
-  await page.locator("#zv-organisatorisch button:has-text('Typen & Listen')").click();
+  await konsoleBereich(page, "Typen & Listen");
   await page.waitForSelector("h2:has-text('Typen & Listen')");
   await page.locator(".zv-typen-nav-punkt", { hasText: "Mitarbeiter-Vorlagen" }).click();
   await page.waitForSelector("h3:has-text('Mitarbeiter-Vorlagen')");

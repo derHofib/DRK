@@ -40,9 +40,9 @@ export function anzeigenAlsStarten(typ: AnzeigenAls): void {
 export function anzeigenAlsBeenden(): void {
   sessionStorage.removeItem(SPEICHER);
   sessionStorage.setItem(NACH_ANZEIGEN_ALS_SPEICHER, "1");
-  // Wert von EINSTELLUNGEN_BEREICH_SPEICHER (pages/Einstellungen.tsx); als
-  // Text, damit dieses Modul nicht die ganze Einstellungsseite importiert.
-  sessionStorage.setItem("zv-einstellungen-bereich", "anzeigen-als");
+  // Wert von ADMIN_BEREICH_SPEICHER (pages/admin/bereiche.ts); als Text,
+  // damit dieses Modul nicht die Konsole samt Icons importiert.
+  sessionStorage.setItem("zv-admin-bereich", "anzeigen-als");
   window.location.reload();
 }
 

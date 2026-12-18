@@ -152,6 +152,7 @@ import {
   UserRoundSearch,
   UserRoundX,
   UserCog,
+  ShieldUser,
   Users,
   Wallet,
   Workflow,
@@ -300,6 +301,10 @@ export const I2faAus = baue(ShieldOff);
 export const IEinklappen = baue(PanelLeftClose);
 export const IAusklappen = baue(PanelLeftOpen);
 export const IAnpassen = baue(SlidersHorizontal);
+/** Eigener Menuepunkt und Kopf der Admin-Konsole (pages/admin/AdminKonsole.tsx). */
+export const IAdminKonsole = baue(ShieldUser);
+// "Weiter zu …" in Hinweisen und Kacheln der Admin-Konsole (Pfeil, kein Chevron: fuehrt woanders hin).
+export const IWeiterPfeil = baue(ArrowRight);
 /** Admin-Konsole: Account-Typen und ihre Rechte. */
 export const IAccountTypen = baue(UserCog);
 /** Menuepunkt, der auf eine andere Seite fuehrt (Admin-Konsole -> Organisatorisch). */

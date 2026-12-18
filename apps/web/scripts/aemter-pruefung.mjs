@@ -23,6 +23,7 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+import { konsoleBereich } from "./konsole-weg.mjs";
 
 const [, , slug, leitungEmail, passwort, bildordner] = process.argv;
 if (!slug || !leitungEmail || !passwort) {
@@ -95,16 +96,7 @@ async function zu(page, label) {
 }
 
 async function zuAemtern(page) {
-  if (page.viewportSize().width > 900) {
-    const lasche = page.locator(".zv-aktenlippe-lasche");
-    await lasche.waitFor({ timeout: 10000 });
-    if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click();
-    await page.locator("#zv-organisatorisch button:has-text('Typen & Listen')").click();
-  } else {
-    await page.click('.zv-tabbar-app button:has-text("Mehr")');
-    await page.waitForSelector("#zv-sammelmenue-panel");
-    await page.click('#zv-sammelmenue-panel button:has-text("Typen & Listen")');
-  }
+  await konsoleBereich(page, "Typen & Listen");
   await page.waitForSelector("h2:has-text('Typen & Listen')");
   await page.locator(".zv-typen-nav-punkt", { hasText: "Ämter" }).click();
   await page.waitForSelector("[data-testid=amt]");

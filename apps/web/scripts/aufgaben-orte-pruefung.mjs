@@ -23,6 +23,7 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+import { konsoleBereich } from "./konsole-weg.mjs";
 
 const [, , slug, leitungEmail, mitarbeiterEmail, passwort, bildordner] = process.argv;
 if (!slug || !leitungEmail || !mitarbeiterEmail || !passwort) {
@@ -79,7 +80,7 @@ async function reiterZaehler(page) {
 // --- Leitung, breit, dunkel: Reiter in der Einrichtung ----------------------
 {
   const page = await anmelden(leitungEmail, { width: 1440, height: 1000 }, "dark");
-  await page.click('#zv-organisatorisch button:has-text("Einrichtungen")');
+  await konsoleBereich(page, "Einrichtungen");
   await page.locator(".zv-standorte-liste .zv-info-karte", { hasText: "Haus Linde" }).first().click();
   await page.waitForSelector(".zv-steckbrief .zv-akte-kopf");
   await page.waitForFunction(() => /Aufgaben\s*\d/.test(document.querySelector('[role="tablist"]')?.textContent ?? ""));

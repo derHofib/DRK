@@ -16,6 +16,7 @@
  *   node scripts/kassenbuch-regeln-pruefung.mjs <slug> <email> <passwort> [bildordner]
  */
 import { createRequire } from "node:module";
+import { konsoleBereich } from "./konsole-weg.mjs";
 import { mkdirSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
@@ -186,7 +187,7 @@ for (const [breite, design, theme, name] of [
   const voll = name === "rechner";
 
   // ---- Typen & Listen: Buchungsarten mit Regel, Hauskonten ----
-  await gehe(page, "Typen & Listen");
+  await konsoleBereich(page, "Typen & Listen");
   await page.locator(".zv-typen-nav-punkt", { hasText: "Buchungsarten" }).click();
   await page.waitForTimeout(600);
   const stromZeile = await page.locator(".zv-info-karte", { hasText: "Stromgeld" }).first().innerText();
@@ -300,9 +301,8 @@ for (const [breite, design, theme, name] of [
 // ---- Einstellungen: 5. Auszahlungstag (einmal, Rechner) ----
 {
   const { context, page } = await fenster(1440, "classic", "hell");
-  await gehe(page, "Einstellungen");
-  const knopf = page.locator(":is(button,a)", { hasText: /^Kassenbuch$/ }).last();
-  if (await knopf.count()) await knopf.click();
+  // Seit 18.12.2026 in der Admin-Konsole statt in den Einstellungen.
+  await konsoleBereich(page, "Kassenbuch & DATEV");
   await page.waitForTimeout(800);
   const radios = await page.locator('[data-pruefung="fuenfte-woche"] input[type=radio]').count();
   pruefe(radios === 2, `Einstellungen: zwei Wahlen für den 5. Auszahlungstag (${radios})`);
