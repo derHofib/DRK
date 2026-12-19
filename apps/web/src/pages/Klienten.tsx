@@ -67,6 +67,7 @@ export function Klienten({
   onAnsichtChange,
   oeffneKlientId,
   oeffneProtokoll,
+  onAkteGewechselt,
 }: {
   ansicht: KlientenAnsicht;
   onAnsichtChange: (ansicht: KlientenAnsicht) => void;
@@ -74,6 +75,8 @@ export function Klienten({
   oeffneKlientId?: string;
   /** „In der Akte öffnen“ aus einem Protokoll: in der Akte gleich dieses Protokoll zeigen. */
   oeffneProtokoll?: ProtokollSprung;
+  /** Fuer die Adresse (seitenAdresse.ts): welche Akte offen ist, null = keine. */
+  onAkteGewechselt?: (klientId: string | null) => void;
 }) {
   // Der Zustand liegt in Shell.tsx (fuer den Sidebar-Unterpunkt
   // "Anwärter", siehe dort) -- hier nur noch ein Alias, damit der Rest
@@ -95,6 +98,11 @@ export function Klienten({
   useEffect(() => {
     if (protokollStart && protokollStart.klientId !== ausgewaehlterKlientId) setProtokollStart(null);
   }, [ausgewaehlterKlientId, protokollStart]);
+  useEffect(() => {
+    onAkteGewechselt?.(ausgewaehlterKlientId);
+  }, [ausgewaehlterKlientId, onAkteGewechselt]);
+  // Beim Verlassen der Seite ist keine Akte mehr offen.
+  useEffect(() => () => onAkteGewechselt?.(null), [onAkteGewechselt]);
 
   // Wer über die Seitenleiste zwischen Klient:innen, Anwärter:innen und
   // Archiv wechselt, will die neue Liste sehen -- eine offen gebliebene Akte
