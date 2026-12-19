@@ -381,6 +381,7 @@ export function Dashboard({
       suche,
       ichId,
       seiteStandort: standortAuswahl,
+      bearbeiten,
       navigation,
       neuLaden,
       freigabeOeffnen,

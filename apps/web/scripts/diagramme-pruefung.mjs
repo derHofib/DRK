@@ -130,7 +130,7 @@ const legende = (page, id) => kachel(page, id).locator(".zv-diagramm-legende li"
   await heuteBereit(page);
 
   const gezeichnet = await page.evaluate((ids) =>
-    ids.filter((id) => document.querySelector(`[data-kachel="${id}"] :is(.zv-diagramm-svg, .zv-diagramm-balken, .zv-diagramm-ring-svg, .zv-diagramm-tabelle, .zv-tacho-svg, .zv-diagramm-zahl, .zv-diagramm-klein)`)),
+    ids.filter((id) => document.querySelector(`[data-kachel="${id}"] :is(.zv-diagramm-svg, .zv-diagramm-balken, .zv-diagramm-ring-svg, .zv-diagramm-tabelle, .zv-tacho-svg, .zv-auslastung-svg, .zv-diagramm-zahl, .zv-diagramm-klein)`)),
   SEITE.map((w) => w.id));
   pruefe(gezeichnet.length === SEITE.length, `Jede Darstellung zeichnet etwas (${gezeichnet.length} von ${SEITE.length})`);
   pruefe((await page.locator('.zv-raster-kachel:has-text("noch keine Daten")').count()) === 0, "Kein Diagramm ohne Daten");
@@ -194,7 +194,7 @@ const legende = (page, id) => kachel(page, id).locator(".zv-diagramm-legende li"
   pruefe((await kachel(page, "tabelle").locator("tbody th").first().innerText()).startsWith("KW"), "Tabelle: neueste Woche oben, als KW");
   const klein = await kachel(page, "klein").locator(".zv-stat-wert").innerText();
   pruefe(daten.klein.diagramm.reihen.length === 1 && klein === `${String(daten.klein.diagramm.reihen[0].werte.at(-1)).replace(".", ",")} %`, `Kleine Kachel: eine Zahl ohne Aufteilung (${klein})`);
-  pruefe((await kachel(page, "tacho").locator(".zv-tacho-svg").count()) === 1, "Tacho für die Auslastung von heute");
+  pruefe((await kachel(page, "tacho").locator(".zv-auslastung-halbkreis .zv-auslastung-svg").count()) === 1, "Tacho (Halbkreis in der Akzentfarbe) für die Auslastung von heute");
   const zahl = await kachel(page, "zahl").locator(".zv-stat-wert").innerText();
   pruefe(zahl === String(daten.zahl.diagramm.reihen[0].werte.at(-1)), `Zahl mit Verlauf zeigt den letzten Monat (${zahl})`);
   pruefe((await kachel(page, "flaeche").locator(".zv-diagramm-flaeche").boundingBox()).height >= 150, "Große Kachel: Zeichenfläche mindestens 150 px hoch");

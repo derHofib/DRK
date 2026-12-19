@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/com
 import { PoolClient } from "pg";
 import { z } from "zod";
 import {
+  AUSLASTUNG_DARSTELLUNGEN,
   DIAGRAMM_ARTEN,
   DIAGRAMM_KENNZAHLEN,
   KENNZAHLEN,
@@ -40,6 +41,7 @@ const einstellungenSchema = z.strictObject({
   quellen: z.array(z.enum(ZU_ERLEDIGEN_QUELLEN as [string, ...string[]])).max(ZU_ERLEDIGEN_QUELLEN.length).optional(),
   zeitraum: z.enum(["heute", "morgen", "woche"]).optional(),
   zeilen: z.number().int().min(1).max(50).optional(),
+  darstellung: z.enum(AUSLASTUNG_DARSTELLUNGEN as [string, ...string[]]).optional(),
   diagramm: z
     .strictObject({
       kennzahl: z.enum(DIAGRAMM_KENNZAHLEN as [string, ...string[]]),

@@ -251,6 +251,193 @@
   overflow-wrap: break-word;
 }
 
+/* Auslastung in der Akzentfarbe (dashboard/AuslastungAnzeige.tsx).
+   Fuellung --zv-accent, Spur --zv-accent-soft-strong: beide aus derselben
+   Traegerfarbe, deshalb wirkt die Kachel wie der Rest von hecaso statt wie
+   eine Ampel. Die Fuellung haelt >= 3:1 gegen Kachel UND Spur (Nicht-Text-
+   Kontrast, gemessen in design-pruefung.mjs) -- die Spur allein muss das
+   nicht, die Zahl steht ohnehin als Text daneben. */
+.zv-auslastung {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--zv-space-2) var(--zv-space-4);
+}
+.zv-auslastung-svg {
+  display: block;
+  flex: none;
+  width: 124px;
+  max-width: 100%;
+  height: auto;
+}
+.zv-auslastung-halbkreis .zv-auslastung-svg { width: 148px; }
+.zv-auslastung-bogen-spur,
+.zv-auslastung-bogen {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.zv-auslastung-bogen-spur { stroke: var(--zv-accent-soft-strong); }
+.zv-auslastung-bogen {
+  stroke: var(--zv-accent);
+  /* Faellt bei prefers-reduced-motion ueber die globale Regel in tokens.css weg. */
+  transition: stroke-dasharray var(--zv-transition-base);
+}
+.zv-auslastung-wert {
+  fill: var(--zv-text);
+  font-size: var(--zv-text-2xl);
+  font-weight: var(--zv-weight-semibold);
+  letter-spacing: -0.02em;
+}
+.zv-auslastung-text { min-width: 0; flex: 1 1 8rem; }
+.zv-auslastung-text p { margin: 0; }
+.zv-auslastung-zeile {
+  font-size: var(--zv-text-basis);
+  overflow-wrap: break-word;
+}
+
+/* Balken und Plaetze: Prozent gross oben, Grafik ueber die ganze Breite. */
+.zv-auslastung-balken,
+.zv-auslastung-plaetze {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--zv-space-2);
+}
+.zv-auslastung-prozent {
+  margin: 0;
+  font-size: var(--zv-text-titel);
+  font-weight: 500;
+  line-height: 1.1;
+}
+.zv-auslastung-spur {
+  height: 12px;
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-accent-soft-strong);
+  overflow: hidden;
+}
+.zv-auslastung-fuellung {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--zv-accent);
+}
+.zv-auslastung-punkte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zv-auslastung-punkte li {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--zv-radius-s);
+  background: var(--zv-accent-soft-strong);
+}
+.zv-auslastung-punkte li.zv-auslastung-belegt { background: var(--zv-accent); }
+
+/* Auswahl unter "Einstellen": je Darstellung eine kleine Vorschau. */
+.zv-auslastung-wahl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: var(--zv-space-2);
+}
+.zv-auslastung-wahl-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--zv-space-2);
+  min-width: 0;
+  padding: var(--zv-space-3) var(--zv-space-2);
+  border: 1px solid var(--zv-border);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-surface);
+  cursor: pointer;
+}
+.zv-auslastung-wahl-option:has(input:checked) {
+  border-color: var(--zv-accent);
+  box-shadow: inset 0 0 0 1px var(--zv-accent);
+  background: var(--zv-accent-soft);
+}
+.zv-auslastung-wahl-option:has(input:focus-visible) { box-shadow: var(--zv-ring); }
+/* Das Radio bleibt fuer Tastatur und Screenreader da, nur unsichtbar: die
+   ganze Karte ist die Auswahl. */
+.zv-auslastung-wahl-option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.zv-auslastung-wahl-bild {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 56px;
+  pointer-events: none;
+}
+.zv-auslastung-wahl-bild .zv-auslastung,
+.zv-auslastung-wahl-bild .zv-tacho { width: 100%; justify-content: center; }
+.zv-auslastung-wahl-bild .zv-auslastung-svg,
+.zv-auslastung-wahl-bild .zv-tacho-svg { width: auto; height: 52px; }
+.zv-auslastung-wahl-bild .zv-tacho-text,
+.zv-auslastung-wahl-bild .zv-tacho-wert { display: none; }
+.zv-auslastung-wahl-bild .zv-auslastung-punkte { gap: var(--zv-space-1); justify-content: center; max-width: 72px; margin-inline: auto; }
+.zv-auslastung-wahl-bild .zv-auslastung-punkte li { width: 10px; height: 10px; border-radius: 3px; }
+.zv-auslastung-wahl-name {
+  font-size: var(--zv-text-s);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Anklickbare Kacheln (dashboard/widgets.tsx, Deckel): ein unsichtbarer
+   Knopf ueber der ganzen Kachel. Knoepfe IN der Kachel liegen darueber und
+   bleiben fuer sich klickbar. */
+.zv-kachel-stat,
+.zv-kachel-karte { position: relative; }
+.zv-kachel-deckel {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.zv-kachel-deckel:focus-visible {
+  outline: 2px solid var(--zv-accent);
+  outline-offset: -2px;
+}
+.zv-kachel-karte:has(> .zv-kachel-deckel) .zv-kachel-kopf button,
+.zv-kachel-karte:has(> .zv-kachel-deckel) a {
+  position: relative;
+  z-index: 1;
+}
+.zv-raster-kachel:has(.zv-kachel-deckel:hover) {
+  border-color: var(--zv-accent);
+}
+.zv-kachel-titel-link {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.zv-kachel-titel-link:hover { color: var(--zv-accent-strong); }
+.zv-kachel-titel-link:focus-visible {
+  outline: 2px solid var(--zv-accent);
+  outline-offset: 2px;
+  border-radius: var(--zv-radius-s);
+}
+
 /* Zu-erledigen-Zeilen richten sich nach der Breite der KACHEL, nicht des
    Fensters: auf dem Desktop kann die Kachel schmal gezogen sein. */
 @container (max-width: 520px) {

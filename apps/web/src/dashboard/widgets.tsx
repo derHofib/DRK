@@ -23,7 +23,7 @@ import { ILeerAufgaben } from "../components/icons";
 import { meldeAufgabenGeaendert } from "../aufgabenZaehler";
 import { formatBetrag, formatDatum, formatTerminUhrzeit, lokalesDatum, terminTag } from "../format";
 import type { Tab } from "../navigation";
-import { AuslastungTacho } from "./AuslastungTacho";
+import { AuslastungAnzeige } from "./AuslastungAnzeige";
 import { Diagramm, Funke, zusammenfassung } from "./Diagramm";
 import { filtere, zusammenfuehren } from "./standortListen";
 
@@ -63,6 +63,8 @@ export interface WidgetKontext {
   suche: string;
   ichId: string | null;
   seiteStandort: string | null;
+  /** Unter "Anpassen" fuehrt ein Klick auf die Kachel nirgendwohin -- dort wird verschoben und eingestellt. */
+  bearbeiten: boolean;
   navigation: WidgetNavigation;
   neuLaden: () => void;
   freigabeOeffnen: (f: FreigabeDto) => void | Promise<void>;
@@ -79,24 +81,53 @@ export function widgetTitel(w: StartseiteWidget): string {
 // Bausteine
 // ---------------------------------------------------------------------------
 
+/**
+ * Kachel anklickbar (Wunsch Dennis, 19.12.2026): ein Knopf, der die ganze
+ * Kachel ueberdeckt, statt die Kachel selbst zum Knopf zu machen. In einem
+ * <button> duerfte kein <p> und keine Liste stehen, und Knoepfe IN der
+ * Kachel (Belegung, Übernehmen) muessen weiter fuer sich klickbar bleiben --
+ * sie liegen per z-index ueber dem Deckel (14-kacheln-katze.css).
+ */
+function Deckel({ label, ziel }: { label: string; ziel: () => void }) {
+  return <button type="button" className="zv-kachel-deckel" aria-label={label} onClick={ziel} />;
+}
+
+/** Ziel nur ausserhalb von "Anpassen". */
+function zielWennNicht(k: WidgetKontext, ziel: () => void): (() => void) | undefined {
+  return k.bearbeiten ? undefined : ziel;
+}
+
 function Karte({
   titel,
   zeile,
   link,
+  ganz,
   extra,
   children,
 }: {
   titel: string;
   zeile?: string;
   link?: { label: string; ziel: () => void };
+  /** Die ganze Kachel fuehrt zu `link` -- nur bei Kacheln ohne eigene Knoepfe im Inhalt. */
+  ganz?: boolean;
   extra?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="zv-kachel-karte" aria-label={titel}>
+      {ganz && link && <Deckel label={`${titel}: ${link.label} öffnen`} ziel={link.ziel} />}
       <div className="zv-kachel-kopf">
         <div className="zv-kachel-titel">
-          <h3>{titel}</h3>
+          {/* Der Titel fuehrt zur selben Seite wie der Link rechts: dorthin klickt man zuerst. */}
+          {link ? (
+            <h3>
+              <button type="button" className="zv-kachel-titel-link" onClick={link.ziel}>
+                {titel}
+              </button>
+            </h3>
+          ) : (
+            <h3>{titel}</h3>
+          )}
           {zeile && <p className="zv-kachel-zeile">{zeile}</p>}
         </div>
         {extra}
@@ -111,9 +142,25 @@ function Karte({
   );
 }
 
-function Zahl({ label, wert, folge, achtung, zeile }: { label: string; wert: ReactNode; folge: ReactNode; achtung?: boolean; zeile?: string }) {
+function Zahl({
+  label,
+  wert,
+  folge,
+  achtung,
+  zeile,
+  ziel,
+}: {
+  label: string;
+  wert: ReactNode;
+  folge: ReactNode;
+  achtung?: boolean;
+  zeile?: string;
+  /** Seite mit allen Einzelheiten; ohne Ziel ist die Kachel nur eine Zahl. */
+  ziel?: { label: string; oeffnen: (() => void) | undefined };
+}) {
   return (
     <div className="zv-kachel-stat">
+      {ziel?.oeffnen && <Deckel label={`${label}: ${ziel.label} öffnen`} ziel={ziel.oeffnen} />}
       <p className="zv-stat-label">{label}</p>
       <p className="zv-stat-wert zv-mono">{wert}</p>
       <p className={`zv-stat-sub${achtung ? " zv-stat-achtung" : ""}`}>{folge}</p>
@@ -277,11 +324,11 @@ function DiagrammWidget({ w, titel, zeile, d }: P & { d: NonNullable<WidgetKonte
 function AuslastungWidget({ w, titel, zeile, k, d }: PD) {
   const z = d.zimmer ?? { frei: 0, gesamt: 0, standorte: 0 };
   if (w.groesse === "S") {
-    return <Zahl label={titel} wert={`${z.gesamt - z.frei} / ${z.gesamt}`} folge={z.frei === 0 ? "Haus voll" : `${z.frei} frei`} zeile={zeile} />;
+    return <Zahl label={titel} wert={`${z.gesamt - z.frei} / ${z.gesamt}`} folge={z.frei === 0 ? "Haus voll" : `${z.frei} frei`} zeile={zeile} ziel={{ label: "Belegung", oeffnen: zielWennNicht(k, () => k.navigation.belegung(k.seiteStandort)) }} />;
   }
   return (
-    <Karte titel={titel} zeile={zeile} link={{ label: "Belegung", ziel: () => k.navigation.belegung(k.seiteStandort) }}>
-      <AuslastungTacho gesamt={z.gesamt} frei={z.frei} />
+    <Karte titel={titel} zeile={zeile} ganz={!k.bearbeiten} link={{ label: "Belegung", ziel: () => k.navigation.belegung(k.seiteStandort) }}>
+      <AuslastungAnzeige gesamt={z.gesamt} frei={z.frei} darstellung={w.einstellungen.darstellung} />
     </Karte>
   );
 }
@@ -290,7 +337,7 @@ function FreieZimmerWidget({ w, titel, zeile, k, d }: PD) {
   const liste = d.freieZimmer ?? [];
   if (w.groesse === "S") {
     const plaetze = liste.reduce((s, z) => s + z.freiePlaetze, 0);
-    return <Zahl label={titel} wert={plaetze} folge={plaetze === 0 ? "kein Platz frei" : `in ${liste.length} ${liste.length === 1 ? "Zimmer" : "Zimmern"}`} zeile={zeile} />;
+    return <Zahl label={titel} wert={plaetze} folge={plaetze === 0 ? "kein Platz frei" : `in ${liste.length} ${liste.length === 1 ? "Zimmer" : "Zimmern"}`} zeile={zeile} ziel={{ label: "Belegung", oeffnen: zielWennNicht(k, () => k.navigation.belegung(k.seiteStandort)) }} />;
   }
   const { sichtbar, rest } = begrenzt(liste, w.einstellungen.zeilen);
   return (
@@ -321,7 +368,7 @@ function FreieZimmerWidget({ w, titel, zeile, k, d }: PD) {
 function OhneZustaendigeWidget({ w, titel, zeile, k, d }: PD) {
   const liste = d.unzugewieseneZimmeraufgaben ?? [];
   if (w.groesse === "S") {
-    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "Topf ist leer" : "warten auf jemanden"} achtung={liste.length > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "Topf ist leer" : "warten auf jemanden"} achtung={liste.length > 0} zeile={zeile} ziel={{ label: "Aufgaben", oeffnen: zielWennNicht(k, () => k.navigation.zu("aufgaben")) }} />;
   }
   const { sichtbar, rest } = begrenzt(liste, w.einstellungen.zeilen);
   return (
@@ -371,13 +418,13 @@ function OhneZustaendigeWidget({ w, titel, zeile, k, d }: PD) {
 // Geld und Team: kleine Kennzahlen
 // ---------------------------------------------------------------------------
 
-function KennzahlWidget({ w, titel, zeile, d }: PD) {
+function KennzahlWidget({ w, titel, zeile, k, d }: PD) {
   if (w.typ === "hzl" && d.hzlWoche) {
     const h = d.hzlWoche;
     const offen = h.gesamt - h.bezahlt;
     // Ohne eigenen Titel steht die Kalenderwoche im Label -- wie bisher.
     const label = w.einstellungen.titel?.trim() ? titel : `HZL KW ${h.isoWoche}`;
-    return <Zahl label={label} wert={`${h.bezahlt} / ${h.gesamt}`} folge={offen === 0 ? "alle ausgezahlt" : `${offen} offen`} achtung={offen > 0} zeile={zeile} />;
+    return <Zahl label={label} wert={`${h.bezahlt} / ${h.gesamt}`} folge={offen === 0 ? "alle ausgezahlt" : `${offen} offen`} achtung={offen > 0} zeile={zeile} ziel={{ label: "HZL", oeffnen: zielWennNicht(k, () => k.navigation.zu("hzl")) }} />;
   }
   if (w.typ === "rechnungen" && d.offeneRechnungen) {
     const r = d.offeneRechnungen;
@@ -385,7 +432,7 @@ function KennzahlWidget({ w, titel, zeile, d }: PD) {
   }
   if (w.typ === "stornoantraege" && d.offeneStornoantraege) {
     const n = d.offeneStornoantraege.anzahl;
-    return <Zahl label={titel} wert={n} folge={n === 0 ? "nichts wartet" : "warten auf Bewilligung"} achtung={n > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={n} folge={n === 0 ? "nichts wartet" : "warten auf Bewilligung"} achtung={n > 0} zeile={zeile} ziel={{ label: "Freigaben", oeffnen: zielWennNicht(k, () => k.navigation.zu("aufgaben")) }} />;
   }
   if (w.typ === "mitarbeitende" && d.mitarbeitende) {
     const m = d.mitarbeitende;
@@ -395,6 +442,7 @@ function KennzahlWidget({ w, titel, zeile, d }: PD) {
         wert={m.aktiv}
         folge={m.ausstehendeResets > 0 ? `aktiv · ${m.ausstehendeResets} Passwort-Reset(s) ausstehend` : "aktiv"}
         zeile={zeile}
+        ziel={{ label: "Mitarbeitende", oeffnen: zielWennNicht(k, () => k.navigation.zu("mitarbeitende")) }}
       />
     );
   }
@@ -408,7 +456,7 @@ function KennzahlWidget({ w, titel, zeile, d }: PD) {
 function FreigabenWidget({ w, titel, zeile, k }: P) {
   const liste = k.freigaben ?? [];
   if (w.groesse === "S") {
-    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "nichts wartet" : "warten auf Sie"} achtung={liste.length > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "nichts wartet" : "warten auf Sie"} achtung={liste.length > 0} zeile={zeile} ziel={{ label: "Freigaben", oeffnen: zielWennNicht(k, () => k.navigation.zu("aufgaben")) }} />;
   }
   const { sichtbar, rest } = begrenzt(liste, w.einstellungen.zeilen);
   return (
@@ -448,7 +496,7 @@ function MeineAufgabenWidget({ w, titel, zeile, k, d }: PD) {
   const offen = d.meineOffenenAufgaben ?? [];
   if (w.groesse === "S") {
     const ueber = z?.ueberfaellig ?? 0;
-    return <Zahl label={titel} wert={z?.aufgaben ?? offen.length} folge={ueber > 0 ? `${ueber} überfällig` : "offen"} achtung={ueber > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={z?.aufgaben ?? offen.length} folge={ueber > 0 ? `${ueber} überfällig` : "offen"} achtung={ueber > 0} zeile={zeile} ziel={{ label: "Aufgaben", oeffnen: zielWennNicht(k, () => k.navigation.zu("aufgaben")) }} />;
   }
   // Bewusst KEIN Erledigen-Knopf: dafuer gibt es "Zu erledigen"; die Kachel
   // ist der Blick auf den Stapel, nicht eine zweite Arbeitsliste.
@@ -724,6 +772,7 @@ function TermineWidget({ w, titel, zeile, k }: P) {
         wert={liste.length}
         folge={naechster ? `als Nächstes ${formatTerminUhrzeit(naechster)}` : liste.length === 0 ? "keine Termine" : "Termine"}
         zeile={zeile}
+        ziel={{ label: "Kalender", oeffnen: zielWennNicht(k, () => k.navigation.zu("kalender")) }}
       />
     );
   }
@@ -764,7 +813,7 @@ function TermineWidget({ w, titel, zeile, k }: P) {
 function OhneTagesberichtWidget({ w, titel, zeile, k, d }: PD) {
   const liste = d.klientenOhneTagesbericht ?? [];
   if (w.groesse === "S") {
-    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "alle aktuell" : liste.length === 1 ? "Person" : "Personen"} achtung={liste.length > 0} zeile={zeile} />;
+    return <Zahl label={titel} wert={liste.length} folge={liste.length === 0 ? "alle aktuell" : liste.length === 1 ? "Person" : "Personen"} achtung={liste.length > 0} zeile={zeile} ziel={{ label: "Berichte", oeffnen: zielWennNicht(k, () => k.navigation.zu("tagesberichte")) }} />;
   }
   const { sichtbar, rest } = begrenzt(liste, w.einstellungen.zeilen);
   return (
@@ -845,6 +894,7 @@ function KostenuebernahmenWidget({ w, titel, zeile, k, d }: PD) {
         folge={bald + ohne === 0 ? "nichts zu tun" : [bald ? `${bald} enden bald` : null, ohne ? `${ohne} ohne` : null].filter(Boolean).join(" · ")}
         achtung={bald + ohne > 0}
         zeile={zeile}
+        ziel={{ label: "Klient:innen", oeffnen: zielWennNicht(k, () => k.navigation.zu("klienten")) }}
       />
     );
   }
@@ -1008,9 +1058,9 @@ function StandortListenWidget({ w, titel, zeile, k }: P) {
   }
   const z = filtere(zusammenfuehren(k.standortTeile), k.suche);
   if (w.typ === "hauskasse") {
-    if (w.groesse === "S") return <Zahl label={titel} wert={formatBetrag(z.hausSaldoCent)} folge={`Klientengelder: ${formatBetrag(z.klientenSaldoCent)}`} zeile={zeile} />;
+    if (w.groesse === "S") return <Zahl label={titel} wert={formatBetrag(z.hausSaldoCent)} folge={`Klientengelder: ${formatBetrag(z.klientenSaldoCent)}`} zeile={zeile} ziel={{ label: "Kassenbuch", oeffnen: zielWennNicht(k, () => k.navigation.zu("kassenbuch")) }} />;
     return (
-      <Karte titel={titel} zeile={zeile} link={{ label: "Kassenbuch", ziel: () => k.navigation.zu("kassenbuch") }}>
+      <Karte titel={titel} zeile={zeile} ganz={!k.bearbeiten} link={{ label: "Kassenbuch", ziel: () => k.navigation.zu("kassenbuch") }}>
         <dl className="zv-hauskasse-zahlen">
           <div>
             <dt>Haus-Kasse</dt>

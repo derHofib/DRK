@@ -1,7 +1,7 @@
 import { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { DIAGRAMM_ART_LABEL, type DiagrammArt, type DiagrammDatenDto, type DiagrammEinheit, type DiagrammReihe, type DiagrammSchritt } from "@zimmerakte/shared";
 import { formatBetrag } from "../format";
-import { AuslastungTacho } from "./AuslastungTacho";
+import { AuslastungAnzeige } from "./AuslastungAnzeige";
 
 /**
  * Diagramm-Widget der Startseite (Konzept Dashboard, Stufe 2).
@@ -176,7 +176,8 @@ export function Diagramm({ d, art, beschriftung, titel }: DiagrammProps) {
     case "tacho": {
       const plaetze = (d.gesamt ?? []).reduce((a, b) => a + b, 0);
       const frei = d.reihen.find((r) => r.leer)?.werte.reduce((a, b) => a + b, 0) ?? 0;
-      return <AuslastungTacho gesamt={plaetze} frei={frei} />;
+      // Dieselbe Optik wie die Kachel "Auslastung": Halbkreis in der Akzentfarbe.
+      return <AuslastungAnzeige gesamt={plaetze} frei={frei} darstellung="halbkreis" />;
     }
     case "ring":
       return <Ring d={d} titel={titel} />;

@@ -6884,6 +6884,22 @@ export const KU_ZEIGEN_LABEL: Record<KuZeigen, string> = {
   laufend: "Alle laufenden",
 };
 
+/**
+ * Wie die Kachel "Auslastung" (Groesse Mittel) die belegten Plaetze zeigt.
+ * Vorgabe ist der Ring in der Akzentfarbe des Traegers; der bisherige Tacho
+ * mit Ampelfarben bleibt waehlbar (Wunsch Dennis, 19.12.2026: "passt von
+ * den Farben nicht zum hecaso-Design", dazu eine Auswahl).
+ */
+export type AuslastungDarstellung = "ring" | "halbkreis" | "balken" | "plaetze" | "ampel";
+export const AUSLASTUNG_DARSTELLUNGEN: AuslastungDarstellung[] = ["ring", "halbkreis", "balken", "plaetze", "ampel"];
+export const AUSLASTUNG_DARSTELLUNG_LABEL: Record<AuslastungDarstellung, string> = {
+  ring: "Ring",
+  halbkreis: "Halbkreis",
+  balken: "Balken",
+  plaetze: "Jeder Platz einzeln",
+  ampel: "Tacho mit Ampelfarben",
+};
+
 export type TerminZeitraum = "heute" | "morgen" | "woche";
 export const TERMIN_ZEITRAUM_LABEL: Record<TerminZeitraum, string> = {
   heute: "Heute",
@@ -6908,6 +6924,8 @@ export interface WidgetEinstellungen {
   zeilen?: number;
   /** Nur beim Widget "Diagramm" (Stufe 2). */
   diagramm?: DiagrammEinstellung;
+  /** Nur bei "Auslastung"; fehlt = Ring. */
+  darstellung?: AuslastungDarstellung;
 }
 
 export type WidgetEinstellungSchluessel = keyof WidgetEinstellungen;
@@ -6971,11 +6989,11 @@ export const WIDGETS: Record<StartseiteWidgetTyp, WidgetBeschreibung> = {
   },
   auslastung: {
     label: "Auslastung",
-    beschreibung: "Belegte und freie Plätze, klein als Zahl, mittel als Tacho.",
+    beschreibung: "Belegte und freie Plätze, klein als Zahl, mittel als Ring, Halbkreis, Balken oder Platz für Platz.",
     gruppe: "haus",
     recht: { modul: "zimmer", aktion: "ansehen" },
     groessen: { S: { w: 2, h: 4 }, M: { w: 4, h: 4 } },
-    einstellungen: ["titel", "standort"],
+    einstellungen: ["titel", "standort", "darstellung"],
   },
   freigaben: {
     label: "Freigaben",

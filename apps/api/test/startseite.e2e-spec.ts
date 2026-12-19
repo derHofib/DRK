@@ -161,10 +161,22 @@ describe("Startseite: Widgets je Konto, Rechte und Standort-Sicht", () => {
       ["ragt ueber den Rand", [widget({ id: "x", typ: "auslastung", x: 10, w: 4 })]],
       ["Drittel-Zeilen", [widget({ id: "x", typ: "auslastung", y: 1.3 })]],
       ["fremdes Feld", [{ ...widget({ id: "x", typ: "auslastung" }), klientId: randomUUID() }]],
+      ["Darstellung, die es nicht gibt", [widget({ id: "x", typ: "auslastung", einstellungen: { darstellung: "torte" as never } })]],
+      ["Darstellung an einem anderen Widget", [widget({ id: "x", typ: "freieZimmer", einstellungen: { darstellung: "ring" } })]],
       ["zu viele Widgets", Array.from({ length: 25 }, (_, i) => widget({ id: `w${i}`, typ: "auslastung" }))],
     ])("lehnt ab: %s", async (_name, widgets) => {
       const res = await speichern(tokenLeitung, widgets);
       expect(res.status).toBe(400);
+    });
+
+    it("speichert jede Darstellung der Auslastung (Gegenprobe zu den Ablehnungen oben)", async () => {
+      for (const darstellung of ["ring", "halbkreis", "balken", "plaetze", "ampel"] as const) {
+        const seite = [widget({ id: "a", typ: "auslastung", einstellungen: { darstellung } })];
+        const res = await speichern(tokenLeitung, seite);
+        expect(res.status).toBe(200);
+        expect(res.body.widgets[0].einstellungen.darstellung).toBe(darstellung);
+      }
+      await http().delete("/startseite").set("Authorization", `Bearer ${tokenLeitung}`);
     });
 
     it("lehnt doppelte Kennungen ab", async () => {
