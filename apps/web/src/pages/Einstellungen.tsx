@@ -61,12 +61,15 @@ export function Einstellungen({
   hoverAusklappen,
   onHoverAusklappenAendern,
   menuReihenfolge,
+  menuVerborgen,
   onMenuReihenfolgeAendern,
   onAdminKonsoleOeffnen,
 }: {
   hoverAusklappen: boolean;
   onHoverAusklappenAendern: (wert: boolean) => void;
   menuReihenfolge: HauptReiter[];
+  /** Menuepunkte ohne Recht (z.B. DATEV-Export): auch hier nicht zum Sortieren anbieten. */
+  menuVerborgen: ReadonlySet<HauptReiter>;
   onMenuReihenfolgeAendern: (reihenfolge: HauptReiter[]) => void;
   /** Nur gesetzt, wenn die Person die Admin-Konsole sieht (Shell.tsx). */
   onAdminKonsoleOeffnen?: () => void;
@@ -165,6 +168,7 @@ export function Einstellungen({
               hoverAusklappen={hoverAusklappen}
               onHoverAusklappenAendern={onHoverAusklappenAendern}
               menuReihenfolge={menuReihenfolge}
+              menuVerborgen={menuVerborgen}
               onMenuReihenfolgeAendern={onMenuReihenfolgeAendern}
             />
           </div>
@@ -189,11 +193,14 @@ function Darstellung({
   hoverAusklappen,
   onHoverAusklappenAendern,
   menuReihenfolge,
+  menuVerborgen,
   onMenuReihenfolgeAendern,
 }: {
   hoverAusklappen: boolean;
   onHoverAusklappenAendern: (wert: boolean) => void;
   menuReihenfolge: HauptReiter[];
+  /** Menuepunkte ohne Recht (z.B. DATEV-Export): auch hier nicht zum Sortieren anbieten. */
+  menuVerborgen: ReadonlySet<HauptReiter>;
   onMenuReihenfolgeAendern: (reihenfolge: HauptReiter[]) => void;
 }) {
   return (
@@ -239,7 +246,7 @@ function Darstellung({
         </label>
       </section>
 
-      <MenuReihenfolge reihenfolge={menuReihenfolge} onAendern={onMenuReihenfolgeAendern} />
+      <MenuReihenfolge reihenfolge={menuReihenfolge} verborgen={menuVerborgen} onAendern={onMenuReihenfolgeAendern} />
     </>
   );
 }
@@ -255,9 +262,11 @@ function Darstellung({
  */
 function MenuReihenfolge({
   reihenfolge,
+  verborgen,
   onAendern,
 }: {
   reihenfolge: HauptReiter[];
+  verborgen: ReadonlySet<HauptReiter>;
   onAendern: (reihenfolge: HauptReiter[]) => void;
 }) {
   return (
@@ -272,7 +281,7 @@ function MenuReihenfolge({
       </p>
       <div className="zv-reihenfolge-gruppen">
         {MENUE_GRUPPEN.map((g) => (
-          <MenuReihenfolgeGruppe key={g.id} gruppe={g.id} label={g.label} reihenfolge={reihenfolge} onAendern={onAendern} />
+          <MenuReihenfolgeGruppe key={g.id} gruppe={g.id} label={g.label} reihenfolge={reihenfolge} verborgen={verborgen} onAendern={onAendern} />
         ))}
       </div>
       <button
@@ -291,14 +300,16 @@ function MenuReihenfolgeGruppe({
   gruppe,
   label,
   reihenfolge,
+  verborgen,
   onAendern,
 }: {
   gruppe: MenueGruppeId;
   label: string;
   reihenfolge: HauptReiter[];
+  verborgen: ReadonlySet<HauptReiter>;
   onAendern: (reihenfolge: HauptReiter[]) => void;
 }) {
-  const eintraege = reiterDerGruppe(reihenfolge, gruppe);
+  const eintraege = reiterDerGruppe(reihenfolge, gruppe, verborgen);
   const [ziehtIndex, setZiehtIndex] = useState<number | null>(null);
   const [zielIndex, setZielIndex] = useState<number | null>(null);
 

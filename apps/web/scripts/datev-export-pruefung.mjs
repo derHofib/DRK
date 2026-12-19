@@ -114,12 +114,12 @@ for (const [design, theme, breite] of [["classic", "light", 1440], ["modern", "d
 // 2 Export-Seite
 await frisch("classic", "light");
 async function oeffneExport() {
-  // Der Unterpunkt erscheint erst, wenn die Traegerrechte geladen sind.
-  const zu = page.locator('button[aria-label="Unterpunkte von Kassenbuch ausklappen"]');
-  if (await zu.count()) await zu.click();
-  await page.waitForSelector('.zv-sidebar-unterpunkte button[title="DATEV-Export"]');
+  // Seit 19.12.2026 eigener Punkt in der Gruppe Finanzen; er erscheint erst,
+  // wenn die Traegerrechte geladen sind.
+  const knopf = '.zv-sidebar-nav-haupt button[title="DATEV-Export"]';
+  await page.waitForSelector(knopf);
   const pruefung = page.waitForResponse((r) => r.url().includes("/buchhaltung/datev/vorpruefung"));
-  await page.click('.zv-sidebar-unterpunkte button[title="DATEV-Export"]');
+  await page.click(knopf);
   await pruefung;
   // Vorgewaehlt ist der Vormonat; nur wenn der abweicht, laedt das Wechseln neu.
   if ((await page.inputValue('input[type="month"]')) !== monat) {
