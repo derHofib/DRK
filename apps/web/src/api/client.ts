@@ -161,6 +161,12 @@ import type {
   HauskontoAbschlagDto,
   HausUebersichtDto,
   HausDetailDto,
+  FesteKostenBetragEingabe,
+  FesteKostenDto,
+  FesteKostenEingabe,
+  FesteKostenPersonEingabe,
+  FesteKostenVorschauDto,
+  KlientFesteKostenDto,
   AuszahlungsregelDto,
   AuszahlungsregelEingabe,
   MonatsumbuchungDto,
@@ -1316,6 +1322,25 @@ export const api = {
   haeuser: (von: string, bis: string) => request<HausUebersichtDto[]>(`/kassenbuchungen/haeuser?von=${von}&bis=${bis}`),
   haus: (standortId: string, von: string, bis: string) =>
     request<HausDetailDto>(`/kassenbuchungen/haeuser/${standortId}?von=${von}&bis=${bis}`),
+  festeKosten: () => request<FesteKostenDto[]>("/kassenbuchungen/feste-kosten"),
+  festeKostenAnlegen: (e: FesteKostenEingabe & { betrag: FesteKostenBetragEingabe }) =>
+    request<FesteKostenDto[]>("/kassenbuchungen/feste-kosten", { method: "POST", body: JSON.stringify(e) }),
+  festeKostenAendern: (id: string, e: Partial<Omit<FesteKostenEingabe, "typId">> & { aktiv?: boolean }) =>
+    request<FesteKostenDto[]>(`/kassenbuchungen/feste-kosten/${id}`, { method: "PATCH", body: JSON.stringify(e) }),
+  festeKostenBetragVorschau: (id: string, e: FesteKostenBetragEingabe) =>
+    request<FesteKostenVorschauDto>(`/kassenbuchungen/feste-kosten/${id}/betrag-vorschau`, { method: "POST", body: JSON.stringify(e) }),
+  festeKostenBetragSetzen: (id: string, e: FesteKostenBetragEingabe) =>
+    request<FesteKostenDto[]>(`/kassenbuchungen/feste-kosten/${id}/betraege`, { method: "POST", body: JSON.stringify(e) }),
+  festeKostenBetragZuruecknehmen: (betragId: string) =>
+    request<FesteKostenDto[]>(`/kassenbuchungen/feste-kosten-betraege/${betragId}`, { method: "DELETE" }),
+  klientFesteKosten: (klientId: string, monat: string, probeMonatsbetragCent?: number) =>
+    request<KlientFesteKostenDto>(
+      `/kassenbuchungen/klient/${klientId}/feste-kosten?monat=${encodeURIComponent(monat)}${probeMonatsbetragCent ? `&probeMonatsbetragCent=${probeMonatsbetragCent}` : ""}`
+    ),
+  klientFesteKostenEintragen: (klientId: string, festeKostenId: string, e: FesteKostenPersonEingabe) =>
+    request<KlientFesteKostenDto>(`/kassenbuchungen/klient/${klientId}/feste-kosten/${festeKostenId}`, { method: "POST", body: JSON.stringify(e) }),
+  klientFesteKostenZuruecknehmen: (eintragId: string) =>
+    request<KlientFesteKostenDto>(`/kassenbuchungen/feste-kosten-person/${eintragId}`, { method: "DELETE" }),
   auszahlungsregeln: (klientId: string) => request<AuszahlungsregelDto[]>(`/kassenbuchungen/klient/${klientId}/auszahlungsregeln`),
   auszahlungsregelAnlegen: (klientId: string, e: AuszahlungsregelEingabe) =>
     request<AuszahlungsregelDto[]>(`/kassenbuchungen/klient/${klientId}/auszahlungsregeln`, { method: "POST", body: JSON.stringify(e) }),

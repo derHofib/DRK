@@ -84,6 +84,8 @@ const EINRICHTUNGSLEITUNG_ZUSATZRECHTE: readonly RechtEintrag[] = [
   { modul: "abwesenheiten", aktion: "art-sehen", scope: "einrichtung" },
   { modul: "abwesenheiten", aktion: "verwalten", scope: "einrichtung" },
   { modul: "kassenbuch", aktion: "typen-verwalten", scope: "einrichtung" },
+  // Spiegel von Migration 0116: wer Buchungsarten pflegt, legt feste Kosten fest.
+  { modul: "kassenbuch", aktion: "feste-kosten", scope: "einrichtung" },
   // Spiegel von Migration 0085: wer Buchungstypen verwaltet, verwaltet Termintypen.
   { modul: "kalender", aktion: "typen-verwalten", scope: "einrichtung" },
   // Spiegel von Migration 0088.

@@ -1267,3 +1267,44 @@
   flex: 1 1 12rem;
   min-width: 0;
 }
+
+/* Feste Kosten (Migration 0116): Traeger-Seite und Akte */
+.zv-fk-stapel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-1);
+  min-width: 0;
+}
+.zv-fk-betrag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+}
+.zv-fk-haeuser {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zv-space-1) var(--zv-space-4);
+  margin-top: var(--zv-space-2);
+}
+.zv-fk-akte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zv-space-2);
+  margin-top: var(--zv-space-3);
+}
+.zv-fk-zeile-rechts {
+  display: flex;
+  align-items: baseline;
+  gap: var(--zv-space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* Wirkt in diesem Monat nicht (entfällt, nicht zugeordnet): bleibt lesbar,
+   nur der Betrag tritt zurueck -- durchgestrichen statt blasser, weil
+   Blaesse den Kontrast unter die Grenze druecken wuerde. */
+.zv-fk-wirkt-nicht .zv-mono {
+  text-decoration: line-through;
+}
+.zv-fk-inaktiv .zv-liste-zelle-titel {
+  color: var(--zv-text-muted);
+}

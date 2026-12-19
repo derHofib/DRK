@@ -9,6 +9,7 @@ import {
   type AuszahlungsRhythmus,
   type KassenbuchFuenfteWoche,
   type KassenbuchungTypDto,
+  type KlientFesteKostenDto,
 } from "@zimmerakte/shared";
 import { api } from "../../api/client";
 import { Modal } from "../Modal";
@@ -16,6 +17,12 @@ import { Monatsfeld } from "../Datumsfeld";
 import { IAbbrechen, IAuszahlungsregel, IFehler, IHauskonto, IInfo, INeu, ISpartopf, ISpeichern } from "../icons";
 import { formatBetrag, heuteBerlin } from "../../format";
 import { centAusEingabe } from "./kassenbuch-logik";
+import { FesteKostenAbschnitt } from "./FesteKostenAkte";
+
+/** Feste Kosten, die in einem Monat zusaetzlich zur Regel abgezogen werden (Migration 0116). */
+function festeAbzuege(fk: KlientFesteKostenDto | null) {
+  return (fk?.positionen ?? []).filter((p) => p.wirkt && p.quelle !== "regel" && p.abzugCent !== null);
+}
 
 const RHYTHMUS: { wert: AuszahlungsRhythmus; label: string; anteil: number }[] = [
   { wert: "woechentlich", label: "wöchentlich, je ¼", anteil: 4 },
@@ -71,6 +78,18 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
   const [fehler, setFehler] = useState<string | null>(null);
   const heute = heuteBerlin();
   const [vorschauMonat, setVorschauMonat] = useState(heute.slice(0, 7));
+  const [fkHeute, setFkHeute] = useState<KlientFesteKostenDto | null>(null);
+  const [fkVorschau, setFkVorschau] = useState<KlientFesteKostenDto | null>(null);
+
+  // Nach jeder Aenderung (Regel, Eintrag der Person) neu, weil die festen
+  // Kosten vom Monatsbetrag (Prozent) und von der Regel (eigener Abzug) abhaengen.
+  const [stand, setStand] = useState(0);
+  useEffect(() => {
+    api.klientFesteKosten(klientId, heute.slice(0, 7)).then(setFkHeute).catch(() => setFkHeute(null));
+  }, [klientId, heute, stand]);
+  useEffect(() => {
+    api.klientFesteKosten(klientId, vorschauMonat).then(setFkVorschau).catch(() => setFkVorschau(null));
+  }, [klientId, vorschauMonat, stand]);
 
   useEffect(() => {
     api
@@ -91,11 +110,17 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
   const vorschau = imMonat(vorschauMonat);
   const termine = vorschau ? auszahlungstermine(vorschauMonat, vorschau, fuenfte) : [];
   const frueher = regeln.filter((r) => r !== aktuell);
+  const festeHeute = festeAbzuege(fkHeute);
+  const festeVorschau = festeAbzuege(fkVorschau);
+  const restHeute = aktuell ? aktuell.restCent - festeHeute.reduce((s, p) => s + (p.abzugCent ?? 0), 0) : 0;
+  const restVorschau = vorschau ? Math.max(0, vorschau.restCent - festeVorschau.reduce((s, p) => s + (p.abzugCent ?? 0), 0)) : 0;
+  const festeTypIds = new Set((fkHeute?.positionen ?? []).map((p) => p.typId));
 
   async function aufheben(r: AuszahlungsregelDto) {
     setFehler(null);
     try {
       setRegeln(await api.auszahlungsregelAufheben(r.id));
+      setStand((x) => x + 1);
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Die Regel konnte nicht aufgehoben werden.");
     }
@@ -121,8 +146,8 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
       )}
       {!aktuell ? (
         <p className="zv-kb-hinweiszeile">
-          Keine Regel: Auszahlungen laufen nach dem Auszahlungsplan oder werden einzeln gebucht. Mit einer Regel schlägt die HZL-Woche den Anteil vor, und die
-          monatlichen Abzüge (Spargeld, Stromgeld) werden einmal im Monat umgebucht.
+          Keine Regel: Auszahlungen laufen nach dem Auszahlungsplan oder werden einzeln gebucht. Mit einer Regel schlägt die HZL-Woche den Anteil vor.
+          Feste Kosten des Trägers werden einmal im Monat umgebucht, ohne Regel nur, wo der Träger es eingestellt hat.
         </p>
       ) : (
         <>
@@ -145,12 +170,29 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
                 <span className="zv-mono">{formatBetrag(a.betragCent)}</span>
               </li>
             ))}
+            {festeHeute.map((p) => (
+              <li key={p.festeKostenId} className="zv-kb-art-zeile">
+                <span>
+                  − {p.typBezeichnung}
+                  <span className="zv-kb-klein"> · feste Kosten</span>
+                </span>
+                <span className="zv-mono">{formatBetrag(p.abzugCent ?? 0)}</span>
+              </li>
+            ))}
             <li className="zv-kb-art-zeile zv-kb-teile-summe">
-              <span>Wird ausgezahlt</span>
-              <span className="zv-mono">{formatBetrag(aktuell.restCent)}</span>
+              <span>Wird ausgezahlt{festeHeute.length ? " (dieser Monat)" : ""}</span>
+              <span className="zv-mono">{formatBetrag(restHeute)}</span>
             </li>
           </ul>
         </>
+      )}
+
+      {fkHeute && (
+        <FesteKostenAbschnitt
+          klientId={klientId}
+          daten={fkHeute}
+          onGeaendert={() => setStand((x) => x + 1)}
+        />
       )}
 
       {vorschau && (
@@ -171,6 +213,15 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
                 <span className="zv-mono">−{formatBetrag(a.betragCent)}</span>
               </li>
             ))}
+            {festeVorschau.map((p) => (
+              <li key={p.festeKostenId} className="zv-kb-art-zeile">
+                <span>
+                  {p.verwendung === "ansparen" ? <ISpartopf className="zv-kb-icon-inline" /> : <IHauskonto className="zv-kb-icon-inline" />}
+                  {p.typBezeichnung} <span className="zv-kb-klein">· Umbuchung, feste Kosten</span>
+                </span>
+                <span className="zv-mono">−{formatBetrag(p.abzugCent ?? 0)}</span>
+              </li>
+            ))}
             {termine.map((t) => (
               <li key={t.nr} className="zv-kb-art-zeile">
                 <span>
@@ -178,7 +229,7 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
                   {t.zahltag.slice(0, 7) < vorschauMonat && <span className="zv-kb-klein"> · Vorgriff</span>}
                   <span className="zv-kb-klein"> · KW {t.deckt.woche}</span>
                 </span>
-                <span className="zv-mono">−{formatBetrag(teilbetrag(vorschau.restCent, t.nr, termine.length))}</span>
+                <span className="zv-mono">−{formatBetrag(teilbetrag(restVorschau, t.nr, termine.length))}</span>
               </li>
             ))}
           </ul>
@@ -216,12 +267,14 @@ export function AuszahlungsregelKarte({ klientId }: { klientId: string }) {
         <RegelDialog
           klientId={klientId}
           vorher={aktuell}
-          abzugTypen={typen.filter((t) => t.aktiv && t.alsAbzug)}
+          abzugTypen={typen.filter((t) => t.aktiv && t.alsAbzug && !festeTypIds.has(t.id))}
+          festeTypIds={festeTypIds}
           fuenfte={fuenfte}
           onSchliessen={() => setDialog(false)}
           onGespeichert={(neu) => {
             setRegeln(neu);
             setDialog(false);
+            setStand((x) => x + 1);
           }}
         />
       )}
@@ -238,6 +291,7 @@ function RegelDialog({
   klientId,
   vorher,
   abzugTypen,
+  festeTypIds,
   fuenfte,
   onSchliessen,
   onGespeichert,
@@ -245,6 +299,7 @@ function RegelDialog({
   klientId: string;
   vorher: AuszahlungsregelDto | null;
   abzugTypen: KassenbuchungTypDto[];
+  festeTypIds: Set<string>;
   fuenfte: KassenbuchFuenfteWoche;
   onSchliessen: () => void;
   onGespeichert: (r: AuszahlungsregelDto[]) => void;
@@ -258,7 +313,11 @@ function RegelDialog({
     return new Date(Date.UTC(j, m + 4, 1)).toISOString().slice(0, 7);
   });
   const [betrag, setBetrag] = useState(vorher ? euro(vorher.monatsbetragCent) : "");
-  const [abzuege, setAbzuege] = useState<AbzugZeile[]>(vorher ? vorher.abzuege.map((a) => ({ typId: a.typId, betrag: euro(a.betragCent) })) : []);
+  // Arten, die inzwischen feste Kosten des Traegers sind, gehoeren nicht mehr
+  // in die Regel (der Server lehnt sie ab): sie kommen jetzt von dort.
+  const [abzuege, setAbzuege] = useState<AbzugZeile[]>(
+    vorher ? vorher.abzuege.filter((a) => !festeTypIds.has(a.typId)).map((a) => ({ typId: a.typId, betrag: euro(a.betragCent) })) : []
+  );
   const [rhythmus, setRhythmus] = useState<AuszahlungsRhythmus>(vorher?.rhythmus ?? "woechentlich");
   const [tag, setTag] = useState(vorher?.auszahlungstag ?? 1);
   const [zeitpunkt, setZeitpunkt] = useState<AbzugZeitpunkt>(vorher?.abzugZeitpunkt ?? "monatsanfang");
@@ -267,7 +326,28 @@ function RegelDialog({
 
   const monatCent = centAusEingabe(betrag);
   const abzugCent = abzuege.map((a) => centAusEingabe(a.betrag));
-  const rest = (Number.isFinite(monatCent) ? monatCent : 0) - abzugCent.reduce((s, c) => s + (Number.isFinite(c) ? c : 0), 0);
+  // Feste Kosten im ersten Monat der neuen Regel, vom Server so gerechnet,
+  // als gaelte die Regel schon (Prozent braucht den Monatsbetrag).
+  const [feste, setFeste] = useState<KlientFesteKostenDto | null>(null);
+  useEffect(() => {
+    let aktuell = true;
+    const t = setTimeout(() => {
+      api
+        .klientFesteKosten(klientId, ab, Number.isFinite(monatCent) && monatCent > 0 ? monatCent : undefined)
+        .then((d) => aktuell && setFeste(d))
+        .catch(() => aktuell && setFeste(null));
+    }, 250);
+    return () => {
+      aktuell = false;
+      clearTimeout(t);
+    };
+  }, [klientId, ab, monatCent]);
+  const festeWirkend = festeAbzuege(feste);
+  const festeCent = festeWirkend.map((p) => p.abzugCent ?? 0);
+  const rest =
+    (Number.isFinite(monatCent) ? monatCent : 0) -
+    abzugCent.reduce((s, c) => s + (Number.isFinite(c) ? c : 0), 0) -
+    festeCent.reduce((s, c) => s + c, 0);
   const anteil = RHYTHMUS.find((r) => r.wert === rhythmus)!.anteil;
   // Naechster Monat mit 5 Auszahlungstagen: dort greift die Traeger-Einstellung.
   let fuenfterMonat: string | null = null;
@@ -334,6 +414,22 @@ function RegelDialog({
 
         <fieldset className="zv-kb-feldgruppe">
           <legend>2 · Monatliche Abzüge</legend>
+          {festeWirkend.length > 0 && (
+            <ul className="zv-kb-art-liste" aria-label="Feste Kosten des Trägers" data-pruefung="regel-feste-kosten">
+              {festeWirkend.map((p) => (
+                <li key={p.festeKostenId} className="zv-kb-art-zeile">
+                  <span className="zv-fk-stapel">
+                    <span>{p.typBezeichnung}</span>
+                    <span className="zv-kb-klein">
+                      feste Kosten · {p.quelle === "person" ? "eigener Betrag" : p.quelle === "haus" ? "Betrag des Hauses" : "Standard des Trägers"}
+                      {p.art === "prozent" && p.hinweis ? ` · ${p.hinweis}` : ""}
+                    </span>
+                  </span>
+                  <span className="zv-mono">−{formatBetrag(p.abzugCent ?? 0)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="zv-kb-teile">
             {abzuege.map((a, i) => {
               const t = abzugTypen.find((x) => x.id === a.typId);
@@ -377,7 +473,10 @@ function RegelDialog({
               </button>
             )}
           </div>
-          <small className="zv-sub">Wählbar sind die Arten, bei denen „In der Auszahlungsregel als Abzug wählbar“ an ist (Typen &amp; Listen).</small>
+          <small className="zv-sub">
+            {festeWirkend.length > 0 ? "Feste Kosten kommen vom Träger und werden unter „Anpassen“ in der Akte geändert. " : ""}
+            Weitere Abzüge: wählbar sind die Arten, bei denen „In der Auszahlungsregel als Abzug wählbar“ an ist (Typen &amp; Listen).
+          </small>
         </fieldset>
 
         <fieldset className="zv-kb-feldgruppe">
@@ -421,7 +520,7 @@ function RegelDialog({
         <div className="zv-kb-regel-rechnung" aria-live="polite">
           <span className="zv-mono">
             {formatBetrag(Number.isFinite(monatCent) ? monatCent : 0)}
-            {abzugCent.map((c) => ` − ${formatBetrag(Number.isFinite(c) ? c : 0)}`).join("")} = {formatBetrag(rest)}
+            {[...festeCent, ...abzugCent].map((c) => ` − ${formatBetrag(Number.isFinite(c) ? c : 0)}`).join("")} = {formatBetrag(rest)}
             {anteil > 1 ? ` ÷ ${anteil}` : ""}
           </span>
           <strong>

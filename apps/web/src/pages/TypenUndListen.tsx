@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { EinstellungenRechteDto } from "@zimmerakte/shared";
 import { KassenbuchTypen } from "./KassenbuchTypen";
 import { Hauskonten } from "./Hauskonten";
+import { FesteKosten } from "./FesteKosten";
 import { AbwesenheitGruendeVerwaltung, LeistungsartenVerwaltung, ZimmerMerkmaleVerwaltung } from "./ListenVerwaltung";
 import { TerminTypen } from "./TerminTypen";
 import { AemterVerwaltung } from "./AemterVerwaltung";
@@ -9,7 +10,7 @@ import { MitarbeiterVorlagen } from "./MitarbeiterVorlagen";
 import { AufnahmeVorlagen } from "./AufnahmeVorlagen";
 import { ZimmerVorlagenVerwaltung } from "./zimmer/ZimmerVorlagenVerwaltung";
 
-type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "leistungsarten" | "aemter" | "aufnahmevorlagen" | "mitarbeiterVorlagen" | "zimmermerkmale" | "zimmervorlagen";
+type Liste = "termintypen" | "abwesenheit" | "buchungstypen" | "hauskonten" | "festeKosten" | "leistungsarten" | "aemter" | "aufnahmevorlagen" | "mitarbeiterVorlagen" | "zimmermerkmale" | "zimmervorlagen";
 
 interface ListenEintrag {
   wert: Liste;
@@ -39,6 +40,9 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
           { wert: "hauskonten" as const, label: "Hauskonten", gruppe: "Geld" },
         ]
       : []),
+    // Eigenes Recht (0116): wer festlegt, was vom HZL abgezogen wird, muss
+    // keine Buchungsarten pflegen duerfen.
+    ...(rechte?.festeKosten ? [{ wert: "festeKosten" as const, label: "Feste Kosten", gruppe: "Geld" }] : []),
     { wert: "leistungsarten", label: "Leistungsarten", gruppe: "Stunden" },
     { wert: "aemter", label: "Ämter", gruppe: "Klient:innen" },
     { wert: "aufnahmevorlagen", label: "Aufnahme-Vorlagen", gruppe: "Klient:innen" },
@@ -90,6 +94,12 @@ export function TypenUndListen({ rechte }: { rechte: EinstellungenRechteDto | nu
           <>
             <h3 className="zv-typen-titel">Hauskonten</h3>
             <Hauskonten />
+          </>
+        )}
+        {aktiv.wert === "festeKosten" && (
+          <>
+            <h3 className="zv-typen-titel">Feste Kosten</h3>
+            <FesteKosten />
           </>
         )}
         {aktiv.wert === "abwesenheit" && <AbwesenheitGruendeVerwaltung darf={!!rechte?.termintypen} />}

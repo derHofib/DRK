@@ -70,6 +70,10 @@ export const RECHTE_REGISTRY: readonly RechtRegistryEintrag[] = [
   { modul: "kassenbuch", aktion: "storno-entscheiden", sensibel: true },
   // Heutiges ROLLEN_MIT_KASSENBUCHUNG_TYP_VERWALTEN.
   { modul: "kassenbuch", aktion: "typen-verwalten" },
+  // Feste Kosten des Traegers und Abweichungen je Person (Migration 0116).
+  // Eigenes Recht, weil es jede Auszahlung betrifft -- Dennis 19.12.2026:
+  // "jeder, der das Recht dafuer zugewiesen bekommen hat".
+  { modul: "kassenbuch", aktion: "feste-kosten", sensibel: true },
   // Startwert und Import aus dem Vorsystem (Migration 0094) -- nur Leitungen.
   { modul: "kassenbuch", aktion: "startwert", sensibel: true },
   // Freigabe einer Auszahlung aus dem Spartopf (Vier-Augen, Migration 0094).

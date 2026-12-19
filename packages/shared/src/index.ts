@@ -125,6 +125,8 @@ export interface EinstellungenRechteDto {
   standorte: boolean;
   /** Buchungstypen -- kassenbuch.typen-verwalten. */
   kassenbuch: boolean;
+  /** Feste Kosten (vom HZL abgezogen) festlegen -- kassenbuch.feste-kosten (migrations/0116). */
+  festeKosten: boolean;
   /** Löschfristen und Rückmeldungs-Weitergabe -- mandanten.datenschutz-bearbeiten. */
   datenschutz: boolean;
   /** Formulare für Protokolle -- protokolle.formulare-verwalten. */
@@ -1806,12 +1808,152 @@ export interface MonatsumbuchungDto {
   standortName: string | null;
   monat: string;
   datum: string;
-  regelId: string;
+  /** null = feste Kosten ohne Auszahlungsregel (Migration 0116). */
+  regelId: string | null;
   abzuege: { typId: string; typBezeichnung: string; betragCent: number; verwendung: KassenbuchVerwendung }[];
   summeCent: number;
   /** Bei "Mit dem Eingang": noch kein Eingang im Monat -> noch nicht fällig. */
   faellig: boolean;
   grund: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Feste Kosten (Migration 0116): zentral beim Träger, je Person anpassbar
+// ---------------------------------------------------------------------------
+
+export type FesteKostenGiltFuer = "alle" | "haeuser" | "auswahl";
+export type FesteKostenArt = "euro" | "prozent";
+export type FesteKostenWirkung = "standard" | "betrag" | "entfaellt";
+
+export const FESTE_KOSTEN_GILT_FUER_LABEL: Record<FesteKostenGiltFuer, string> = {
+  alle: "Alle Klient:innen",
+  haeuser: "Nur in bestimmten Häusern",
+  auswahl: "Nur wem es in der Akte zugeordnet wird",
+};
+
+export interface FesteKostenBetragDto {
+  id: string;
+  /** null = Betrag des Trägers, sonst nur für dieses Haus. */
+  standortId: string | null;
+  standortName: string | null;
+  giltAb: string;
+  art: FesteKostenArt;
+  betragCent: number | null;
+  /** Basispunkte: 500 = 5,00 %. */
+  prozentBp: number | null;
+  angelegtVonName: string | null;
+  angelegtAm: string;
+}
+
+export interface FesteKostenDto {
+  id: string;
+  typId: string;
+  typBezeichnung: string;
+  verwendung: KassenbuchVerwendung;
+  hauskontoBezeichnung: string | null;
+  giltFuer: FesteKostenGiltFuer;
+  standortIds: string[];
+  ohneRegel: boolean;
+  aktiv: boolean;
+  betraege: FesteKostenBetragDto[];
+  /** Wie viele Klient:innen im laufenden Monat betroffen sind (nur sichtbare). */
+  betroffen: number;
+}
+
+export interface FesteKostenEingabe {
+  typId: string;
+  giltFuer: FesteKostenGiltFuer;
+  standortIds: string[];
+  ohneRegel: boolean;
+}
+
+export interface FesteKostenBetragEingabe {
+  standortId: string | null;
+  giltAb: string;
+  art: FesteKostenArt;
+  betragCent: number | null;
+  prozentBp: number | null;
+}
+
+/** Was eine Betragsänderung ab einem Monat bewirkt (Vorschau vor dem Speichern). */
+export interface FesteKostenVorschauDto {
+  monat: string;
+  betroffen: number;
+  /** Personen, bei denen nach der Änderung nichts mehr zum Auszahlen bliebe. */
+  ohneRest: string[];
+  /** Personen mit eigenem Betrag oder "entfällt": die Änderung betrifft sie nicht. */
+  mitAbweichung: number;
+}
+
+export interface FesteKostenPersonDto {
+  id: string;
+  festeKostenId: string;
+  giltAb: string;
+  wirkung: FesteKostenWirkung;
+  art: FesteKostenArt | null;
+  betragCent: number | null;
+  prozentBp: number | null;
+  grund: string | null;
+  angelegtVonName: string | null;
+  angelegtAm: string;
+}
+
+export interface FesteKostenPersonEingabe {
+  giltAb: string;
+  wirkung: FesteKostenWirkung;
+  art: FesteKostenArt | null;
+  betragCent: number | null;
+  prozentBp: number | null;
+  grund: string | null;
+}
+
+/** Eine feste Kostenposition, wie sie in einem Monat bei einer Person wirkt. */
+export interface FesteKostenImMonatDto {
+  festeKostenId: string;
+  typId: string;
+  typBezeichnung: string;
+  verwendung: KassenbuchVerwendung;
+  hauskontoBezeichnung: string | null;
+  /** Woher der Betrag kommt. */
+  quelle: "traeger" | "haus" | "person" | "regel";
+  art: FesteKostenArt;
+  betragCent: number | null;
+  prozentBp: number | null;
+  /** Abgezogen wird nur, wenn true; sonst steht in hinweis, warum nicht. */
+  wirkt: boolean;
+  /** Abzug in Cent (bei Prozent vom Monatsbetrag gerechnet); null wenn er nicht wirkt. */
+  abzugCent: number | null;
+  hinweis: string | null;
+  /** Eintrag der Person, der in diesem Monat gilt (null = keiner). */
+  person: FesteKostenPersonDto | null;
+}
+
+export interface KlientFesteKostenDto {
+  monat: string;
+  standortName: string | null;
+  regelId: string | null;
+  monatsbetragCent: number | null;
+  positionen: FesteKostenImMonatDto[];
+  /** Alle Einträge der Person (Verlauf). */
+  eintraege: FesteKostenPersonDto[];
+  /** Darf die angemeldete Person Abweichungen eintragen? */
+  darfAendern: boolean;
+}
+
+/**
+ * Abzug in Cent aus Euro oder Prozent. Prozent wird vom Monatsbetrag der
+ * Auszahlungsregel gerechnet und kaufmännisch auf Cent gerundet. Dieselbe
+ * Funktion auf Server und im Browser, damit Vorschau und Buchung gleich sind.
+ */
+export function festeKostenCent(art: FesteKostenArt, betragCent: number | null, prozentBp: number | null, monatsbetragCent: number | null): number | null {
+  if (art === "euro") return betragCent;
+  if (monatsbetragCent === null || prozentBp === null) return null;
+  return Math.round((monatsbetragCent * prozentBp) / 10000);
+}
+
+/** "5,00 %" aus Basispunkten. */
+export function prozentText(bp: number): string {
+  return `${(bp / 100).toFixed(2).replace(".", ",")} %`;
 }
 
 export interface KassenbuchBelegDto {
@@ -7942,6 +8084,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
           r("kassenbuch.ansehen", "Kassenbuch in Übersichten", "Zeigt Belege in der Suche, das HZL der Woche auf der Startseite und das Kassenbuch im Akten-Export.", "ansehen"),
           r("kassenbuch.buchen", "Buchen", "Trägt Ein- und Auszahlungen ein. Eine Buchung lässt sich nicht löschen, nur stornieren.", "mitarbeiten"),
           r("kassenbuch.typen-verwalten", "Buchungsarten pflegen", "Legt Buchungsarten, Regeln und Hauskonten an und ändert sie.", "verwalten"),
+          r("kassenbuch.feste-kosten", "Feste Kosten festlegen", "Legt fest, was jeden Monat vom HZL abgezogen wird, und trägt Abweichungen bei einzelnen Klient:innen ein.", "besonders"),
           r("kassenbuch.storno-entscheiden", "Storno entscheiden", "Entscheidet als zweite Person über einen Stornoantrag.", "besonders"),
           r("kassenbuch.spartopf-freigeben", "Spartopf-Auszahlung freigeben", "Gibt als zweite Person eine Auszahlung aus dem Spartopf frei.", "besonders"),
           r("kassenbuch.startwert", "Startwert und Import", "Setzt den Anfangsbestand und übernimmt Buchungen aus dem Vorsystem.", "besonders"),
