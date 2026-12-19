@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArbeitszeitRechteDto, BenutzerListEintragDto, EinstellungenRechteDto, MandantDto, RueckmeldungBerechtigungDto, StandortDto } from "@zimmerakte/shared";
 import { api, clearToken } from "../api/client";
+import { adresseLesen, adresseLoeschen, adresseSchreiben } from "../seitenAdresse";
 import { akzentSetzen, dunkelGrundfarbeSetzen } from "../theme/theme";
 import { WarteschlangeLeiste } from "../components/WarteschlangeLeiste";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -226,6 +227,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   const aufgabenZaehler = useAufgabenZaehler();
   const badgeFuer = (w: HauptReiter) =>
     w === "nachrichten" ? chatBadge : w === "aufgaben" ? aufgabenZaehler.aufgaben + aufgabenZaehler.freigaben : 0;
+  // Einmal beim Einhaengen gelesen; danach schreibt nur noch der Effekt unten.
+  const [startAdresse] = useState(() => adresseLesen());
   // Nach dem Uebergabemodus (ersetzt die Shell, siehe App.tsx) zurueck dorthin, wo man war.
   const [tab, setTab] = useState<Tab>(() => {
     try {
@@ -237,7 +240,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     } catch {
       // egal
     }
-    return "dashboard";
+    // Neuladen im Browser: dort bleiben, wo man war (seitenAdresse.ts).
+    return startAdresse?.tab ?? "dashboard";
   });
   // adminKonsoleOeffnen steht vor geheZu (braucht die Rechte von oben) --
   // der Ref haelt die stabile Funktion, die erst beim Klick gebraucht wird.
@@ -264,7 +268,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   const [hoverAusklappen, setHoverAusklappen] = useState(() => ladeBoolean(SIDEBAR_HOVER_SPEICHER));
   // Welche Ansicht "Klienten" zeigt -- liegt hier statt lokal in Klienten.tsx,
   // damit der Unterpunkt "Anwärter" in der Sidebar sie mitsteuern kann.
-  const [klientenAnsicht, setKlientenAnsicht] = useState<KlientenAnsicht>("aktiv");
+  const [klientenAnsicht, setKlientenAnsicht] = useState<KlientenAnsicht>(() => startAdresse?.klientenAnsicht ?? "aktiv");
   const [klientenUnterpunkteOffen, setKlientenUnterpunkteOffen] = useState(() =>
     ladeBooleanDefaultAn(SIDEBAR_KLIENTEN_AUFGEKLAPPT_SPEICHER)
   );
@@ -351,6 +355,11 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   }
 
   function tabWaehlen(wert: Tab) {
+    // Ein Klick im Menue ist schlichtes Navigieren: Sprungziele von vorher
+    // (offene Akte nach dem Neuladen, aus der Suche) gelten dann nicht mehr,
+    // sonst ginge beim naechsten Besuch der Seite die alte Akte wieder auf.
+    // Nonce bleibt, damit die aktuelle Seite nicht neu einhaengt.
+    setNavZiel((alt) => (Object.keys(alt).length > 1 ? { nonce: alt.nonce } : alt));
     setTab(wert);
     if (offenesPanel) panelSchliessen();
   }
@@ -562,7 +571,12 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
     standortId?: string;
     /** Nachrichten: gleich diesen Chat oeffnen (z. B. aus den Team-Karten des Steckbriefs). */
     chatId?: string;
-  }>({ nonce: 0 });
+  }>(() => ({ nonce: 0, klientId: startAdresse?.klientId }));
+  // Welche Akte gerade offen ist -- meldet Klienten.tsx, steht nur fuer die Adresse hier.
+  const [offeneKlientId, setOffeneKlientId] = useState<string | null>(null);
+  useEffect(() => {
+    adresseSchreiben({ tab, klientenAnsicht, klientId: tab === "klienten" ? (offeneKlientId ?? undefined) : undefined });
+  }, [tab, klientenAnsicht, offeneKlientId]);
 
   const geheZu = useCallback((ziel: Tab, extra: Omit<typeof navZiel, "nonce"> = {}) => {
     // Rueckmeldungen wohnen seit 19.12.2026 in der Admin-Konsole (navigation.ts).
@@ -659,6 +673,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
 
   const logout = useCallback(() => {
     clearToken();
+    adresseLoeschen();
     zuletztLoeschen();
     terminTypenVergessen();
     abwesenheitGruendeVergessen();
@@ -1173,7 +1188,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               onChatOeffnen={(chatId) => geheZu("nachrichten", { chatId })}
             />
           )}
-          {tab === "klienten" && <Klienten key={navZiel.nonce} ansicht={klientenAnsicht} onAnsichtChange={setKlientenAnsicht} oeffneKlientId={navZiel.klientId} oeffneProtokoll={navZiel.protokollSprung} />}
+          {tab === "klienten" && <Klienten key={navZiel.nonce} ansicht={klientenAnsicht} onAnsichtChange={setKlientenAnsicht} oeffneKlientId={navZiel.klientId} oeffneProtokoll={navZiel.protokollSprung} onAkteGewechselt={setOffeneKlientId} />}
           {tab === "kassenbuch" && <Kassenbuch key={navZiel.nonce} ansicht="buchungen" onZurHzl={() => geheZu("hzl")} startFilterKlientId={navZiel.kassenbuchKlientId} startNeueBuchung={navZiel.neueBuchung} />}
           {tab === "hzl" && <Kassenbuch ansicht="hzl" onUebergabeStarten={onUebergabeStarten} />}
           {tab === "datev-export" && (
