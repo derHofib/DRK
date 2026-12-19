@@ -35,6 +35,12 @@ export type HauptReiter =
   | "nachrichten"
   | "kalender"
   | "kassenbuch"
+  // Seit 19.12.2026 eigene Hauptpunkte in der Gruppe "Finanzen" statt
+  // Unterpunkte des Kassenbuchs (siehe MENUE_GRUPPEN). Die Tab-Werte bleiben,
+  // damit Spruenge (Dashboard, Befehlspalette, Uebergabe) weiter passen.
+  | "hzl"
+  // Nur mit buchhaltung.datev-export sichtbar (verborgeneReiter).
+  | "datev-export"
   | "tagesberichte"
   | "stunden"
   | "arbeitszeit"
@@ -49,9 +55,6 @@ export type HauptReiter =
 export type UnterReiter =
   | "vertretung"
   | "organigramm"
-  | "hzl"
-  // Nur mit buchhaltung.datev-export sichtbar (Shell.tsx, unterpunkteVon).
-  | "datev-export"
   // Eingang der Rueckmeldungen (Idee/Fehler). Seit 19.12.2026 kein eigener
   // Seitenwert mehr, sondern nur ein Sprungziel: Shell.geheZu() leitet ihn in
   // die Admin-Konsole um (Bereich "rueckmeldungen-eingang"). Er bleibt, damit
@@ -75,10 +78,6 @@ export interface UnterpunktEintrag {
 }
 
 export const UNTERPUNKTE: Partial<Record<HauptReiter, UnterpunktEintrag[]>> = {
-  kassenbuch: [
-    { wert: "hzl", label: "HZL", icon: IAuszahlen },
-    { wert: "datev-export", label: "DATEV-Export", icon: IUebertragen },
-  ],
   mitarbeitende: [
     { wert: "vertretung", label: "Vertretung", icon: IVertretung },
     { wert: "organigramm", label: "Organigramm", icon: IOrganigramm },
@@ -102,20 +101,38 @@ export interface ReiterEintrag {
 }
 
 /**
- * Die drei Menuegruppen der Seitenleiste. Die Gruppierung folgt der Frage,
- * mit der man ans Menue herangeht: "Was ist zu tun?" (ARBEIT), "Um wen geht
- * es?" (MENSCHEN), "Wo/womit?" (HAUS). Eine flache Liste aus neun Punkten
- * zwang dazu, jedes Mal alle zu lesen; mit Gruppenlabel sucht das Auge
- * zuerst die Gruppe. Einstellungen gehoert zu keiner Gruppe und steht
- * unten beim Benutzerblock.
+ * Die Menuegruppen der Seitenleiste, sortiert nach der Aufgabe, mit der man
+ * ans Menue herangeht: was heute ansteht (MEIN TAG), die Arbeit an und mit
+ * den Klient:innen (BETREUUNG), die Kolleg:innen (TEAM) und das Geld
+ * (FINANZEN). Mit Gruppenlabel sucht das Auge zuerst die Gruppe statt alle
+ * Punkte zu lesen.
+ *
+ * Bis 19.12.2026 hiess es Arbeit / Menschen / Haus, sortiert nach "Wo?".
+ * "Haus" wurde dabei zum Sammelbecken: Dokumentation und Stunden (Arbeit an
+ * Klient:innen) standen neben dem Kassenbuch, und HZL und DATEV-Export
+ * steckten als Unterpunkte darunter (Rueckmeldung Dennis: "datev export und
+ * kassenbuch unter haus ist schwierig"). Finanzen hat deshalb eine eigene
+ * Gruppe mit drei gleichrangigen Punkten -- wer HZL auszahlt oder den Export
+ * zieht, soll nicht erst das Kassenbuch aufklappen muessen.
+ *
+ * Einstellungen gehoert zu keiner Gruppe und steht unten beim Benutzerblock.
  */
-export type MenueGruppeId = "arbeit" | "menschen" | "haus";
+export type MenueGruppeId = "tag" | "betreuung" | "team" | "finanzen";
 
 export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptReiter[] }[] = [
-  { id: "arbeit", label: "Arbeit", reiter: ["dashboard", "nachrichten", "kalender", "aufgaben", "arbeitszeit"] },
-  { id: "menschen", label: "Menschen", reiter: ["klienten", "mitarbeitende"] },
-  { id: "haus", label: "Haus", reiter: ["standorte", "tagesberichte", "stunden", "kassenbuch"] },
+  { id: "tag", label: "Mein Tag", reiter: ["dashboard", "nachrichten", "kalender", "aufgaben"] },
+  { id: "betreuung", label: "Betreuung", reiter: ["klienten", "standorte", "tagesberichte", "stunden"] },
+  { id: "team", label: "Team", reiter: ["mitarbeitende", "arbeitszeit"] },
+  { id: "finanzen", label: "Finanzen", reiter: ["kassenbuch", "hzl", "datev-export"] },
 ];
+
+/**
+ * Hauptpunkte, die ohne Recht gar nicht erscheinen (nur Ausblenden --
+ * verbindlich prueft der Service). Heute nur der DATEV-Export.
+ */
+export function verborgeneReiter(rechte: { datevExport?: boolean } | null | undefined): ReadonlySet<HauptReiter> {
+  return new Set<HauptReiter>(rechte?.datevExport ? [] : ["datev-export"]);
+}
 
 /**
  * Gruppe "Organisatorisch" (Rueckmeldungen "Formulare", 18.11.2026, und
@@ -158,18 +175,20 @@ export const STANDARD_REITER: ReiterEintrag[] = [
   { wert: "nachrichten", label: "Nachrichten", icon: INachrichten },
   { wert: "kalender", label: "Kalender", icon: IKalender },
   { wert: "aufgaben", label: "Aufgaben", icon: IAufgaben },
-  // Eigene Arbeitszeit der Mitarbeitenden (migrations/0090) -- nicht zu
-  // verwechseln mit "Stunden", der Betreuungszeit an Klient:innen.
-  { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit },
   { wert: "klienten", label: "Klienten", icon: IKlienten },
-  { wert: "mitarbeitende", label: "Mitarbeitende", icon: IMitarbeitende },
   { wert: "standorte", label: "Standorte", icon: IStandort },
   // Interner Wert bleibt "tagesberichte" (gemerkte Menue-Reihenfolgen und
   // Spruenge zeigen darauf); sichtbar heisst der Punkt seit dem Verlauf
   // "Dokumentation" und umfasst Tagesberichte und Protokolle.
   { wert: "tagesberichte", label: "Dokumentation", icon: ITagesberichte },
   { wert: "stunden", label: "Stunden", icon: IStunden },
+  { wert: "mitarbeitende", label: "Mitarbeitende", icon: IMitarbeitende },
+  // Eigene Arbeitszeit der Mitarbeitenden (migrations/0090) -- nicht zu
+  // verwechseln mit "Stunden", der Betreuungszeit an Klient:innen.
+  { wert: "arbeitszeit", label: "Arbeitszeit", icon: IArbeitszeit },
   { wert: "kassenbuch", label: "Kassenbuch", icon: IKassenbuch },
+  { wert: "hzl", label: "HZL", icon: IAuszahlen },
+  { wert: "datev-export", label: "DATEV-Export", icon: IUebertragen },
   { wert: "einstellungen", label: "Einstellungen", icon: IEinstellungen },
 ];
 
@@ -220,10 +239,14 @@ export function reiterNachReihenfolge(reihenfolge: HauptReiter[]): ReiterEintrag
   return reihenfolge.map((w) => nachWert.get(w)).filter((r): r is ReiterEintrag => r !== undefined);
 }
 
-/** Die Punkte EINER Gruppe in der gespeicherten Reihenfolge des Geraets. */
-export function reiterDerGruppe(reihenfolge: HauptReiter[], gruppe: MenueGruppeId): ReiterEintrag[] {
+/** Die (sichtbaren) Punkte EINER Gruppe in der gespeicherten Reihenfolge des Geraets. */
+export function reiterDerGruppe(
+  reihenfolge: HauptReiter[],
+  gruppe: MenueGruppeId,
+  verborgen: ReadonlySet<HauptReiter> = new Set()
+): ReiterEintrag[] {
   const mitglieder = MENUE_GRUPPEN.find((g) => g.id === gruppe)?.reiter ?? [];
-  return reiterNachReihenfolge(reihenfolge.filter((w) => mitglieder.includes(w)));
+  return reiterNachReihenfolge(reihenfolge.filter((w) => mitglieder.includes(w) && !verborgen.has(w)));
 }
 
 /**
@@ -236,6 +259,12 @@ export function gruppeNeuOrdnen(
   neueReihenfolgeDerGruppe: HauptReiter[]
 ): HauptReiter[] {
   const mitglieder = new Set(MENUE_GRUPPEN.find((g) => g.id === gruppe)?.reiter ?? []);
-  const rest = [...neueReihenfolgeDerGruppe];
+  // Verborgene Punkte (ohne Recht, siehe verborgeneReiter) fehlen in der neuen
+  // Gruppenreihenfolge. Sie haengen hinten an, sonst fuellte "?? w" ihre Stelle
+  // mit einem schon vergebenen Punkt und der verborgene ginge verloren.
+  const rest = [
+    ...neueReihenfolgeDerGruppe,
+    ...reihenfolge.filter((w) => mitglieder.has(w) && !neueReihenfolgeDerGruppe.includes(w)),
+  ];
   return reihenfolge.map((w) => (mitglieder.has(w) ? (rest.shift() ?? w) : w));
 }

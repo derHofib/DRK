@@ -141,13 +141,12 @@ async function gehe(page, label) {
   const imMenue = () => page.locator(`:is(.zv-sidebar, .zv-sammelmenue, .zv-tabbar) :is(button,a):has-text("${label}") >> visible=true`);
   // Bis zu drei Anlaeufe: Organisatorisch/„Mehr“ klappen auf und zu, und ein
   // Punkt mit Unterpunkten (Klienten, Kassenbuch) oeffnet am Handy zuerst
-  // nur seine Gruppe.
+  // nur seine Gruppe. HZL und DATEV-Export sind seit 19.12.2026 eigene Punkte
+  // (Gruppe Finanzen) und stehen am Handy direkt unter „Mehr“.
   for (let i = 0; i < 4 && !(await imMenue().count()); i++) {
     const org = page.locator('button:has-text("Organisatorisch") >> visible=true');
     const mehr = page.locator('button:has-text("Mehr") >> visible=true');
-    const eltern = page.locator('.zv-sammelmenue :is(button,a):has-text("Kassenbuch") >> visible=true');
-    if (["HZL", "DATEV-Export"].includes(label) && (await eltern.count())) await eltern.first().click();
-    else if (i % 2 === 0 && (await org.count())) await org.first().click();
+    if (i % 2 === 0 && (await org.count())) await org.first().click();
     else if (await mehr.count()) await mehr.first().click();
     await page.waitForTimeout(400);
   }

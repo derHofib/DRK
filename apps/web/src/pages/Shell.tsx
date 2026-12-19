@@ -35,6 +35,7 @@ import {
   ORGANISATORISCH,
   ladeMenuReihenfolge,
   reiterDerGruppe,
+  verborgeneReiter,
   speichereMenuReihenfolge,
   STANDARD_REITER,
   UNTERPUNKTE,
@@ -287,14 +288,22 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   // Seitenleiste ein einziger Eintrag bleibt.
   // Leere Liste = alle Standorte (gruppiert), siehe StandortMehrfachFilter.
   const [belegungStandortIds, setBelegungStandortIds] = useState<string[]>([]);
-  // DATEV-Export nur mit buchhaltung.datev-export; traegerRechte wird weiter
-  // unten geladen, die Funktion laeuft erst beim Rendern bzw. bei Klicks.
-  const unterpunktSichtbar = (u: UnterpunktEintrag) => u.wert !== "datev-export" || !!traegerRechte?.datevExport;
-  const unterpunkteVon = (haupt: HauptReiter): UnterpunktEintrag[] | undefined => UNTERPUNKTE[haupt]?.filter(unterpunktSichtbar);
+  // Rechte des Traegers (Organisatorisch, Admin-Konsole, DATEV-Export). Hier
+  // oben, weil schon die Menuepunkte davon abhaengen.
+  const [traegerRechte, setTraegerRechte] = useState<EinstellungenRechteDto | null>(null);
+  useEffect(() => {
+    api
+      .einstellungenRechte()
+      .then(setTraegerRechte)
+      .catch(() => {});
+  }, []);
+  // DATEV-Export nur mit buchhaltung.datev-export.
+  const verborgen = verborgeneReiter(traegerRechte);
+  const unterpunkteVon = (haupt: HauptReiter): UnterpunktEintrag[] | undefined => UNTERPUNKTE[haupt];
   // Alle Hauptpunkte in Menuereihenfolge (Gruppen nacheinander, Einstellungen
   // zuletzt) -- Grundlage fuer "Mehr" auf dem Handy und fuer Panel-Titel.
   const REITER = [
-    ...MENUE_GRUPPEN.flatMap((g) => reiterDerGruppe(menuReihenfolge, g.id)),
+    ...MENUE_GRUPPEN.flatMap((g) => reiterDerGruppe(menuReihenfolge, g.id, verborgen)),
     ...STANDARD_REITER.filter((r) => r.wert === "einstellungen"),
   ];
   const REITER_MOBIL_SICHTBAR = MOBIL_DIREKT.map((m) => ({
@@ -445,13 +454,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   // Die Rechte fuer Standorte, Buchungstypen und Formulare liefert derselbe
   // Aufruf wie fuer die Einstellungen (mandant.service.ts, einstellungenRechte);
   // Rueckmeldungen haengen an ihrem eigenen Recht (rmRecht oben).
-  const [traegerRechte, setTraegerRechte] = useState<EinstellungenRechteDto | null>(null);
-  useEffect(() => {
-    api
-      .einstellungenRechte()
-      .then(setTraegerRechte)
-      .catch(() => {});
-  }, []);
+  // traegerRechte selbst steht weiter oben (vor dem Menue, siehe verborgen).
   const organisatorisch = ORGANISATORISCH.filter((o) => !!traegerRechte?.[o.recht]);
 
   // --- Admin-Konsole -----------------------------------------------------
@@ -626,10 +629,9 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   }, [paletteOeffnen]);
 
   const paletteNavigation: Befehl[] = [
-    ...STANDARD_REITER.map((r) => ({ schluessel: `nav:${r.wert}`, titel: r.label, icon: r.icon, ausfuehren: () => geheZu(r.wert) })),
+    ...STANDARD_REITER.filter((r) => !verborgen.has(r.wert)).map((r) => ({ schluessel: `nav:${r.wert}`, titel: r.label, icon: r.icon, ausfuehren: () => geheZu(r.wert) })),
     ...Object.values(UNTERPUNKTE)
       .flat()
-      .filter(unterpunktSichtbar)
       .map((u) => ({ schluessel: `nav:${u.wert}`, titel: u.label, icon: u.icon, ausfuehren: () => geheZu(u.wert) })),
     ...organisatorisch.map((o) => ({ schluessel: `nav:${o.wert}`, titel: o.label, hinweis: "Organisatorisch", icon: o.icon, ausfuehren: () => geheZu(o.wert) })),
     // Jeder Konsolen-Bereich einzeln: wer "Löschfristen" tippt, will dorthin,
@@ -843,7 +845,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
                 <div className="zv-gruppenlabel" id={`zv-gruppe-${g.id}`}>
                   {g.label}
                 </div>
-                {reiterDerGruppe(menuReihenfolge, g.id).map(renderReiter)}
+                {reiterDerGruppe(menuReihenfolge, g.id, verborgen).map(renderReiter)}
               </div>
             ))}
           </nav>
@@ -1212,6 +1214,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               hoverAusklappen={hoverAusklappen}
               onHoverAusklappenAendern={setHoverAusklappen}
               menuReihenfolge={menuReihenfolge}
+              menuVerborgen={verborgen}
               onMenuReihenfolgeAendern={setMenuReihenfolge}
               onAdminKonsoleOeffnen={adminBereiche.length > 0 ? () => adminKonsoleOeffnen() : undefined}
             />
