@@ -10,6 +10,7 @@ import {
   IPasswort,
   IRueckmeldungen,
   IStandort,
+  IUebertragen,
   ITag,
   IWarteliste,
   type IconKomponente,
@@ -27,6 +28,8 @@ import {
  */
 export type AdminBereich =
   | "uebersicht"
+  // Eingang der Ideen und Fehler aus dem Team (bis 19.12.2026 unter "Organisatorisch").
+  | "rueckmeldungen-eingang"
   | "erscheinungsbild"
   | "dokumente"
   | "einrichtungen"
@@ -45,6 +48,8 @@ export const ADMIN_GRUPPEN: AdminGruppe[] = ["Träger", "Konten & Rechte", "Date
 export interface AdminRechte {
   traeger: EinstellungenRechteDto;
   arbeitszeit: ArbeitszeitRechteDto | null;
+  /** rueckmeldungen.verwalten -- kommt aus /rueckmeldungen/berechtigung, nicht aus EinstellungenRechteDto. */
+  rueckmeldungen: boolean;
 }
 
 export interface AdminBereichEintrag {
@@ -73,6 +78,18 @@ export const ADMIN_BEREICHE: AdminBereichEintrag[] = [
     beschreibung: "Was für den ganzen Träger eingestellt ist und was noch fehlt.",
     stichworte: ["Start", "Hinweise", "zu erledigen"],
     sichtbar: () => true,
+  },
+  {
+    wert: "rueckmeldungen-eingang",
+    label: "Rückmeldungen",
+    icon: IRueckmeldungen,
+    // Neben der Uebersicht statt in einer Gruppe: ein Eingang mit Zahl der
+    // neuen Meldungen, den man wie ein Postfach oeffnet (Wunsch Dennis 19.12.2026:
+    // "Rückmeldungen kann auch aus Organisatorischen in die Admin-Konsole").
+    gruppe: null,
+    beschreibung: "Ideen und Fehler aus dem Team prüfen und freigeben.",
+    stichworte: ["Idee", "Fehler", "Feedback", "Meldung", "freigeben"],
+    sichtbar: (r) => r.rueckmeldungen,
   },
   {
     wert: "erscheinungsbild",
@@ -141,7 +158,7 @@ export const ADMIN_BEREICHE: AdminBereichEintrag[] = [
   {
     wert: "rueckmeldungen",
     label: "Rückmeldungen an Hersteller",
-    icon: IRueckmeldungen,
+    icon: IUebertragen,
     gruppe: "Datenschutz",
     beschreibung: "Ob freigegebene Ideen und Fehler an den Hersteller gehen.",
     stichworte: ["Feedback", "Weitergabe", "Hersteller"],

@@ -74,7 +74,6 @@ import { Organigramm } from "./Organigramm";
 import { Einstellungen } from "./Einstellungen";
 import { Nachrichten } from "./Nachrichten";
 import { Kalender } from "./Kalender";
-import { Rueckmeldungen } from "./Rueckmeldungen";
 import { Formulare } from "./Formulare";
 import { RueckmeldungDialog } from "../components/RueckmeldungDialog";
 import { ProtokollSprungKontext, type ProtokollSprung } from "../components/ProtokollSprung";
@@ -173,7 +172,6 @@ const BREITE_REITER = new Set<Tab>([
   "aufgaben",
   "vertretung",
   "organigramm",
-  "rueckmeldungen",
   "formulare",
   "aufgabenregeln",
 ]);
@@ -454,7 +452,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       .then(setTraegerRechte)
       .catch(() => {});
   }, []);
-  const organisatorisch = ORGANISATORISCH.filter((o) => (o.recht === "rueckmeldungen" ? rmRecht.verwalten : !!traegerRechte?.[o.recht]));
+  const organisatorisch = ORGANISATORISCH.filter((o) => !!traegerRechte?.[o.recht]);
 
   // --- Admin-Konsole -----------------------------------------------------
   // Sichtbar, sobald die Person mindestens einen Traeger-Bereich pflegen
@@ -468,13 +466,13 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
       .catch(() => setAzRechte(null));
   }, []);
   const adminRechte: AdminRechte | null = useMemo(
-    () => (traegerRechte ? { traeger: traegerRechte, arbeitszeit: azRechte } : null),
-    [traegerRechte, azRechte],
+    () => (traegerRechte ? { traeger: traegerRechte, arbeitszeit: azRechte, rueckmeldungen: rmRecht.verwalten } : null),
+    [traegerRechte, azRechte, rmRecht.verwalten],
   );
   const adminBereiche = sichtbareAdminBereiche(adminRechte);
   const adminLage = useAdminLage(adminRechte, inKonsole);
   // "Zu erledigen" der Uebersicht -- dieselbe Liste ergibt die Zahl am Menuepunkt.
-  const adminHinweisListe = adminHinweise(adminLage, mandant, adminRechte);
+  const adminHinweisListe = adminHinweise(adminLage, mandant, adminRechte, rmRecht.anzahlNeu);
   const adminKonsoleOeffnen = useCallback((bereich: AdminBereich = "uebersicht", extra: { standortId?: string } = {}) => {
     try {
       sessionStorage.setItem(ADMIN_BEREICH_SPEICHER, bereich);
@@ -564,6 +562,15 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
   }>({ nonce: 0 });
 
   const geheZu = useCallback((ziel: Tab, extra: Omit<typeof navZiel, "nonce"> = {}) => {
+    // Rueckmeldungen wohnen seit 19.12.2026 in der Admin-Konsole (navigation.ts).
+    if (ziel === "rueckmeldungen") {
+      try {
+        sessionStorage.setItem(ADMIN_BEREICH_SPEICHER, "rueckmeldungen-eingang");
+      } catch {
+        // egal: dann startet die Konsole mit der Uebersicht, die darauf hinweist
+      }
+      ziel = "admin-konsole";
+    }
     setNavZiel((alt) => ({ nonce: alt.nonce + 1, ...extra }));
     setTab(ziel);
     setOffenesPanel(null);
@@ -783,6 +790,8 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           rechte={adminRechte}
           lage={adminLage}
           hinweise={adminHinweisListe}
+          neueRueckmeldungen={rmRecht.anzahlNeu}
+          onRueckmeldungenGeaendert={rmRechtLaden}
           oeffneStandortId={navZiel.standortId}
           onZurueck={() => geheZu("dashboard")}
           onOrganigramm={() => geheZu("organigramm")}
@@ -857,9 +866,6 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               >
                 {organisatorischOffen ? <IOrdnerOffen aria-hidden="true" /> : <IOrdner aria-hidden="true" />}
                 <span className="zv-sidebar-label">Organisatorisch</span>
-                {!organisatorischOffen && rmRecht.anzahlNeu > 0 && (
-                  <span className="zv-aktenlippe-punkt" aria-label={`${rmRecht.anzahlNeu} neue Rückmeldungen`} />
-                )}
               </button>
               {organisatorischOffen && (
                 <nav id="zv-organisatorisch" className="zv-sidebar-nav zv-aktenlippe-inhalt" aria-label="Organisatorisch">
@@ -873,7 +879,6 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
                     >
                       <o.icon />
                       <span className="zv-sidebar-label">{o.label}</span>
-                      {o.wert === "rueckmeldungen" && <NavBadge anzahl={rmRecht.anzahlNeu} />}
                     </button>
                   ))}
                 </nav>
@@ -992,7 +997,7 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
           <div className="zv-topbar-aktionen">
             <ThemeToggle />
             {rmRecht.verwalten && (
-              <button type="button" className="zv-icon-btn" onClick={() => tabWaehlen("rueckmeldungen")} aria-label="Rückmeldungen ansehen" title="Rückmeldungen">
+              <button type="button" className="zv-icon-btn" onClick={() => adminKonsoleOeffnen("rueckmeldungen-eingang")} aria-label="Rückmeldungen ansehen" title="Rückmeldungen">
                 <IRueckmeldungen />
               </button>
             )}
@@ -1062,7 +1067,6 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
                   >
                     <o.icon />
                     {o.label}
-                    {o.wert === "rueckmeldungen" && <NavBadge anzahl={rmRecht.anzahlNeu} />}
                   </button>
                 ))}
               </>
@@ -1203,7 +1207,6 @@ export function Shell({ onLoggedOut, onUebergabeStarten }: { onLoggedOut: () => 
               <AufgabenRegeln key={navZiel.nonce} />
             </OrganisatorischSeite>
           )}
-          {tab === "rueckmeldungen" && <Rueckmeldungen mandant={mandant} onGeaendert={rmRechtLaden} />}
           {tab === "einstellungen" && (
             <Einstellungen
               hoverAusklappen={hoverAusklappen}

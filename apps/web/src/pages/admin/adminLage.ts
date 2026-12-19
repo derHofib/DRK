@@ -78,9 +78,24 @@ export interface AdminHinweis {
  * selbst beheben darf. Die Zahl am Menuepunkt ist genau diese Liste --
  * deshalb hier und nicht in der Uebersicht berechnet.
  */
-export function adminHinweise(lage: AdminLage, mandant: MandantDto | null, rechte: AdminRechte | null): AdminHinweis[] {
+export function adminHinweise(
+  lage: AdminLage,
+  mandant: MandantDto | null,
+  rechte: AdminRechte | null,
+  neueRueckmeldungen = 0,
+): AdminHinweis[] {
   if (!rechte) return [];
   const h: AdminHinweis[] = [];
+  if (rechte.rueckmeldungen && neueRueckmeldungen > 0) {
+    h.push({
+      schluessel: "rueckmeldungen-neu",
+      art: "info",
+      titel: neueRueckmeldungen === 1 ? "1 neue Rückmeldung" : `${neueRueckmeldungen} neue Rückmeldungen`,
+      text: "Ideen oder Fehler aus dem Team warten auf Ihre Prüfung.",
+      aktion: "Ansehen",
+      ziel: "rueckmeldungen-eingang",
+    });
+  }
   const ohneTyp = lage.kontenOhneTyp;
   if (rechte.traeger.accountTypen && ohneTyp && ohneTyp.length > 0) {
     const namen = ohneTyp.slice(0, 3).join(", ") + (ohneTyp.length > 3 ? ` und ${ohneTyp.length - 3} weitere` : "");

@@ -1560,8 +1560,9 @@ Tabellenansicht/Export.
   Menüpunkt über „Einstellungen“): sie ersetzt beim Öffnen die Seitenleiste,
   hat eine Übersicht mit „Zu erledigen“ und eine Suche; die Bereiche stehen an
   einer Stelle in `pages/admin/bereiche.ts`. Einrichtungen und Typen & Listen
-  sind dorthin umgezogen, Formulare und Aufgabenregeln bleiben unter
-  „Organisatorisch“. Die Einstellungen zeigen nur noch „Mein Konto“.
+  sind dorthin umgezogen, seit 19.12.2026 auch der Eingang der Rückmeldungen
+  (neben der Übersicht, mit Zahl der neuen). Formulare und Aufgabenregeln
+  bleiben unter „Organisatorisch“. Die Einstellungen zeigen nur noch „Mein Konto“.
 - **Liste + Anlegen/Umbenennen** nach dem Muster von `KassenbuchTypen.tsx`:
   `ist_system`-Zeilen (Systemvorlagen) bekommen keinen
   „Umbenennen"-Knopf, ihre Rechte-Matrix bleibt trotzdem bearbeitbar --

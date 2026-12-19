@@ -19,7 +19,6 @@ import {
   INachrichten,
   IOrganigramm,
   IRegel,
-  IRueckmeldungen,
   IStandort,
   IStunden,
   ITagesberichte,
@@ -53,9 +52,10 @@ export type UnterReiter =
   | "hzl"
   // Nur mit buchhaltung.datev-export sichtbar (Shell.tsx, unterpunkteVon).
   | "datev-export"
-  // Eingang der Rueckmeldungen (Idee/Fehler): kein sortierbarer Hauptpunkt,
-  // sondern nur mit dem Recht rueckmeldungen.verwalten in der Gruppe
-  // "Organisatorisch" sichtbar (Shell.tsx).
+  // Eingang der Rueckmeldungen (Idee/Fehler). Seit 19.12.2026 kein eigener
+  // Seitenwert mehr, sondern nur ein Sprungziel: Shell.geheZu() leitet ihn in
+  // die Admin-Konsole um (Bereich "rueckmeldungen-eingang"). Er bleibt, damit
+  // Spruenge wie "Freigabe oeffnen" (FreigabeOeffnen.tsx) weiter passen.
   | "rueckmeldungen"
   // Gruppe "Organisatorisch" (siehe ORGANISATORISCH): nicht frei sortierbar,
   // immer ganz unten und eingeklappt.
@@ -133,12 +133,11 @@ export const MENUE_GRUPPEN: { id: MenueGruppeId; label: string; reiter: HauptRei
  * Unauffaelligkeit, um die es geht. Jeder Eintrag nennt das Recht, ohne das
  * er nicht erscheint (nur Ausblenden -- verbindlich prueft der Service).
  */
-export type OrganisatorischRecht = "formulare" | "aufgabenRegeln" | "rueckmeldungen";
+export type OrganisatorischRecht = "formulare" | "aufgabenRegeln";
 
 export const ORGANISATORISCH: (UnterpunktEintrag & { recht: OrganisatorischRecht; beschreibung: string })[] = [
   { wert: "formulare", label: "Formulare", icon: IDokument, recht: "formulare", beschreibung: "Formulare für Protokolle und Tagesberichte bauen." },
   { wert: "aufgabenregeln", label: "Aufgabenregeln", icon: IRegel, recht: "aufgabenRegeln", beschreibung: "Aufgaben, die hecaso von selbst anlegt: zum Beispiel einen Monat vor dem Auszug für Bezugsbetreuung und Leitung." },
-  { wert: "rueckmeldungen", label: "Rückmeldungen", icon: IRueckmeldungen, recht: "rueckmeldungen", beschreibung: "Ideen und Fehler aus dem Team prüfen und freigeben." },
 ];
 
 /** In welcher Gruppe ein Hauptpunkt steht; Einstellungen: keine. */
