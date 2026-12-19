@@ -10,6 +10,7 @@ import { Standorte } from "../Standorte";
 import { TypenUndListen } from "../TypenUndListen";
 import { AccountTypenVerwaltung } from "../organigramm/AccountTypen";
 import { AnzeigenAlsVerwaltung } from "../organigramm/AnzeigenAls";
+import { Rueckmeldungen } from "../Rueckmeldungen";
 import {
   ChatLoeschfrist,
   DunkleGrundfarbe,
@@ -55,6 +56,8 @@ export function AdminKonsole({
   rechte,
   lage,
   hinweise,
+  neueRueckmeldungen,
+  onRueckmeldungenGeaendert,
   oeffneStandortId,
   onZurueck,
   onOrganigramm,
@@ -65,6 +68,9 @@ export function AdminKonsole({
   rechte: AdminRechte;
   lage: AdminLage;
   hinweise: AdminHinweis[];
+  neueRueckmeldungen: number;
+  /** Zahl der neuen Rueckmeldungen am Menuepunkt nachziehen (Shell.tsx). */
+  onRueckmeldungenGeaendert: () => void;
   /** Einrichtungen: gleich diesen Steckbrief oeffnen (Sprung aus der Befehlspalette). */
   oeffneStandortId?: string;
   onZurueck: () => void;
@@ -132,7 +138,14 @@ export function AdminKonsole({
           {bereiche
             .filter((b) => b.gruppe === null)
             .map((b) => (
-              <MenuePunkt key={b.wert} b={b} aktiv={b.wert === aktuell.wert} onWaehle={waehle} anzahl={hinweise.length} />
+              <MenuePunkt
+                key={b.wert}
+                b={b}
+                aktiv={b.wert === aktuell.wert}
+                onWaehle={waehle}
+                anzahl={b.wert === "uebersicht" ? hinweise.length : neueRueckmeldungen}
+                wort={b.wert === "uebersicht" ? "zu erledigen" : "neu"}
+              />
             ))}
           {ADMIN_GRUPPEN.map((g) => {
             const inGruppe = bereiche.filter((b) => b.gruppe === g);
@@ -161,7 +174,7 @@ export function AdminKonsole({
               <h2>{aktuell.label}</h2>
               <p className="zv-sub">{aktuell.beschreibung}</p>
             </div>
-            {aktuell.wert !== "uebersicht" && aktuell.wert !== "anzeigen-als" && (
+            {aktuell.wert !== "uebersicht" && aktuell.wert !== "anzeigen-als" && aktuell.wert !== "rueckmeldungen-eingang" && (
               <span className="zv-einstellungen-geltung zv-einstellungen-geltung-traeger">
                 <ITraeger />
                 Gilt für alle Mitarbeitenden{mandant ? ` von ${mandant.name}` : ""}
@@ -171,6 +184,9 @@ export function AdminKonsole({
 
           {aktuell.wert === "uebersicht" && (
             <Uebersicht bereiche={bereiche} mandant={mandant} lage={lage} hinweise={hinweise} onWaehle={waehle} onHinweis={hinweisOeffnen} />
+          )}
+          {aktuell.wert === "rueckmeldungen-eingang" && (
+            <Rueckmeldungen mandant={mandant} onGeaendert={onRueckmeldungenGeaendert} ohneKopf />
           )}
           {aktuell.wert === "erscheinungsbild" && mandant && (
             <div className="zv-einstellungen-raster">
@@ -234,11 +250,13 @@ function MenuePunkt({
   aktiv,
   onWaehle,
   anzahl = 0,
+  wort = "zu erledigen",
 }: {
   b: AdminBereichEintrag;
   aktiv: boolean;
   onWaehle: (b: AdminBereich) => void;
   anzahl?: number;
+  wort?: string;
 }) {
   const Icon = b.icon;
   return (
@@ -246,7 +264,7 @@ function MenuePunkt({
       <Icon />
       <span>{b.label}</span>
       {anzahl > 0 && (
-        <span className="zv-nav-badge" aria-label={`${anzahl} zu erledigen`}>
+        <span className="zv-nav-badge" aria-label={`${anzahl} ${wort}`}>
           {anzahl}
         </span>
       )}

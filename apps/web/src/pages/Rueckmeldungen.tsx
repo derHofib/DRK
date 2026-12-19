@@ -115,7 +115,16 @@ function gruppenRang(schluessel: string, g: Gruppierung): number | string {
  * alles entschieden war). Gefiltert wird im Client -- es sind wenige
  * Dutzend Eintraege, und die Gruppierung braucht ohnehin die ganze Liste.
  */
-export function Rueckmeldungen({ mandant, onGeaendert }: { mandant: MandantDto | null; onGeaendert: () => void }) {
+export function Rueckmeldungen({
+  mandant,
+  onGeaendert,
+  ohneKopf = false,
+}: {
+  mandant: MandantDto | null;
+  onGeaendert: () => void;
+  /** In der Admin-Konsole steht der Titel schon im Kopf des Bereichs. */
+  ohneKopf?: boolean;
+}) {
   const [liste, setListe] = useState<RueckmeldungListeDto[] | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [offenId, setOffenId] = useState<string | null>(null);
@@ -177,14 +186,16 @@ export function Rueckmeldungen({ mandant, onGeaendert }: { mandant: MandantDto |
 
   return (
     <div>
-      <div className="zv-seiten-kopf">
-        <h2>Rückmeldungen</h2>
-      </div>
+      {!ohneKopf && (
+        <div className="zv-seiten-kopf">
+          <h2>Rückmeldungen</h2>
+        </div>
+      )}
 
       {mandant && !mandant.rueckmeldungWeitergabe && (
         <div className="zv-hinweis zv-hinweis-info">
           Die Weitergabe an den Hersteller ist ausgeschaltet: auch freigegebene Rückmeldungen bleiben bei Ihnen. Sie
-          schalten sie in den Einstellungen ein.
+          schalten sie in der Admin-Konsole unter „Rückmeldungen an Hersteller“ ein.
         </div>
       )}
       {fehler && (

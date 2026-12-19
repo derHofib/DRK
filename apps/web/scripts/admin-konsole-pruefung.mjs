@@ -3,9 +3,10 @@
  *
  *   1 Leitung: Menuepunkt "Admin-Konsole" in der Seitenleiste; die
  *     Einstellungen zeigen nur noch "Mein Konto" plus Hinweis mit Sprung;
- *     unter "Organisatorisch" stehen nur Formulare, Aufgabenregeln,
- *     Rueckmeldungen (Einrichtungen und Typen & Listen sind umgezogen).
- *   2 Die Konsole ersetzt die Seitenleiste, hat alle 12 Bereiche (Leitung =
+ *     unter "Organisatorisch" stehen nur Formulare und Aufgabenregeln
+ *     (Einrichtungen, Typen & Listen und seit 19.12.2026 Rueckmeldungen
+ *     sind umgezogen).
+ *   2 Die Konsole ersetzt die Seitenleiste, hat alle 13 Bereiche (Leitung =
  *     Vollzugriff) und eine Kachel je Bereich; die Zahl am Menuepunkt ist
  *     die Zahl der Hinweise unter "Zu erledigen".
  *   3 Jeder Bereich oeffnet mit seiner Ueberschrift, ohne Ueberlauf.
@@ -34,6 +35,7 @@ if (!slug || !leitungEmail || !betreuerEmail || !passwort) {
 const BASIS = process.env.BASIS_URL ?? "http://localhost:5173";
 const BEREICHE = [
   "Übersicht",
+  "Rückmeldungen",
   "Erscheinungsbild",
   "Angaben für Dokumente",
   "Einrichtungen",
@@ -46,7 +48,7 @@ const BEREICHE = [
   "Stunden & Arbeitszeit",
   "Kassenbuch & DATEV",
 ];
-const ERWARTETE_MESSUNGEN = 14 + BEREICHE.length * 2 + 3 + 8;
+const ERWARTETE_MESSUNGEN = 14 + BEREICHE.length * 2 + 3 + 9;
 const browser = await chromium.launch(process.env.CHROMIUM_PFAD ? { executablePath: process.env.CHROMIUM_PFAD } : {});
 const fehler = [];
 let messungen = 0;
@@ -100,8 +102,8 @@ if ((await lasche.getAttribute("aria-expanded")) === "false") await lasche.click
 await page.waitForSelector("#zv-organisatorisch");
 const org = await page.$$eval("#zv-organisatorisch button", (b) => b.map((x) => x.textContent.trim()));
 pruefe(
-  !org.some((o) => o.startsWith("Einrichtungen") || o.startsWith("Typen")) && org.some((o) => o.startsWith("Formulare")) && org.some((o) => o.startsWith("Aufgabenregeln")),
-  `Organisatorisch ohne Einrichtungen/Typen, mit Formulare/Aufgabenregeln (${org.join(", ")})`
+  !org.some((o) => o.startsWith("Einrichtungen") || o.startsWith("Typen") || o.startsWith("Rückmeldungen")) && org.some((o) => o.startsWith("Formulare")) && org.some((o) => o.startsWith("Aufgabenregeln")),
+  `Organisatorisch ohne Einrichtungen/Typen/Rückmeldungen, mit Formulare/Aufgabenregeln (${org.join(", ")})`
 );
 
 // ---- 2 Konsole ------------------------------------------------------------
@@ -114,7 +116,8 @@ const punkte = await page.$$eval(".zv-konsole .zv-einstellungen-menue button", (
 pruefe(BEREICHE.every((b) => punkte.includes(b)) && punkte.length === BEREICHE.length, `alle ${BEREICHE.length} Bereiche im Menü (${punkte.length}: ${punkte.join(", ")})`);
 pruefe((await kopfText(page)) === "Übersicht", "startet mit der Übersicht");
 const kacheln = await page.$$(".zv-konsole-kachel");
-pruefe(kacheln.length === BEREICHE.length - 1, `eine Kachel je Bereich (${kacheln.length})`);
+// Übersicht und Rückmeldungen stehen über den Gruppen und haben keine Kachel.
+pruefe(kacheln.length === BEREICHE.length - 2, `eine Kachel je Bereich in den Gruppen (${kacheln.length})`);
 const hinweise = await page.$$(".zv-konsole-hinweise li");
 pruefe(String(hinweise.length) === badgeText || (hinweise.length === 0 && badgeText === "0"), `Zahl am Menüpunkt = Hinweise (${badgeText} / ${hinweise.length})`);
 await bild(page, "konsole-uebersicht-classic-hell");
@@ -197,6 +200,14 @@ for (const [breite, schema, design] of [
   pruefe(ue === 0, `kein Überlauf, Übersicht, ${breite} px ${schema} ${design} (${ue})`);
   if (breite === 390) {
     await bild(p, "konsole-handy-liste-hell");
+    // Knopf "Rückmeldungen" in der Handy-Kopfzeile führt in den Bereich der Konsole.
+    await p.click('.zv-konsole-kopf button:has-text("Zurück zu hecaso")');
+    await p.click('.zv-topbar button[title="Rückmeldungen"]');
+    await p.waitForSelector(".zv-konsole");
+    await p.waitForTimeout(500);
+    pruefe((await kopfText(p)) === "Rückmeldungen", "Handy: Rückmeldungen-Knopf öffnet die Konsole dort");
+    await bild(p, "konsole-handy-rueckmeldungen-hell");
+    await p.click('.zv-konsole .zv-einstellungen-zurueck');
     await p.click('.zv-konsole .zv-einstellungen-menue button:has-text("Löschfristen")');
     await p.waitForTimeout(400);
     const menueSichtbar = await p.$eval(".zv-konsole .zv-einstellungen-menue", (m) => getComputedStyle(m).display !== "none");
