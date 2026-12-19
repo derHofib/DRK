@@ -6,6 +6,7 @@ import { Modal } from "../../components/Modal";
 import { IAbbrechen, IFehler, INeu, ISpeichern, IVerschieben } from "../../components/icons";
 import { type ZielOption, positionsStatus } from "./baum";
 import { GeschwisterButtons, type GeschwisterInfo } from "./KnotenBox";
+import { NeuePositionDialog } from "./NeuePositionDialog";
 
 /**
  * Seitenpanel-Inhalt fuer eine Organisationseinheit: Stammdaten, die darin
@@ -77,29 +78,6 @@ export function EinheitPanel({
       onAktualisiert();
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Einheit konnte nicht angelegt werden.");
-    } finally {
-      setWirdGespeichert(false);
-    }
-  }
-
-  async function positionAnlegen(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setFehler(null);
-    setWirdGespeichert(true);
-    try {
-      const sollBesetzung = Number(form.get("sollBesetzung") ?? 1);
-      await api.organigrammPositionAnlegen({
-        orgUnitId: einheit.id,
-        titel: String(form.get("titel") ?? "").trim(),
-        typ: form.get("typ") as "linie" | "stabsstelle",
-        accountTypId: String(form.get("accountTypId") ?? ""),
-        sollBesetzung: Number.isFinite(sollBesetzung) && sollBesetzung > 0 ? sollBesetzung : undefined,
-      });
-      setNeuePositionOffen(false);
-      onAktualisiert();
-    } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Position konnte nicht angelegt werden.");
     } finally {
       setWirdGespeichert(false);
     }
@@ -177,42 +155,12 @@ export function EinheitPanel({
       )}
 
       {neuePositionOffen && (
-        <Modal titel="Position anlegen" onClose={() => setNeuePositionOffen(false)}>
-          <form onSubmit={positionAnlegen}>
-            <div className="zv-field">
-              <label htmlFor="position-titel">Titel</label>
-              <input id="position-titel" name="titel" required autoFocus />
-            </div>
-            <div className="zv-field">
-              <label htmlFor="position-typ">Typ</label>
-              <select id="position-typ" name="typ" defaultValue="linie">
-                <option value="linie">Linie</option>
-                <option value="stabsstelle">Stabsstelle</option>
-              </select>
-            </div>
-            <div className="zv-field">
-              <label htmlFor="position-account-typ">Account-Typ</label>
-              <select id="position-account-typ" name="accountTypId" required defaultValue="">
-                <option value="" disabled>
-                  Bitte wählen…
-                </option>
-                {accountTypen.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="zv-field">
-              <label htmlFor="position-soll">Soll-Besetzung</label>
-              <input id="position-soll" name="sollBesetzung" type="number" min={1} defaultValue={1} />
-            </div>
-            <button className="zv-btn zv-btn-block" type="submit" disabled={wirdGespeichert} style={{ marginTop: 16 }}>
-              <ISpeichern />
-              {wirdGespeichert ? "Speichert…" : "Anlegen"}
-            </button>
-          </form>
-        </Modal>
+        <NeuePositionDialog
+          orgUnitId={einheit.id}
+          accountTypen={accountTypen}
+          onSchliessen={() => setNeuePositionOffen(false)}
+          onAngelegt={onAktualisiert}
+        />
       )}
 
       {verschiebenOffen && (

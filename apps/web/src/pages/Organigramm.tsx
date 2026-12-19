@@ -1,18 +1,26 @@
-import { DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, DragEvent, PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   AccountTypDto,
   BenutzerListEintragDto,
+  OrganigrammAnordnung,
+  OrganigrammAnsichtDto,
+  OrganigrammKachelFeld,
   OrgUnitDto,
   PositionDto,
 } from "@zimmerakte/shared";
-import { ORG_UNIT_TYP_LABEL } from "@zimmerakte/shared";
+import { ORG_UNIT_TYP_LABEL, ORGANIGRAMM_KACHEL_FELDER, ORGANIGRAMM_STANDARD_FELDER } from "@zimmerakte/shared";
+import { Modal } from "../components/Modal";
 import { api } from "../api/client";
 import { Leerzustand } from "../components/Leerzustand";
 import { Seitenpanel } from "../components/Seitenpanel";
 import {
   IAccountTypen,
+  IAnpassen,
   IAnzeigenAls,
+  IBestaetigen,
   IFehler,
+  IRaster,
+  IZuruecksetzen,
   ILeerOrganigramm,
   IOrganigramm,
   IStandort,
@@ -22,10 +30,21 @@ import {
 } from "../components/icons";
 import { FilterMehrfachAuswahl, FilterPille } from "../components/Filterleiste";
 import {
+  BOX_BREITE,
+  HALBE_SPALTE,
+  type KartenPlatz,
   type Knoten,
-  SPALTEN_SCHRITT,
   alleKnoten,
+  anordnungAusPlaetzen,
   baueBaum,
+  belegungAus,
+  kartenHoehe,
+  linksVon,
+  naechsteFreieSpalte,
+  naechsteZeile,
+  plaetzeBerechnen,
+  platzFrei,
+  rasterMasse,
   elternKarte,
   entferneEinheiten,
   filtereNachStandorten,
@@ -38,7 +57,8 @@ import {
   zielOptionen,
 } from "./organigramm/baum";
 import { TabellenAnsicht } from "./organigramm/TabellenAnsicht";
-import { KnotenBox, Verbindungen } from "./organigramm/KnotenBox";
+import { KnotenBox, type PersonAngaben, Verbindungen } from "./organigramm/KnotenBox";
+import { NeuePositionDialog } from "./organigramm/NeuePositionDialog";
 import { EinheitPanel } from "./organigramm/EinheitPanel";
 import { PositionPanel } from "./organigramm/PositionPanel";
 
@@ -85,18 +105,28 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
   // "Account-Typen" und "Anzeigen als…" waren bis 18.12.2026 Ansichten hier;
   // sie stehen jetzt in Einstellungen -> Admin-Konsole.
   const [ansicht, setAnsicht] = useState<"baum" | "tabelle">("baum");
+  // Kachel-Angaben (je Person) und Anordnung (je Traeger), migrations/0115.
+  // Faellt das Laden aus, bleibt das Organigramm benutzbar wie bisher:
+  // Vorgabe-Angaben, automatisches Layout, keine Bearbeiten-Knoepfe.
+  const [darstellung, setDarstellung] = useState<OrganigrammAnsichtDto>({
+    felder: ORGANIGRAMM_STANDARD_FELDER,
+    anordnung: null,
+    darfBearbeiten: false,
+  });
   function laden() {
     return Promise.all([
       api.organigrammOrgUnits(),
       api.organigrammPositionen(),
       api.organigrammAccountTypen(),
       api.benutzerListe(),
+      api.organigrammAnsicht().catch(() => null),
     ])
-      .then(([u, p, a, b]) => {
+      .then(([u, p, a, b, d]) => {
         setOrgUnits(u);
         setPositionen(p);
         setAccountTypen(a);
         setBenutzerListe(b);
+        if (d) setDarstellung(d);
       })
       .catch((err) => setFehler(err instanceof Error ? err.message : "Organigramm konnte nicht geladen werden."))
       .finally(() => setGeladen(true));
@@ -142,25 +172,71 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
     () => standortFilter.filter((id) => einrichtungen.some((u) => u.id === id)),
     [standortFilter, einrichtungen]
   );
-  const gefiltert = standortFilterGueltig.length > 0;
+  // Anordnen-Modus: ein Entwurf der Anordnung, gespeichert erst mit
+  // "Fertig". zuruecksetzen merkt sich "Automatisch anordnen", damit
+  // "Fertig" dann die gespeicherte Anordnung loescht, statt das automatische
+  // Layout als feste Anordnung zu speichern (sonst wuerden neue Positionen
+  // nie mehr automatisch einsortiert).
+  const [entwurf, setEntwurf] = useState<{ plaetze: OrganigrammAnordnung; zuruecksetzen: boolean } | null>(null);
+  const anordnen = entwurf !== null;
+  // Beim Anordnen ist der Baum immer voll ausgeklappt und ungefiltert: eine
+  // verborgene Karte haette einen Platz, den man nicht sieht -- und koennte
+  // ihn beim Speichern verlieren oder einen scheinbar freien Platz blockieren.
+  const gefiltert = !anordnen && standortFilterGueltig.length > 0;
   const wurzelAnzeige = useMemo(() => {
-    const basis = gefiltert ? wurzelVoll : wurzelSichtbar;
+    const basis = gefiltert || anordnen ? wurzelVoll : wurzelSichtbar;
     if (!basis) return null;
     const struktur = wendeLeitungsStruktur(basis);
     const auswahl = gefiltert ? filtereNachStandorten(struktur, new Set(standortFilterGueltig), orgUnits) : struktur;
     return auswahl ? entferneEinheiten(auswahl) : null;
-  }, [gefiltert, wurzelVoll, wurzelSichtbar, standortFilterGueltig, orgUnits]);
+  }, [gefiltert, anordnen, wurzelVoll, wurzelSichtbar, standortFilterGueltig, orgUnits]);
 
-  const { breite, hoehe, yJeTiefe, knoten } = useMemo(() => {
-    if (!wurzelAnzeige) return { breite: 0, hoehe: 0, yJeTiefe: [] as number[], knoten: [] as Knoten[] };
-    const { breiteSpalten, yJeTiefe, gesamtHoehe } = layout(wurzelAnzeige);
-    return {
-      breite: Math.max(breiteSpalten, 1) * SPALTEN_SCHRITT,
-      hoehe: gesamtHoehe,
-      yJeTiefe,
-      knoten: alleKnoten(wurzelAnzeige),
-    };
+  const felder = useMemo(() => new Set<OrganigrammKachelFeld>(darstellung.felder), [darstellung.felder]);
+  const karte = useMemo(() => kartenHoehe(felder), [felder]);
+
+  const knoten = useMemo(() => {
+    if (!wurzelAnzeige) return [] as Knoten[];
+    layout(wurzelAnzeige);
+    return alleKnoten(wurzelAnzeige);
   }, [wurzelAnzeige]);
+
+  const plaetze = useMemo(
+    () => plaetzeBerechnen(knoten, entwurf ? entwurf.plaetze : darstellung.anordnung),
+    [knoten, entwurf, darstellung.anordnung]
+  );
+
+  // Gezogene Karte im Anordnen-Modus: wo sie gerade unter dem Zeiger haengt
+  // (Pixelversatz) und auf welchem Rasterplatz sie landen wuerde.
+  const [zug, setZug] = useState<{
+    schluessel: string;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    ziel: KartenPlatz;
+    frei: boolean;
+  } | null>(null);
+
+  // Beim Anordnen Platz zum Ziehen ins Leere: zwei freie Zeilen unten, drei
+  // freie Kachelbreiten rechts.
+  const { breite, hoehe, yJeZeile, zeilenHoehe } = useMemo(
+    () => rasterMasse(knoten, plaetze, karte, anordnen ? { zeilen: 2, spalten: 6 } : { zeilen: 0, spalten: 0 }),
+    [knoten, plaetze, karte, anordnen]
+  );
+
+  const orte = useMemo(() => {
+    const m = new Map<string, { links: number; oben: number }>();
+    for (const k of knoten) {
+      const p = plaetze.get(k.schluessel);
+      if (p) m.set(k.schluessel, { links: linksVon(p.spalte), oben: yJeZeile[p.zeile] ?? 0 });
+    }
+    return m;
+  }, [knoten, plaetze, yJeZeile]);
+
+  const personen = useMemo(
+    () => new Map<string, PersonAngaben>(benutzerListe.map((b) => [b.id, { email: b.email, bildVersion: b.bildVersion, farbIndex: b.farbIndex }])),
+    [benutzerListe]
+  );
 
   const alleKnotenVoll = useMemo(() => (wurzelVoll ? alleKnoten(wurzelVoll) : []), [wurzelVoll]);
   const elternMap = useMemo(() => (wurzelVoll ? elternKarte(wurzelVoll) : new Map<string, Knoten>()), [wurzelVoll]);
@@ -299,6 +375,133 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
       return neu;
     });
   }
+
+  // --- Anordnen im Raster (Wunsch Dennis, 19.12.2026) -------------------
+  // Startpunkt ist, was gerade zu sehen ist: das automatische Layout oder die
+  // gespeicherte Anordnung, jeweils auf ganze halbe Spalten gebracht.
+  function anordnenStarten() {
+    const voll = wurzelVoll ? wendeLeitungsStruktur(wurzelVoll) : null;
+    if (!voll) return;
+    const wurzel = entferneEinheiten(voll);
+    layout(wurzel);
+    const alle = alleKnoten(wurzel);
+    setAusgewaehlterSchluessel(null);
+    setEntwurf({ plaetze: anordnungAusPlaetzen(alle, plaetzeBerechnen(alle, darstellung.anordnung)), zuruecksetzen: false });
+  }
+
+  function automatischAnordnen() {
+    setEntwurf({ plaetze: anordnungAusPlaetzen(knoten, plaetzeBerechnen(knoten, null)), zuruecksetzen: true });
+  }
+
+  const [anordnungSpeichert, setAnordnungSpeichert] = useState(false);
+  async function anordnenFertig() {
+    if (!entwurf) return;
+    setAnordnungSpeichert(true);
+    try {
+      // Nur Plaetze sichtbarer Karten -- tote Schluessel geloeschter
+      // Positionen fallen damit beim Speichern heraus (migrations/0115).
+      const plaetzeJetzt: OrganigrammAnordnung = {};
+      for (const k of knoten) {
+        const p = entwurf.plaetze[k.schluessel];
+        if (p) plaetzeJetzt[k.schluessel] = p;
+      }
+      const neu = entwurf.zuruecksetzen
+        ? await api.organigrammAnordnungZuruecksetzen()
+        : await api.organigrammAnordnungSpeichern(plaetzeJetzt);
+      setDarstellung(neu);
+      setEntwurf(null);
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Anordnung konnte nicht gespeichert werden.");
+    } finally {
+      setAnordnungSpeichert(false);
+    }
+  }
+
+  function platzSetzen(schluessel: string, ziel: KartenPlatz) {
+    setEntwurf((alt) => (alt ? { plaetze: { ...alt.plaetze, [schluessel]: ziel }, zuruecksetzen: false } : alt));
+  }
+
+  function zielBeiZug(schluessel: string, dx: number, dy: number): { ziel: KartenPlatz; frei: boolean } {
+    const start = plaetze.get(schluessel)!;
+    const spalte = Math.max(0, Math.round(start.spalte + dx / HALBE_SPALTE));
+    const zeile = naechsteZeile((yJeZeile[start.zeile] ?? 0) + dy, yJeZeile);
+    const ziel = { spalte, zeile };
+    return { ziel, frei: entwurf ? platzFrei(entwurf.plaetze, schluessel, ziel) : false };
+  }
+
+  function zugBeginnen(e: ReactPointerEvent<HTMLDivElement>, schluessel: string) {
+    if (e.button !== 0) return;
+    const start = plaetze.get(schluessel);
+    if (!start) return;
+    e.preventDefault();
+    setZug({ schluessel, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0, ziel: start, frei: true });
+  }
+
+  // Fenster-Listener statt Handler an der Karte: der Zeiger verlaesst die
+  // Karte beim Ziehen staendig (sie folgt ihm nur mit Verzoegerung eines
+  // Bildaufbaus), und ein Loslassen ausserhalb muss trotzdem ankommen.
+  const zugRef = useRef(zug);
+  zugRef.current = zug;
+  useEffect(() => {
+    if (!zug) return;
+    function bewegen(e: PointerEvent) {
+      const z = zugRef.current;
+      if (!z) return;
+      const dx = (e.clientX - z.startX) / zoomRef.current;
+      const dy = (e.clientY - z.startY) / zoomRef.current;
+      setZug({ ...z, dx, dy, ...zielBeiZug(z.schluessel, dx, dy) });
+    }
+    function loslassen() {
+      const z = zugRef.current;
+      setZug(null);
+      if (z && z.frei && (Math.abs(z.dx) > 3 || Math.abs(z.dy) > 3)) platzSetzen(z.schluessel, z.ziel);
+    }
+    window.addEventListener("pointermove", bewegen);
+    window.addEventListener("pointerup", loslassen);
+    window.addEventListener("pointercancel", loslassen);
+    return () => {
+      window.removeEventListener("pointermove", bewegen);
+      window.removeEventListener("pointerup", loslassen);
+      window.removeEventListener("pointercancel", loslassen);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zug !== null]);
+
+  /** Pfeiltasten: zur naechsten freien Stelle in der Richtung, nie auf eine andere Karte. */
+  function pfeilVerschieben(schluessel: string, richtung: "links" | "rechts" | "hoch" | "runter") {
+    if (!entwurf) return;
+    const p = entwurf.plaetze[schluessel] ?? plaetze.get(schluessel);
+    if (!p) return;
+    const belegt = belegungAus(entwurf.plaetze, schluessel);
+    const frei = (spalte: number, zeile: number) => (belegt.get(zeile) ?? []).every((s) => Math.abs(s - spalte) >= 2);
+    if (richtung === "links" || richtung === "rechts") {
+      const schritt = richtung === "links" ? -1 : 1;
+      for (let spalte = p.spalte + schritt; spalte >= 0 && spalte <= p.spalte + 200; spalte += schritt) {
+        if (frei(spalte, p.zeile)) return platzSetzen(schluessel, { spalte, zeile: p.zeile });
+      }
+      return;
+    }
+    const zeile = p.zeile + (richtung === "hoch" ? -1 : 1);
+    if (zeile < 0 || zeile >= yJeZeile.length) return;
+    platzSetzen(schluessel, { spalte: naechsteFreieSpalte(belegt, p.spalte, zeile), zeile });
+  }
+
+  // --- Kachel-Angaben ------------------------------------------------------
+  const [angabenOffen, setAngabenOffen] = useState(false);
+  async function feldUmschalten(feld: OrganigrammKachelFeld) {
+    const vorher = darstellung.felder;
+    const neu = ORGANIGRAMM_KACHEL_FELDER.map((f) => f.feld).filter((f) => (f === feld ? !vorher.includes(f) : vorher.includes(f)));
+    // Sofort zeigen, im Hintergrund speichern; scheitert es, zurueck.
+    setDarstellung((d) => ({ ...d, felder: neu }));
+    try {
+      await api.organigrammKachelFelderSpeichern(neu);
+    } catch (err) {
+      setDarstellung((d) => ({ ...d, felder: vorher }));
+      setFehler(err instanceof Error ? err.message : "Auswahl konnte nicht gespeichert werden.");
+    }
+  }
+
+  const [positionDarunter, setPositionDarunter] = useState<PositionDto | null>(null);
 
   // Zoom/Fit-to-view (Live-Rueckmeldung: Standardansicht immer vollstaendig
   // sichtbar). leinwandAussenRef misst die tatsaechlich verfuegbare Flaeche
@@ -520,6 +723,15 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
             <Leerzustand icon={ILeerOrganigramm}>Für diesen Standort ist im Organigramm niemand eingetragen.</Leerzustand>
           ) : wurzelSichtbar ? (
             <>
+              {anordnen && (
+                <div className="zv-hinweis zv-organigramm-anordnen-hinweis" role="status">
+                  <IRaster />
+                  <span>
+                    Ziehen Sie die Kacheln auf einen freien Platz im Raster. Mit der Tastatur: Kachel anwählen, dann
+                    Pfeiltasten. Die Anordnung gilt für alle, die das Organigramm sehen.
+                  </span>
+                </div>
+              )}
               <div className="zv-organigramm-zoom-leiste">
                 <button className="zv-icon-btn" type="button" onClick={() => zoomAendern(-0.1)} aria-label="Verkleinern" title="Verkleinern">
                   <IVerkleinern />
@@ -531,19 +743,84 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
                 <button className="zv-btn zv-btn-still zv-btn-klein" type="button" onClick={einpassen}>
                   Einpassen
                 </button>
+                <span className="zv-organigramm-leiste-luecke" />
+                {anordnen ? (
+                  <>
+                    <button className="zv-btn zv-btn-still zv-btn-klein" type="button" onClick={automatischAnordnen}>
+                      <IZuruecksetzen />
+                      Automatisch anordnen
+                    </button>
+                    <button className="zv-btn zv-btn-still zv-btn-klein" type="button" onClick={() => setEntwurf(null)}>
+                      Abbrechen
+                    </button>
+                    <button className="zv-btn zv-btn-klein" type="button" onClick={anordnenFertig} disabled={anordnungSpeichert}>
+                      <IBestaetigen />
+                      {anordnungSpeichert ? "Speichert…" : "Fertig"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button className="zv-btn zv-btn-sekundaer zv-btn-klein" type="button" onClick={() => setAngabenOffen(true)}>
+                      <IAnpassen />
+                      Kachel-Angaben
+                    </button>
+                    {darstellung.darfBearbeiten && (
+                      <button className="zv-btn zv-btn-sekundaer zv-btn-klein" type="button" onClick={anordnenStarten}>
+                        <IRaster />
+                        Anordnen
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
               <div className="zv-organigramm-scroll" ref={leinwandAussenRef}>
                 <div style={{ width: breite * zoom, height: hoehe * zoom }}>
                   <div
-                    className="zv-organigramm-leinwand"
-                    style={{ width: breite, height: hoehe, transform: `scale(${zoom})` }}
+                    className={`zv-organigramm-leinwand${anordnen ? " zv-organigramm-leinwand-raster" : ""}`}
+                    style={
+                      {
+                        width: breite,
+                        height: hoehe,
+                        transform: `scale(${zoom})`,
+                        "--zv-organigramm-raster": `${HALBE_SPALTE}px`,
+                        "--zv-organigramm-box-breite": `${BOX_BREITE}px`,
+                      } as CSSProperties
+                    }
                   >
-                    <Verbindungen knoten={knoten} yJeTiefe={yJeTiefe} />
-                    {knoten.map((k) => (
+                    {anordnen &&
+                      yJeZeile.map((y, z) => (
+                        <div
+                          key={z}
+                          className="zv-organigramm-rasterzeile"
+                          style={{ top: y, height: zeilenHoehe[z] }}
+                          aria-hidden="true"
+                        />
+                      ))}
+                    <Verbindungen knoten={knoten} orte={orte} karte={karte} />
+                    {zug && (
+                      <div
+                        className={`zv-organigramm-zielplatz${zug.frei ? "" : " zv-organigramm-zielplatz-belegt"}`}
+                        style={{
+                          left: linksVon(zug.ziel.spalte),
+                          top: yJeZeile[zug.ziel.zeile] ?? 0,
+                          height: zeilenHoehe[zug.ziel.zeile] ?? karte,
+                        }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {knoten.map((k) => {
+                      const ort = orte.get(k.schluessel) ?? { links: 0, oben: 0 };
+                      const zieht = zug?.schluessel === k.schluessel;
+                      return (
                       <KnotenBox
                         key={k.schluessel}
                         knoten={k}
-                        yJeTiefe={yJeTiefe}
+                        links={ort.links + (zieht ? zug.dx : 0)}
+                        oben={ort.oben + (zieht ? zug.dy : 0)}
+                        karte={karte}
+                        felder={felder}
+                        personen={personen}
+                        orgUnitNamen={orgUnitNamen}
                         accountTypNamen={accountTypNamen}
                         ausgewaehlt={k.schluessel === ausgewaehlterSchluessel}
                         onOeffnen={() => setAusgewaehlterSchluessel(k.schluessel)}
@@ -558,13 +835,61 @@ export function Organigramm({ onAdminKonsoleOeffnen }: { onAdminKonsoleOeffnen?:
                         onKollabierenUmschalten={
                           !gefiltert && (k.kinder.length > 0 || k.versteckteNachkommen) ? () => kollabierenUmschalten(k.schluessel) : null
                         }
+                        onPositionDarunter={
+                          darstellung.darfBearbeiten && k.position ? () => setPositionDarunter(k.position!) : null
+                        }
+                        anordnen={
+                          anordnen
+                            ? {
+                                zieht,
+                                onPointerDown: (e) => zugBeginnen(e, k.schluessel),
+                                onPfeil: (richtung) => pfeilVerschieben(k.schluessel, richtung),
+                              }
+                            : null
+                        }
                       />
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
             </>
           ) : null}
+
+          {angabenOffen && (
+            <Modal titel="Kachel-Angaben" onClose={() => setAngabenOffen(false)}>
+              <p className="zv-sub">
+                Was jede Kachel zeigt. Der Titel der Position steht immer da. Die Auswahl gilt nur für Sie und wird
+                sofort übernommen.
+              </p>
+              <ul className="zv-organigramm-angaben" role="group" aria-label="Angaben auf der Kachel">
+                {ORGANIGRAMM_KACHEL_FELDER.map((f) => (
+                  <li key={f.feld}>
+                    <label className="zv-organigramm-angabe">
+                      <input type="checkbox" checked={felder.has(f.feld)} onChange={() => feldUmschalten(f.feld)} />
+                      <span>
+                        <strong>{f.label}</strong>
+                        <span className="zv-sub-inline">{f.hinweis}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button className="zv-btn zv-btn-block" type="button" onClick={() => setAngabenOffen(false)} style={{ marginTop: 16 }}>
+                Schließen
+              </button>
+            </Modal>
+          )}
+
+          {positionDarunter && (
+            <NeuePositionDialog
+              orgUnitId={positionDarunter.orgUnitId}
+              unter={{ id: positionDarunter.id, titel: positionDarunter.titel }}
+              accountTypen={accountTypen}
+              onSchliessen={() => setPositionDarunter(null)}
+              onAngelegt={laden}
+            />
+          )}
 
           <Seitenpanel offen={ausgewaehlterKnoten !== null} onSchliessen={() => setAusgewaehlterSchluessel(null)}>
             {ausgewaehlterKnoten?.art === "einheit" && ausgewaehlterKnoten.einheit && (
