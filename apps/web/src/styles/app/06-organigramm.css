@@ -381,3 +381,174 @@
   outline: none;
   box-shadow: var(--zv-shadow-2);
 }
+
+/* ------------------------------------------------------------------
+   Organigramm anpassen (Wunsch Dennis, 19.12.2026, migrations/0115):
+   Kachel-Angaben, Anordnen im Raster, "Position darunter".
+   ------------------------------------------------------------------ */
+.zv-organigramm-zoom-leiste {
+  flex-wrap: wrap;
+}
+
+.zv-organigramm-leiste-luecke {
+  flex: 1;
+}
+
+/* Traeger aller Karten EINER Position (gestapelte Platzkarten) plus des
+   Knopfs darunter. Der Knopf steht bewusst ausserhalb der Karte: die Karte
+   schneidet ab (overflow: hidden), der Knopf sitzt halb auf ihrem unteren
+   Rand -- genau dort, wo die Linie zu den Unterstellten beginnt. */
+.zv-organigramm-platz {
+  position: absolute;
+}
+
+.zv-organigramm-platz-anordnen {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.zv-organigramm-platz-zieht {
+  z-index: 3;
+  cursor: grabbing;
+}
+
+.zv-organigramm-platz-zieht .zv-organigramm-knoten {
+  box-shadow: var(--zv-shadow-2);
+}
+
+.zv-organigramm-knoten-anordnen {
+  cursor: inherit;
+}
+
+.zv-organigramm-darunter {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--zv-space-3) * -1);
+  transform: translateX(-50%);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--zv-space-5);
+  height: var(--zv-space-5);
+  padding: 0;
+  border: 1px solid var(--zv-border-strong);
+  border-radius: var(--zv-radius-pill);
+  background: var(--zv-surface);
+  color: var(--zv-text-muted);
+  cursor: pointer;
+}
+
+.zv-organigramm-darunter:hover,
+.zv-organigramm-darunter:focus-visible {
+  border-color: var(--zv-accent);
+  color: var(--zv-accent-strong);
+}
+
+.zv-organigramm-darunter svg {
+  width: var(--zv-space-4);
+  height: var(--zv-space-4);
+}
+
+/* Bild und Name in einer Zeile (kartenHoehe() rechnet sie als eine). */
+.zv-organigramm-knoten-person {
+  display: flex;
+  align-items: center;
+  gap: var(--zv-space-2);
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.zv-organigramm-knoten-person .zv-organigramm-knoten-namen {
+  width: auto;
+  min-width: 0;
+}
+
+.zv-organigramm-knoten-bild {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--zv-space-5);
+  height: var(--zv-space-5);
+  border-radius: var(--zv-radius-pill);
+  overflow: hidden;
+  background: var(--zv-surface-2);
+  border: 2px solid light-dark(oklch(0.58 0.15 var(--zv-person-h)), oklch(0.74 0.13 var(--zv-person-h)));
+  /* Zwei Initialen muessen in 24 px passen; text-xs (12 px) sprengt den Kreis. */
+  font-size: calc(var(--zv-text-xs) * 0.75);
+  line-height: 1;
+  font-weight: var(--zv-weight-bold);
+  color: var(--zv-text);
+}
+
+.zv-organigramm-knoten-bild img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.zv-organigramm-knoten-bild-leer {
+  border-style: dashed;
+  border-color: var(--zv-border-strong);
+}
+
+/* Raster im Anordnen-Modus: senkrechte Linien je halber Kachelbreite
+   (--zv-organigramm-raster setzt Organigramm.tsx aus HALBE_SPALTE -- eine
+   Groesse aus dem Layout, kein Gestaltungswert) und je Zeile ein Band. */
+.zv-organigramm-leinwand-raster {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--zv-border) 0 1px,
+    transparent 1px var(--zv-organigramm-raster)
+  );
+}
+
+.zv-organigramm-rasterzeile {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--zv-surface-2);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.zv-organigramm-zielplatz {
+  position: absolute;
+  width: var(--zv-organigramm-box-breite);
+  border: 2px dashed var(--zv-accent);
+  border-radius: var(--zv-radius-m);
+  background: var(--zv-accent-soft);
+  pointer-events: none;
+}
+
+.zv-organigramm-zielplatz-belegt {
+  border-color: var(--zv-status-danger);
+  background: transparent;
+}
+
+.zv-organigramm-anordnen-hinweis {
+  margin-bottom: var(--zv-space-2);
+}
+
+.zv-organigramm-angaben {
+  list-style: none;
+  margin: var(--zv-space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--zv-space-2);
+}
+
+.zv-organigramm-angabe {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zv-space-2);
+  cursor: pointer;
+}
+
+.zv-organigramm-angabe > span {
+  display: flex;
+  flex-direction: column;
+}

@@ -5,7 +5,7 @@
  * Panels greifen alle auf dieselben Funktionen zu.
  */
 
-import type { OrgUnitDto, PositionDto } from "@zimmerakte/shared";
+import type { OrganigrammAnordnung, OrganigrammKachelFeld, OrgUnitDto, PositionDto } from "@zimmerakte/shared";
 import { ORG_UNIT_TYP_LABEL } from "@zimmerakte/shared";
 
 /**
@@ -397,16 +397,48 @@ export function filtereNachStandorten(wurzel: Knoten, gewaehlt: Set<string>, org
 
 export const BOX_BREITE = 212;
 export const SPALTEN_SCHRITT = BOX_BREITE + 28;
-// Hoch genug fuer eine Position mit allen vier Zeilen (Titel, Account-Typ,
-// Status-Pill, Namen) OHNE dass der Spaltenflex etwas zusammenquetschen
-// muss (siehe .zv-organigramm-knoten-sub/-namen in app.css) -- gemessen an
-// den tatsaechlich gerenderten Zeilenhoehen, nicht geschaetzt.
-export const BOX_HOEHE = 112;
+/**
+ * Das Raster fuer "Anordnen" (Wunsch Dennis, 19.12.2026) rechnet in HALBEN
+ * Spalten: nur so kann eine Leitung mittig ueber zwei Kacheln stehen, wie es
+ * das automatische Layout ohnehin tut. Eine Kachel belegt zwei halbe Spalten.
+ */
+export const HALBE_SPALTE = SPALTEN_SCHRITT / 2;
 const ZEILEN_LUECKE = 48;
 // Abstand zwischen gestapelten Platzkarten EINER Position (siehe
 // knotenHoehe() unten) -- kleiner als ZEILEN_LUECKE, weil es derselbe
 // Knoten bleibt, nur mit mehreren Mitarbeiter-Karten statt einer.
 export const PLATZKARTEN_LUECKE = 6;
+
+/**
+ * Hoehe einer Karte aus den gewaehlten Angaben (migrations/0115). Jede Zeile
+ * hat eine feste Hoehe, weil jede Zeile einzeilig abschneidet (nowrap +
+ * ellipsis in 06-organigramm.css) -- so laesst sich die Hoehe vorher
+ * rechnen, statt sie nach dem Zeichnen zu messen und das Layout ein zweites
+ * Mal zu bauen. Die Werte sind im echten Browser gemessen
+ * (scripts/organigramm-kachel-pruefung.mjs prueft scrollHeight <= clientHeight
+ * fuer jede Auswahl); mit der Vorgabe ergibt sich die bisherige Hoehe 112.
+ */
+const KARTE_RAHMEN = 22; // Polster oben/unten + Rahmen
+const KARTE_KOPF = 20;
+const KARTE_LUECKE = 3; // gap im Spaltenflex
+const ZEILE_TEXT = 19;
+// Modern hat hoehere Tags (--zv-tag-hoehe 24 statt 22): die groessere zaehlt.
+const ZEILE_PILL = 24;
+const ZEILE_BILD = 26;
+
+export function kartenHoehe(felder: ReadonlySet<OrganigrammKachelFeld>): number {
+  let hoehe = KARTE_RAHMEN + KARTE_KOPF;
+  const zeile = (h: number) => (hoehe += KARTE_LUECKE + h);
+  if (felder.has("accountTyp")) zeile(ZEILE_TEXT);
+  if (felder.has("status")) zeile(ZEILE_PILL);
+  // Bild und Name teilen sich eine Zeile (Bild links, Name daneben).
+  if (felder.has("bild")) zeile(ZEILE_BILD);
+  else if (felder.has("name")) zeile(ZEILE_TEXT);
+  if (felder.has("einheit")) zeile(ZEILE_TEXT);
+  if (felder.has("seit")) zeile(ZEILE_TEXT);
+  if (felder.has("email")) zeile(ZEILE_TEXT);
+  return hoehe;
+}
 
 /**
  * Anzahl der zu stapelnden Karten EINES Knotens: eine Organisationseinheit
@@ -422,9 +454,9 @@ export function platzkarten(k: Knoten): number {
   return Math.max(1, k.position!.besetztMit.length);
 }
 
-export function knotenHoehe(k: Knoten): number {
+export function knotenHoehe(k: Knoten, karte: number): number {
   const n = platzkarten(k);
-  return n * BOX_HOEHE + (n - 1) * PLATZKARTEN_LUECKE;
+  return n * karte + (n - 1) * PLATZKARTEN_LUECKE;
 }
 
 /**
@@ -436,23 +468,14 @@ export function knotenHoehe(k: Knoten): number {
  * Fall) -- ein vollwertiger Tidy-Tree-Algorithmus waere fuer die hier
  * erwartete Knotenzahl (zwei- bis niedrig dreistellig) unnoetiger Aufwand.
  *
- * yJeTiefe ersetzt seit der Mehrfachbesetzungs-Darstellung (eine Karte je
- * Mitarbeiter, gestapelt) das vorherige "tiefe * ZEILEN_SCHRITT": jede
- * Zeile ist jetzt so hoch wie ihr hoechster Knoten (eine Position mit drei
- * Mitarbeitern braucht mehr Platz als eine mit einem) -- ein einzelner
- * fester Zeilenabstand wuerde hohe Karten in die naechste Zeile ragen
- * lassen.
+ * Setzt nur x und tiefe; die Hoehe jeder Zeile rechnet rasterMasse(), weil
+ * eine gespeicherte Anordnung (plaetzeBerechnen()) die Zeilen anders
+ * belegen kann als die Baumtiefe.
  */
-export function layout(wurzel: Knoten): { breiteSpalten: number; tiefe: number; yJeTiefe: number[]; gesamtHoehe: number } {
+export function layout(wurzel: Knoten): void {
   let naechsteSpalte = 0;
-  let maxTiefe = 0;
-  const maxHoeheJeTiefe = new Map<number, number>();
   function besuch(knoten: Knoten, tiefe: number) {
     knoten.tiefe = tiefe;
-    if (!knoten.unsichtbar) {
-      maxTiefe = Math.max(maxTiefe, tiefe);
-      maxHoeheJeTiefe.set(tiefe, Math.max(maxHoeheJeTiefe.get(tiefe) ?? 0, knotenHoehe(knoten)));
-    }
     if (knoten.kinder.length === 0) {
       knoten.x = naechsteSpalte;
       naechsteSpalte += 1;
@@ -468,14 +491,152 @@ export function layout(wurzel: Knoten): { breiteSpalten: number; tiefe: number; 
     knoten.x = (erste + letzte) / 2;
   }
   besuch(wurzel, 0);
+}
 
-  const yJeTiefe: number[] = [];
-  let kumulativ = 0;
-  for (let t = 0; t <= maxTiefe; t++) {
-    yJeTiefe[t] = kumulativ;
-    kumulativ += (maxHoeheJeTiefe.get(t) ?? BOX_HOEHE) + ZEILEN_LUECKE;
+/** Platz einer Karte im Raster: spalte in halben Spalten, zeile als Ebene. */
+export interface KartenPlatz {
+  spalte: number;
+  zeile: number;
+}
+
+function istFrei(belegt: Map<number, number[]>, spalte: number, zeile: number): boolean {
+  return (belegt.get(zeile) ?? []).every((s) => Math.abs(s - spalte) >= 2);
+}
+
+function belege(belegt: Map<number, number[]>, spalte: number, zeile: number) {
+  const liste = belegt.get(zeile) ?? [];
+  liste.push(spalte);
+  belegt.set(zeile, liste);
+}
+
+/** Naechste freie ganze halbe Spalte in der Zeile, abwechselnd rechts und links vom Wunsch. */
+export function naechsteFreieSpalte(belegt: Map<number, number[]>, wunsch: number, zeile: number): number {
+  const start = Math.max(0, Math.round(wunsch));
+  for (let d = 0; ; d++) {
+    if (istFrei(belegt, start + d, zeile)) return start + d;
+    if (d > 0 && start - d >= 0 && istFrei(belegt, start - d, zeile)) return start - d;
   }
-  return { breiteSpalten: naechsteSpalte, tiefe: maxTiefe, yJeTiefe, gesamtHoehe: kumulativ - ZEILEN_LUECKE };
+}
+
+/**
+ * Wo jede sichtbare Karte steht. Ohne gespeicherte Anordnung genau das
+ * automatische Layout (x/tiefe aus layout(), Bruchteile erlaubt). Mit
+ * Anordnung zuerst alle gespeicherten Plaetze, dann jede Karte ohne Platz
+ * (z.B. eine gerade angelegte Position) so nah wie moeglich an ihrem
+ * automatischen Platz -- aber nie auf einer anderen Karte. Eine gespeicherte
+ * Karte, die mit einer frueheren kollidiert (kann nur nach Filter/Einklappen
+ * nicht passieren, der Server lehnt Ueberlappung ab), rutscht genauso.
+ */
+export function plaetzeBerechnen(knoten: Knoten[], anordnung: OrganigrammAnordnung | null): Map<string, KartenPlatz> {
+  const plaetze = new Map<string, KartenPlatz>();
+  if (!anordnung) {
+    for (const k of knoten) plaetze.set(k.schluessel, { spalte: k.x * 2, zeile: k.tiefe });
+    return plaetze;
+  }
+  const belegt = new Map<number, number[]>();
+  const ohnePlatz: Knoten[] = [];
+  for (const k of knoten) {
+    const p = anordnung[k.schluessel];
+    if (p && istFrei(belegt, p.spalte, p.zeile)) {
+      plaetze.set(k.schluessel, { spalte: p.spalte, zeile: p.zeile });
+      belege(belegt, p.spalte, p.zeile);
+    } else {
+      ohnePlatz.push(k);
+    }
+  }
+  for (const k of ohnePlatz) {
+    const spalte = naechsteFreieSpalte(belegt, k.x * 2, k.tiefe);
+    plaetze.set(k.schluessel, { spalte, zeile: k.tiefe });
+    belege(belegt, spalte, k.tiefe);
+  }
+  return plaetze;
+}
+
+/** Ganzzahlige Plaetze fuer den Anordnen-Modus -- Startpunkt ist, was gerade zu sehen ist. */
+export function anordnungAusPlaetzen(knoten: Knoten[], plaetze: Map<string, KartenPlatz>): OrganigrammAnordnung {
+  const belegt = new Map<number, number[]>();
+  const ergebnis: OrganigrammAnordnung = {};
+  for (const k of knoten) {
+    const p = plaetze.get(k.schluessel);
+    if (!p) continue;
+    const spalte = naechsteFreieSpalte(belegt, p.spalte, p.zeile);
+    belege(belegt, spalte, p.zeile);
+    ergebnis[k.schluessel] = { spalte, zeile: p.zeile };
+  }
+  return ergebnis;
+}
+
+export function belegungAus(anordnung: OrganigrammAnordnung, ohne?: string): Map<number, number[]> {
+  const belegt = new Map<number, number[]>();
+  for (const [schluessel, p] of Object.entries(anordnung)) if (schluessel !== ohne) belege(belegt, p.spalte, p.zeile);
+  return belegt;
+}
+
+export function platzFrei(anordnung: OrganigrammAnordnung, schluessel: string, ziel: KartenPlatz): boolean {
+  return istFrei(belegungAus(anordnung, schluessel), ziel.spalte, ziel.zeile);
+}
+
+/**
+ * Pixelmasse aus den Plaetzen. Jede Zeile ist so hoch wie ihre hoechste
+ * Karte (eine Position mit drei Mitarbeitern braucht mehr Platz als eine
+ * mit einem) -- ein fester Zeilenabstand wuerde hohe Karten in die naechste
+ * Zeile ragen lassen. Leere Zeilen (moeglich nach Anordnen, Filter oder
+ * Einklappen) behalten die Hoehe einer Karte, damit die Zeilennummern im
+ * Raster stabil bleiben. extraZeilen/extraSpalten: freie Flaeche fuer den
+ * Anordnen-Modus, damit man eine Karte auch ins Leere ziehen kann.
+ */
+export function rasterMasse(
+  knoten: Knoten[],
+  plaetze: Map<string, KartenPlatz>,
+  karte: number,
+  extra = { zeilen: 0, spalten: 0 },
+): { breite: number; hoehe: number; yJeZeile: number[]; zeilenHoehe: number[] } {
+  let maxSpalte = 0;
+  let maxZeile = 0;
+  const hoeheJeZeile = new Map<number, number>();
+  for (const k of knoten) {
+    const p = plaetze.get(k.schluessel);
+    if (!p) continue;
+    maxSpalte = Math.max(maxSpalte, p.spalte);
+    maxZeile = Math.max(maxZeile, p.zeile);
+    hoeheJeZeile.set(p.zeile, Math.max(hoeheJeZeile.get(p.zeile) ?? 0, knotenHoehe(k, karte)));
+  }
+  const yJeZeile: number[] = [];
+  const zeilenHoehe: number[] = [];
+  let kumulativ = 0;
+  for (let z = 0; z <= maxZeile + extra.zeilen; z++) {
+    yJeZeile[z] = kumulativ;
+    zeilenHoehe[z] = hoeheJeZeile.get(z) ?? karte;
+    kumulativ += zeilenHoehe[z] + ZEILEN_LUECKE;
+  }
+  return {
+    breite: (maxSpalte + 2 + extra.spalten) * HALBE_SPALTE,
+    hoehe: kumulativ - ZEILEN_LUECKE,
+    yJeZeile,
+    zeilenHoehe,
+  };
+}
+
+/** Die Zeile, deren Oberkante einem Punkt (Leinwand-Pixel) am naechsten liegt -- fuer das Ziehen im Raster. */
+export function naechsteZeile(y: number, yJeZeile: number[]): number {
+  let beste = 0;
+  for (let z = 1; z < yJeZeile.length; z++) if (Math.abs(yJeZeile[z] - y) < Math.abs(yJeZeile[beste] - y)) beste = z;
+  return beste;
+}
+
+export function linksVon(spalte: number): number {
+  return spalte * HALBE_SPALTE + (SPALTEN_SCHRITT - BOX_BREITE) / 2;
+}
+
+/**
+ * Die Einheit, zu der eine Karte gehoert: bei einer weiteren Zuordnung die
+ * andere Einheit (sie steckt im Schluessel, siehe baueBaum()), sonst die
+ * Heimat-Einheit der Position.
+ */
+export function kartenEinheitId(k: Knoten): string | null {
+  if (k.art === "einheit") return k.einheit!.id;
+  if (k.istWeitereZuordnung) return k.schluessel.split(":").pop() ?? null;
+  return k.position?.orgUnitId ?? null;
 }
 
 export function alleKnoten(wurzel: Knoten): Knoten[] {

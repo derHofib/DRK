@@ -2881,6 +2881,51 @@ export interface PositionDto {
   besetztMit: BesetzungDto[];
 }
 
+/**
+ * Was eine Kachel im Organigramm zeigt (Migration 0115, Wunsch Dennis
+ * 19.12.2026: "die Informationen auswählen, die mir je Kachel angezeigt
+ * werden"). Der Titel der Position steht immer da -- ohne ihn wäre eine
+ * Kachel nicht mehr zuzuordnen. Die Auswahl gilt je Person, nicht je
+ * Träger: wer Telefonlisten pflegt, will andere Angaben sehen als die
+ * Geschäftsführung. Reihenfolge hier = Reihenfolge auf der Kachel.
+ */
+export type OrganigrammKachelFeld = "accountTyp" | "status" | "bild" | "name" | "einheit" | "seit" | "email";
+
+export const ORGANIGRAMM_KACHEL_FELDER: { feld: OrganigrammKachelFeld; label: string; hinweis: string }[] = [
+  { feld: "accountTyp", label: "Account-Typ", hinweis: "Welcher Account-Typ zur Position gehört." },
+  { feld: "status", label: "Besetzung", hinweis: "Besetzt, vakant oder geplant." },
+  { feld: "bild", label: "Profilbild", hinweis: "Foto oder Initialen der Person." },
+  { feld: "name", label: "Name", hinweis: "Wer die Position besetzt." },
+  { feld: "einheit", label: "Einheit", hinweis: "Träger, Einrichtung, Bereich oder Team der Kachel." },
+  { feld: "seit", label: "Besetzt seit", hinweis: "Seit wann die Person die Position hat." },
+  { feld: "email", label: "E-Mail", hinweis: "E-Mail-Adresse der Person." },
+];
+
+/** So sahen die Kacheln bis zur Auswahl aus -- gilt, solange jemand nichts gewählt hat. */
+export const ORGANIGRAMM_STANDARD_FELDER: OrganigrammKachelFeld[] = ["accountTyp", "status", "name"];
+
+/**
+ * Freie Anordnung im Raster (Migration 0115): Spalte in halben Kachelbreiten
+ * (so liegt eine Leitung mittig über zwei Kacheln), Zeile als Ebene. Je
+ * Träger EINE Anordnung -- das Organigramm ist ein gemeinsames Dokument.
+ * Schlüssel wie im Baum (`p:<id>`, `p:<id>:weiter:<einheit>`,
+ * `p:<id>:besetzung:<einheit>`).
+ */
+export interface OrganigrammPlatz {
+  spalte: number;
+  zeile: number;
+}
+
+export type OrganigrammAnordnung = Record<string, OrganigrammPlatz>;
+
+export interface OrganigrammAnsichtDto {
+  felder: OrganigrammKachelFeld[];
+  /** null = automatisch angeordnet (keine gespeicherte Anordnung). */
+  anordnung: OrganigrammAnordnung | null;
+  /** organigramm.bearbeiten: Anordnen und "Position darunter" anbieten. */
+  darfBearbeiten: boolean;
+}
+
 export interface AccountTypRechtDto {
   modul: string;
   aktion: string;

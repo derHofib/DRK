@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { z } from "zod";
 import { Authenticated } from "../common/authenticated.decorator";
 import { ErfordertRecht } from "../rechte/rechte.decorator";
 import { OrganigrammService } from "./organigramm.service";
+import { OrganigrammAnsichtService } from "./organigramm-ansicht.service";
 
 // Nur "bereich"|"team" sind ueber diesen Endpunkt anlegbar -- "traeger" und
 // "einrichtung" entstehen automatisch per Trigger (migrations/0040_org_unit.sql).
@@ -122,7 +123,37 @@ const accountTypRechteSchema = z.object({
 @Controller("organigramm")
 @Authenticated()
 export class OrganigrammController {
-  constructor(private readonly organigramm: OrganigrammService) {}
+  constructor(
+    private readonly organigramm: OrganigrammService,
+    private readonly ansicht: OrganigrammAnsichtService,
+  ) {}
+
+  // Darstellung (migrations/0115): Kachel-Angaben je Person, Anordnung je
+  // Traeger. Lesen und die eigene Kachel-Auswahl darf, wer das Organigramm
+  // sieht; die Anordnung pruefen Decorator UND Service auf "bearbeiten".
+  @Get("ansicht")
+  @ErfordertRecht("organigramm", "ansehen")
+  async ansichtLesen() {
+    return this.ansicht.lesen();
+  }
+
+  @Put("ansicht/felder")
+  @ErfordertRecht("organigramm", "ansehen")
+  async ansichtFelder(@Body() body: unknown) {
+    return this.ansicht.felderSpeichern(body);
+  }
+
+  @Put("ansicht/anordnung")
+  @ErfordertRecht("organigramm", "bearbeiten")
+  async ansichtAnordnung(@Body() body: unknown) {
+    return this.ansicht.anordnungSpeichern(body);
+  }
+
+  @Delete("ansicht/anordnung")
+  @ErfordertRecht("organigramm", "bearbeiten")
+  async ansichtAnordnungZuruecksetzen() {
+    return this.ansicht.anordnungZuruecksetzen();
+  }
 
   @Get("org-units")
   @ErfordertRecht("organigramm", "ansehen")

@@ -175,6 +175,9 @@ import type {
   LoginResponse,
   MandantDto,
   OrgUnitDto,
+  OrganigrammAnordnung,
+  OrganigrammAnsichtDto,
+  OrganigrammKachelFeld,
   PositionDto,
   RechnungDetailDto,
   RechnungDto,
@@ -1569,6 +1572,7 @@ export const api = {
     titel: string;
     typ?: "linie" | "stabsstelle";
     accountTypId: string;
+    parentPositionId?: string;
     sollBesetzung?: number;
     gueltigAb?: string;
   }) => request<PositionDto>("/organigramm/positions", { method: "POST", body: JSON.stringify(payload) }),
@@ -1595,6 +1599,13 @@ export const api = {
       istGeplant?: boolean;
     }
   ) => request<PositionDto>(`/organigramm/positions/${positionId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  /** Kachel-Angaben (je Person) und Anordnung im Raster (je Traeger), migrations/0115. */
+  organigrammAnsicht: () => request<OrganigrammAnsichtDto>("/organigramm/ansicht"),
+  organigrammKachelFelderSpeichern: (felder: OrganigrammKachelFeld[]) =>
+    request<OrganigrammAnsichtDto>("/organigramm/ansicht/felder", { method: "PUT", body: JSON.stringify({ felder }) }),
+  organigrammAnordnungSpeichern: (plaetze: OrganigrammAnordnung) =>
+    request<OrganigrammAnsichtDto>("/organigramm/ansicht/anordnung", { method: "PUT", body: JSON.stringify({ plaetze }) }),
+  organigrammAnordnungZuruecksetzen: () => request<OrganigrammAnsichtDto>("/organigramm/ansicht/anordnung", { method: "DELETE" }),
   organigrammExportPdf: () => dateiHerunterladen("/organigramm/export/pdf", "organigramm.pdf"),
   organigrammWeitereEinheitenSetzen: (positionId: string, orgUnitIds: string[]) =>
     request<PositionDto>(`/organigramm/positions/${positionId}/weitere-einheiten`, {

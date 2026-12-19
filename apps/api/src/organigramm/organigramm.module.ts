@@ -4,10 +4,11 @@ import { RechteModule } from "../rechte/rechte.module";
 import { AuditModule } from "../audit/audit.module";
 import { OrganigrammController } from "./organigramm.controller";
 import { OrganigrammService } from "./organigramm.service";
+import { OrganigrammAnsichtService } from "./organigramm-ansicht.service";
 
 @Module({
   imports: [AuthModule, RechteModule, AuditModule],
   controllers: [OrganigrammController],
-  providers: [OrganigrammService],
+  providers: [OrganigrammService, OrganigrammAnsichtService],
 })
 export class OrganigrammModule {}
