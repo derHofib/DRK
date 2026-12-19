@@ -6886,8 +6886,8 @@ export const KU_ZEIGEN_LABEL: Record<KuZeigen, string> = {
 
 /**
  * Wie die Kachel "Auslastung" (Groesse Mittel) die belegten Plaetze zeigt.
- * Vorgabe ist der Ring in der Akzentfarbe des Traegers; der bisherige Tacho
- * mit Ampelfarben bleibt waehlbar (Wunsch Dennis, 19.12.2026: "passt von
+ * Vorgabe ist der Ring in der Akzentfarbe des Traegers; die Ampelfarben des
+ * bisherigen Tachos bleiben als Halbkreis waehlbar (Wunsch Dennis, 19.12.2026: "passt von
  * den Farben nicht zum hecaso-Design", dazu eine Auswahl).
  */
 export type AuslastungDarstellung = "ring" | "halbkreis" | "balken" | "plaetze" | "ampel";
@@ -6897,7 +6897,7 @@ export const AUSLASTUNG_DARSTELLUNG_LABEL: Record<AuslastungDarstellung, string>
   halbkreis: "Halbkreis",
   balken: "Balken",
   plaetze: "Jeder Platz einzeln",
-  ampel: "Tacho mit Ampelfarben",
+  ampel: "Halbkreis in Ampelfarben",
 };
 
 export type TerminZeitraum = "heute" | "morgen" | "woche";

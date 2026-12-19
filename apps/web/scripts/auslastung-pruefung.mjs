@@ -1,7 +1,7 @@
 /**
  * Browserpruefung "Auslastung in der Akzentfarbe + anklickbare Kacheln"
  * (Wunsch Dennis, 19.12.2026). Misst:
- *   - jede Darstellung (Ring, Halbkreis, Balken, Plaetze, Ampel) zeichnet,
+ *   - jede Darstellung (Ring, Halbkreis, Balken, Plaetze, Ampel-Halbkreis) zeichnet,
  *     was sie soll, und nennt dem Screenreader dieselbe Zahl wie der Server;
  *   - die Fuellung hat GENAU die Akzentfarbe (kein Gruen-Rot mehr), hell und
  *     dunkel;
@@ -135,7 +135,11 @@ const seitentitel = (page) => page.locator(".zv-content h2").first().innerText()
   pruefe((await kachel(page, "balken").locator(".zv-auslastung-fuellung").count()) === 1, "Balken");
   pruefe((await kachel(page, "plaetze").locator(".zv-auslastung-punkte li").count()) === z.gesamt, `Plätze: ${z.gesamt} Punkte`);
   pruefe((await kachel(page, "plaetze").locator(".zv-auslastung-punkte li.zv-auslastung-belegt").count()) === z.gesamt - z.frei, "Plätze: belegte Punkte = belegte Plätze");
-  pruefe((await kachel(page, "ampel").locator(".zv-tacho-svg").count()) === 1, "Ampel: der bisherige Tacho");
+  pruefe(
+    (await kachel(page, "ampel").locator(".zv-auslastung-halbkreis.zv-auslastung-ampel .zv-ampel-segment").count()) > 0 &&
+      (await kachel(page, "ampel").locator(".zv-tacho-strich").count()) === 0,
+    "Ampel: Halbkreis mit Farbskala, ohne Zeiger",
+  );
   const labels = await page.locator('.zv-raster-kachel [role="img"][aria-label^="Auslastung"]').evaluateAll((l) => l.map((e) => e.getAttribute("aria-label")));
   pruefe(labels.length === 5 && labels.every((l) => l.startsWith(`Auslastung ${prozent} %`)), `Alle fünf nennen ${prozent} % (${labels.length})`);
   const breite = await kachel(page, "balken").locator(".zv-auslastung-fuellung").evaluate((e) => e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width);

@@ -198,59 +198,6 @@
 }
 .zv-kachel-stat .zv-stat-achtung { color: var(--zv-achtung-text); }
 
-/* Auslastungs-Tacho (dashboard/AuslastungTacho.tsx). Der Farbton jedes
-   Segments kommt per --zv-tacho-h aus dem JavaScript, Helligkeit und
-   Buntheit stehen hier fest je Theme (CLAUDE.md, Regel 7). Die Werte halten
-   >= 3:1 gegen die Kachelflaeche (Nicht-Text-Kontrast) ueber die ganze
-   Skala -- die Zahl steht ohnehin auch als Text daneben. */
-.zv-tacho {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--zv-space-2) var(--zv-space-4);
-}
-.zv-tacho-svg {
-  display: block;
-  flex: none;
-  width: 132px;
-  max-width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.zv-tacho-spur,
-.zv-tacho-segment,
-.zv-tacho-fuellung {
-  fill: none;
-  stroke-linecap: butt;
-}
-.zv-tacho-spur { stroke: var(--zv-border); }
-.zv-tacho-segment {
-  stroke: light-dark(oklch(0.62 0.16 var(--zv-tacho-h)), oklch(0.74 0.15 var(--zv-tacho-h)));
-}
-.zv-tacho-maske { mask-type: alpha; }
-.zv-tacho-fuellung {
-  stroke: var(--zv-text);
-  /* Faellt bei prefers-reduced-motion ueber die globale Regel in
-     tokens.css weg. */
-  transition: stroke-dasharray var(--zv-transition-base);
-}
-.zv-tacho-strich {
-  stroke: var(--zv-text);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-.zv-tacho-wert {
-  fill: var(--zv-text);
-  font-size: var(--zv-text-2xl);
-  font-weight: var(--zv-weight-semibold);
-}
-.zv-tacho-text { min-width: 0; flex: 1 1 8rem; }
-.zv-tacho-text p { margin: 0; }
-.zv-tacho-zeile {
-  font-size: var(--zv-text-basis);
-  overflow-wrap: break-word;
-}
-
 /* Auslastung in der Akzentfarbe (dashboard/AuslastungAnzeige.tsx).
    Fuellung --zv-accent, Spur --zv-accent-soft-strong: beide aus derselben
    Traegerfarbe, deshalb wirkt die Kachel wie der Rest von hecaso statt wie
@@ -282,6 +229,26 @@
   stroke: var(--zv-accent);
   /* Faellt bei prefers-reduced-motion ueber die globale Regel in tokens.css weg. */
   transition: stroke-dasharray var(--zv-transition-base);
+}
+/* Ampel: Form des Halbkreises, Farbe aus der Skala Gruen -> Rot. Die
+   Segmente ragen mit runden Enden ueber die Bogenenden; die Maske (ebenfalls
+   rund) schneidet sie auf den Wert zu. Spur neutral, damit sie nicht wie
+   ein Teil der Skala aussieht. Helligkeit wie beim alten Tacho: >= 3:1
+   gegen die Kachel ueber die ganze Skala. */
+.zv-auslastung-ampel .zv-auslastung-bogen-spur { stroke: var(--zv-border); }
+.zv-ampel-maske { mask-type: alpha; }
+.zv-ampel-maskenbogen,
+.zv-ampel-segment {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.zv-ampel-maskenbogen {
+  stroke: var(--zv-text);
+  transition: stroke-dasharray var(--zv-transition-base);
+}
+.zv-ampel-segment {
+  stroke: light-dark(oklch(0.62 0.16 var(--zv-tacho-h)), oklch(0.74 0.15 var(--zv-tacho-h)));
 }
 .zv-auslastung-wert {
   fill: var(--zv-text);
@@ -379,12 +346,8 @@
   height: 56px;
   pointer-events: none;
 }
-.zv-auslastung-wahl-bild .zv-auslastung,
-.zv-auslastung-wahl-bild .zv-tacho { width: 100%; justify-content: center; }
-.zv-auslastung-wahl-bild .zv-auslastung-svg,
-.zv-auslastung-wahl-bild .zv-tacho-svg { width: auto; height: 52px; }
-.zv-auslastung-wahl-bild .zv-tacho-text,
-.zv-auslastung-wahl-bild .zv-tacho-wert { display: none; }
+.zv-auslastung-wahl-bild .zv-auslastung { width: 100%; justify-content: center; }
+.zv-auslastung-wahl-bild .zv-auslastung-svg { width: auto; height: 52px; }
 .zv-auslastung-wahl-bild .zv-auslastung-punkte { gap: var(--zv-space-1); justify-content: center; max-width: 72px; margin-inline: auto; }
 .zv-auslastung-wahl-bild .zv-auslastung-punkte li { width: 10px; height: 10px; border-radius: 3px; }
 .zv-auslastung-wahl-name {

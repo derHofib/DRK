@@ -59,7 +59,7 @@ export function bogenPfad(cx: number, cy: number, r: number, vonGrad: number, bi
  * frei), Rot bei 100 % (Haus voll), dazwischen ueber Gelb/Orange.
  *
  * NUR der Farbton kommt aus dem JavaScript. Helligkeit und Buntheit stehen
- * fest im CSS (.zv-tacho-segment) -- dieselbe Aufteilung wie bei Akzent-
+ * fest im CSS (.zv-ampel-segment in 14-kacheln-katze.css) -- dieselbe Aufteilung wie bei Akzent-
  * und Personenfarbe (CLAUDE.md, Regel 7), damit der Kontrast gegen die
  * Kachelflaeche bei jedem Wert konstruktiv haelt.
  */
