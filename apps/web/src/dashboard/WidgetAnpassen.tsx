@@ -1,5 +1,7 @@
 import { useState } from "react";
 import {
+  AUSLASTUNG_DARSTELLUNG_LABEL,
+  AUSLASTUNG_DARSTELLUNGEN,
   DIAGRAMM_ART_LABEL,
   DIAGRAMM_ARTEN,
   DIAGRAMM_AUFTEILUNG_LABEL,
@@ -36,6 +38,7 @@ import {
 } from "@zimmerakte/shared";
 import { IAbbrechen, IEinstellungen, INeu, IVerschiebenHoch, IVerschiebenRunter } from "../components/icons";
 import { widgetTitel } from "./widgets";
+import { AuslastungAnzeige } from "./AuslastungAnzeige";
 
 /**
  * Bedienteile des Bearbeiten-Modus (Konzept Dashboard, Abschnitt "Wie man
@@ -228,6 +231,31 @@ export function WidgetEinstellungenPanel({
           klein={w.groesse === "S"}
           onAendern={(d) => setzen("diagramm", d)}
         />
+      )}
+
+      {/* Auswahl mit Vorschau statt Wortliste: "Halbkreis" oder "Jeder Platz
+          einzeln" versteht man erst, wenn man es sieht. Klein zeigt die
+          Kachel ohnehin nur die Zahl, deshalb dort keine Auswahl. */}
+      {hat("darstellung") && w.groesse !== "S" && (
+        <fieldset className="zv-widget-feld">
+          <legend>Darstellung</legend>
+          <div className="zv-auslastung-wahl">
+            {AUSLASTUNG_DARSTELLUNGEN.map((d) => (
+              <label key={d} className="zv-auslastung-wahl-option">
+                <input
+                  type="radio"
+                  name="widget-darstellung"
+                  checked={(e.darstellung ?? "ring") === d}
+                  onChange={() => setzen("darstellung", d === "ring" ? undefined : d)}
+                />
+                <span className="zv-auslastung-wahl-bild" aria-hidden="true">
+                  <AuslastungAnzeige gesamt={10} frei={3} darstellung={d} vorschau />
+                </span>
+                <span className="zv-auslastung-wahl-name">{AUSLASTUNG_DARSTELLUNG_LABEL[d]}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
       )}
 
       {hat("standort") && (
