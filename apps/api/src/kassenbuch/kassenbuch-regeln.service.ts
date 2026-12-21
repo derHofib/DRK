@@ -24,6 +24,7 @@ import { AuditService } from "../audit/audit.service";
 import { KassenbuchungService } from "./kassenbuchung.service";
 import { faelligeMonatsumbuchungen, heuteIso, monatName, regelnLesen, umbuchungSchluessel } from "./kassenbuch-regeln-lesen";
 import { regelnAnstossen } from "../aufgaben/regel-anstoss";
+import { festeKostenStammLesen, monatsAbzuegeLesen } from "./feste-kosten-lesen";
 
 const UNIQUE_VIOLATION = "23505";
 // Custom-SQLSTATE aus auszahlungsregel_ueberschneidung_pruefen() (Migration 0095).
@@ -364,6 +365,14 @@ export class KassenbuchRegelnService {
             }
           }
         }
+        // Feste Kosten (0116) stehen nicht noch einmal als eigener Abzug in
+        // der Regel: sonst gaebe es zwei Betraege fuer dieselbe Art, und eine
+        // Aenderung beim Traeger kaeme bei dieser Person nie an.
+        const stamm = await festeKostenStammLesen(client);
+        const doppelt = stamm.positionen.find((p) => typIds.includes(p.typId));
+        if (doppelt) {
+          throw new BadRequestException(`„${doppelt.typBezeichnung}“ ist eine feste Kostenposition des Trägers. Ein anderer Betrag für diese Person wird unter „Feste Kosten“ in der Akte eingetragen.`);
+        }
         // Eine laufende fruehere Regel endet am Vortag.
         const vortag = new Date(Date.parse(`${e.giltAb}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
         await client.query(
@@ -381,6 +390,12 @@ export class KassenbuchRegelnService {
             "INSERT INTO auszahlungsregel_abzug (mandant_id, regel_id, typ_id, betrag_cent, position) VALUES ($1, $2, $3, $4, $5)",
             [mandantId, rows[0].id, a.typId, a.betragCent, i + 1]
           );
+        }
+        // Mit den festen Kosten des ersten Monats muss etwas zum Auszahlen bleiben.
+        const regelnNeu = await regelnLesen(client, { klientIds: [klientId] });
+        const ersterMonat = (await monatsAbzuegeLesen(client, [klientId], e.giltAb.slice(0, 7), regelnNeu, stamm)).get(klientId);
+        if (ersterMonat && ersterMonat.restCent !== null && ersterMonat.restCent <= 0) {
+          throw new BadRequestException("Mit den festen Kosten des Trägers bliebe nichts zum Auszahlen. Bitte den Monatsbetrag prüfen.");
         }
         await this.audit.protokollieren(client, { modul: "kassenbuch", aktion: "auszahlungsregel.angelegt", objektTyp: "klient", objektId: klientId, nachher: e });
         return regelnLesen(client, { klientIds: [klientId], mitAufgehobenen: true });

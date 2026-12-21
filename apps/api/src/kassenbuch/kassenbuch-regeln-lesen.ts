@@ -12,6 +12,7 @@ import {
 } from "@zimmerakte/shared";
 import { euro } from "../buchhaltung/datev-pdf";
 import { sichtbarkeitsBedingungen } from "./kassenbuch-sichtbarkeit";
+import { festeKostenStammLesen, monatsAbzuegeLesen, type MonatsAbzuege } from "./feste-kosten-lesen";
 
 /**
  * Lesende Bausteine fuer Kassenbuch Teil 5 (Migration 0095), gemeinsam fuer
@@ -148,6 +149,14 @@ export async function wochenVorschlaege(
   const fuenfte = await fuenfteWocheLesen(client);
   const montag = montagDerWoche(jahr, woche);
   const monate = monateZurWoche(montag);
+  // Feste Kosten (0116) aendern den Rest je Monat -- deshalb wird er je Monat
+  // gerechnet und nicht aus der Regel gelesen.
+  const mitRegel = [...new Set(regeln.map((r) => r.klientId))];
+  const stamm = await festeKostenStammLesen(client);
+  const jeMonat = new Map<string, Map<string, MonatsAbzuege>>();
+  for (const m of new Set([...monate, montag.slice(0, 7), monatPlus(montag.slice(0, 7), 1)])) {
+    jeMonat.set(m, await monatsAbzuegeLesen(client, mitRegel, m, regeln, stamm));
+  }
   for (const klientId of klientIds) {
     const eigene = regeln.filter((r) => r.klientId === klientId);
     if (eigene.length === 0) continue;
@@ -158,8 +167,11 @@ export async function wochenVorschlaege(
       const termine = auszahlungstermine(monat, regel, fuenfte);
       const t = termine.find((x) => x.deckt.jahr === jahr && x.deckt.woche === woche);
       if (!t) continue;
-      const betrag = teilbetrag(regel.restCent, t.nr, termine.length);
-      const abzugText = regel.abzuege.map((a) => `${euro(a.betragCent)} ${a.typBezeichnung}`).join(" − ");
+      const m = jeMonat.get(monat)?.get(klientId);
+      const abzuege = m?.abzuege ?? regel.abzuege;
+      const restCent = Math.max(0, m?.restCent ?? regel.restCent);
+      const betrag = teilbetrag(restCent, t.nr, termine.length);
+      const abzugText = abzuege.map((a) => `${euro(a.betragCent)} ${a.typBezeichnung}`).join(" − ");
       gefunden = {
         regelId: regel.id,
         art: "auszahlung",
@@ -168,9 +180,9 @@ export async function wochenVorschlaege(
         nr: t.nr,
         anzahl: termine.length,
         zahltag: t.zahltag,
-        restCent: regel.restCent,
+        restCent,
         text:
-          `${anteilText(termine.length)} von ${euro(regel.restCent)}` +
+          `${anteilText(termine.length)} von ${euro(restCent)}` +
           (abzugText ? ` (${euro(regel.monatsbetragCent)} − ${abzugText})` : "") +
           (t.zahltag < montag ? ` · Vorgriff auf ${monatName(monat)}` : t.zahltag.slice(0, 7) !== montag.slice(0, 7) && t.nr === 1 ? ` · ausgezahlt am ${tagDeutsch(t.zahltag)}` : ""),
       };
@@ -180,8 +192,10 @@ export async function wochenVorschlaege(
       // Die Woche liegt in einem Regel-Monat, bekommt aber keinen Anteil
       // (4 von 4 schon vergeben) -- sichtbar machen statt still nichts zeigen.
       const monat = montag.slice(0, 7);
-      const regel = regelFuerMonat(eigene, monat) ?? regelFuerMonat(eigene, monatPlus(monat, 1));
+      const naechster = monatPlus(monat, 1);
+      const regel = regelFuerMonat(eigene, monat) ?? regelFuerMonat(eigene, naechster);
       if (regel) {
+        const m = jeMonat.get(regelFuerMonat(eigene, monat) ? monat : naechster)?.get(klientId);
         gefunden = {
           regelId: regel.id,
           art: "kein-anteil",
@@ -190,7 +204,7 @@ export async function wochenVorschlaege(
           nr: 0,
           anzahl: 0,
           zahltag: montag,
-          restCent: regel.restCent,
+          restCent: Math.max(0, m?.restCent ?? regel.restCent),
           text: "Diese Woche ohne Anteil: der Monat hat seine Auszahlungen schon",
         };
       }
@@ -223,15 +237,19 @@ export function umbuchungSchluessel(klientId: string, monat: string): string {
 
 export async function faelligeMonatsumbuchungen(client: PoolClient, klientIds: string[], heute: string): Promise<MonatsumbuchungDto[]> {
   if (klientIds.length === 0) return [];
-  const regeln = (await regelnLesen(client, { klientIds })).filter((r) => r.abzuege.length > 0);
-  if (regeln.length === 0) return [];
+  const regeln = await regelnLesen(client, { klientIds });
+  const stamm = await festeKostenStammLesen(client);
+  // Ohne feste Kosten wie bisher nur Personen, deren Regel Abzuege hat --
+  // dann bleibt die Abfrage fuer Traeger ohne feste Kosten so klein wie vorher.
+  const kreis = stamm.positionen.length ? klientIds : [...new Set(regeln.filter((r) => r.abzuege.length > 0).map((r) => r.klientId))];
+  if (kreis.length === 0) return [];
   const diesMonat = heute.slice(0, 7);
   const monate = [monatPlus(diesMonat, -1), diesMonat];
-  const kandidaten: { regel: AuszahlungsregelDto; monat: string; schluessel: string }[] = [];
+  const kandidaten: { klientId: string; m: MonatsAbzuege; monat: string; schluessel: string }[] = [];
   for (const monat of monate) {
-    for (const klientId of new Set(regeln.map((r) => r.klientId))) {
-      const regel = regelFuerMonat(regeln.filter((r) => r.klientId === klientId), monat);
-      if (regel) kandidaten.push({ regel, monat, schluessel: umbuchungSchluessel(klientId, monat) });
+    const jePerson = await monatsAbzuegeLesen(client, kreis, monat, regeln, stamm);
+    for (const [klientId, m] of jePerson) {
+      if (m.abzuege.length > 0) kandidaten.push({ klientId, m, monat, schluessel: umbuchungSchluessel(klientId, monat) });
     }
   }
   if (kandidaten.length === 0) return [];
@@ -251,7 +269,7 @@ export async function faelligeMonatsumbuchungen(client: PoolClient, klientIds: s
        WHERE bl.klient_id = k.id AND bl.auszug IS NULL AND bl.einzug <= CURRENT_DATE ORDER BY bl.einzug DESC LIMIT 1
      ) st ON true
      WHERE k.id = ANY($1) AND k.archiviert_am IS NULL`,
-    [[...new Set(offen.map((k) => k.regel.klientId))]]
+    [[...new Set(offen.map((k) => k.klientId))]]
   );
   const person = new Map(namen.map((n) => [n.id as string, n]));
   // "Mit dem Eingang": die erste Gutschrift des Monats (kein Umbuchen, kein Startwert).
@@ -261,18 +279,20 @@ export async function faelligeMonatsumbuchungen(client: PoolClient, klientIds: s
      WHERE klient_id = ANY($1) AND betrag_cent > 0 AND topf = 'verfuegbar' AND zahlungsweg <> 'umbuchung'
        AND herkunft = 'erfasst' AND NOT storniert AND datum >= $2::date
      GROUP BY klient_id, to_char(datum, 'YYYY-MM')`,
-    [[...new Set(offen.map((k) => k.regel.klientId))], `${monate[0]}-01`]
+    [[...new Set(offen.map((k) => k.klientId))], `${monate[0]}-01`]
   );
   const ergebnis: MonatsumbuchungDto[] = [];
   for (const k of offen) {
-    const p = person.get(k.regel.klientId);
+    const p = person.get(k.klientId);
     if (!p) continue;
     const erster = `${k.monat}-01`;
-    let datum = erster;
-    let faellig = heute >= erster;
-    let grund: string | null = null;
-    if (k.regel.abzugZeitpunkt === "eingang") {
-      const e = eingaenge.find((x) => x.klient_id === k.regel.klientId && x.monat === k.monat);
+    // Ohne Regel: ab dem Einzug, wenn er im Monat liegt -- vorher wohnte die
+    // Person nicht hier.
+    let datum = k.m.regel ? erster : (k.m.haus.einzugImMonat ?? erster);
+    let faellig = heute >= datum;
+    let grund: string | null = faellig ? null : "Wird erst ab dem Einzug abgezogen";
+    if (k.m.regel?.abzugZeitpunkt === "eingang") {
+      const e = eingaenge.find((x) => x.klient_id === k.klientId && x.monat === k.monat);
       if (e) datum = e.datum;
       else {
         faellig = false;
@@ -283,14 +303,14 @@ export async function faelligeMonatsumbuchungen(client: PoolClient, klientIds: s
     // im Startwert schon enthalten.
     if (p.startwert && datum < p.startwert) continue;
     ergebnis.push({
-      klientId: k.regel.klientId,
+      klientId: k.klientId,
       klientName: `${p.vorname} ${p.nachname}`,
       standortName: p.standort_name,
       monat: k.monat,
       datum,
-      regelId: k.regel.id,
-      abzuege: k.regel.abzuege.map((a) => ({ typId: a.typId, typBezeichnung: a.typBezeichnung, betragCent: a.betragCent, verwendung: a.verwendung })),
-      summeCent: k.regel.abzuege.reduce((s, a) => s + a.betragCent, 0),
+      regelId: k.m.regel?.id ?? null,
+      abzuege: k.m.abzuege.map((a) => ({ typId: a.typId, typBezeichnung: a.typBezeichnung, betragCent: a.betragCent, verwendung: a.verwendung })),
+      summeCent: k.m.abzuege.reduce((s, a) => s + a.betragCent, 0),
       faellig,
       grund,
     });
