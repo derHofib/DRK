@@ -32,9 +32,13 @@ function erlaubteCorsOrigins(): string[] {
 }
 
 async function bootstrap() {
+  const { beispielSchluesselPruefen } = await import("./common/beispiel-schluessel");
+  beispielSchluesselPruefen();
   const { NestFactory } = await import("@nestjs/core");
   const { AppModule } = await import("./app.module");
   const app = await NestFactory.create(AppModule);
+  const { proxyVertrauenSetzen } = await import("./common/proxy-vertrauen");
+  proxyVertrauenSetzen(app);
   app.use(helmet());
   app.enableCors({ origin: erlaubteCorsOrigins() });
   const port = process.env.PORT ? Number(process.env.PORT) : 3000;
