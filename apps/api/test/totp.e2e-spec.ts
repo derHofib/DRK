@@ -137,6 +137,12 @@ describe("2FA-Erzwingung: TOTP-Setup, Login-Zweitschritt, Replay-Schutz", () => 
       .send({ code });
     expect(res.status).toBe(201);
     expect(res.body.aktiviert).toBe(true);
+    // Das Einschalten beendet alle anderen Anmeldungen (Migration 0117); dieses
+    // Geraet bekommt ein neues Token, das alte gilt nicht mehr.
+    expect(typeof res.body.accessToken).toBe("string");
+    const alt = await request(app.getHttpServer()).get("/auth/totp/status").set("Authorization", `Bearer ${accessToken}`);
+    expect(alt.status).toBe(401);
+    accessToken = res.body.accessToken;
   });
 
   it("liefert nach Aktivierung beim Login ein pending-Token statt eines Zugriffstokens", async () => {

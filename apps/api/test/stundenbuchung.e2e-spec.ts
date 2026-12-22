@@ -196,6 +196,8 @@ describe("Stundenbuchung", () => {
         expect((await buchen(tokenLeitung, { mitarbeiterId: ma2Id, datum: "2026-02-02" })).status).toBe(400);
       } finally {
         await admin.query("UPDATE benutzer SET aktiv = true WHERE id = $1", [ma2Id]);
+        // Der Aus-/Ein-Wechsel beendet bestehende Anmeldungen (Migration 0117).
+        tokenMa2 = (await request(app.getHttpServer()).post("/auth/login").send({ mandantSlug: a.slug, email: `ma2-${suffix}@beispiel.test`, passwort })).body.accessToken;
       }
     });
 

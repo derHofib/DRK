@@ -8182,7 +8182,7 @@ export const RECHTE_KATALOG: readonly RechteKategorie[] = [
         beschreibung: "Konten der Kolleg:innen",
         rechte: [
           r("mitarbeitende.ansehen", "Mitarbeitende in der Suche finden", "Zeigt Kolleg:innen in der Suche oben.", "ansehen"),
-          r("mitarbeitende.anlegen", "Mitarbeitende anlegen", "Legt ein neues Konto an und erstellt Links zum Zurücksetzen des Passworts.", "verwalten"),
+          r("mitarbeitende.anlegen", "Mitarbeitende anlegen", "Legt ein neues Konto an, erstellt Links zum Zurücksetzen des Passworts und meldet Personen auf allen Geräten ab.", "verwalten"),
           r("mitarbeitende.standort-zuweisen", "Standorte zuweisen", "Legt fest, an welchen Standorten jemand arbeitet und was die Person damit sieht.", "verwalten"),
           r("mitarbeitende.deaktivieren", "Konto sperren und entsperren", "Sperrt eine Person sofort aus oder lässt sie wieder herein. Gelöscht wird nichts.", "besonders"),
         ],

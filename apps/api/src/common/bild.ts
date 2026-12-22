@@ -19,12 +19,14 @@ let warteschlange: Promise<unknown> = Promise.resolve();
 
 /**
  * Verkleinert ein zu grosses Bild auf hoechstens MAX_BILD_KANTE Pixel (gleiches
- * Format, kein Hochskalieren). Bilder, die schon klein genug sind, bleiben
- * BYTEGENAU unveraendert -- kein Qualitaetsverlust durch erneutes Kodieren.
+ * Format, kein Hochskalieren) und kodiert JEDES Bild neu, auch ein kleines.
  *
- * Wird nicht verkleinert, geht EXIF-Drehung nicht verloren (der Browser wendet
- * sie selbst an); wird verkleinert, schreibt sharp keine Metadaten mehr, deshalb
- * dreht rotate() vorher auf die tatsaechliche Ausrichtung.
+ * Bis zur Sicherheitspruefung vom 22.12.2026 blieben Bilder bis 4000 px
+ * bytegenau -- samt EXIF, also oft mit GPS-Position, Kameramodell und
+ * Aufnahmezeit (Chatfotos, Grundrisse). sharp schreibt ohne withMetadata()
+ * keine Metadaten; deshalb dreht rotate() vorher auf die tatsaechliche
+ * Ausrichtung, sonst stuende ein Hochkantfoto ohne die Angabe quer.
+ * JPEG/WebP mit Qualitaet 90 sieht man nicht an, PNG bleibt verlustfrei.
  */
 export function verkleinereBild(
   inhalt: Buffer,
@@ -49,21 +51,21 @@ async function verkleinereBildJetzt(
         `Das Bild ist mit ${breite} × ${hoehe} Pixeln zu groß, um es zu verarbeiten. Bitte mit höchstens etwa 20000 Pixeln Kantenlänge exportieren.`
       );
     }
-    if (Math.max(breite, hoehe) <= MAX_BILD_KANTE) return { inhalt, verkleinert: false };
+    const zuGross = Math.max(breite, hoehe) > MAX_BILD_KANTE;
 
     // PNG ist zeilenweise lesbar (geringer Speicher), JPEG braucht wegen
     // rotate() wahlfreien Zugriff -- dort spart ohnehin das Verkleinern
     // beim Laden (JPEG-Shrink-on-load) den Speicher.
     let bild = sharp(inhalt, { limitInputPixels: MAX_EINGABE_PIXEL, sequentialRead: mimeType === "image/png" });
     if (mimeType === "image/jpeg") bild = bild.rotate();
-    bild = bild.resize({ width: MAX_BILD_KANTE, height: MAX_BILD_KANTE, fit: "inside", withoutEnlargement: true });
+    if (zuGross) bild = bild.resize({ width: MAX_BILD_KANTE, height: MAX_BILD_KANTE, fit: "inside", withoutEnlargement: true });
     const ausgabe =
       mimeType === "image/png"
         ? bild.png({ compressionLevel: 9 })
         : mimeType === "image/webp"
           ? bild.webp({ quality: 90 })
           : bild.jpeg({ quality: 90 });
-    return { inhalt: await ausgabe.toBuffer(), verkleinert: true };
+    return { inhalt: await ausgabe.toBuffer(), verkleinert: zuGross };
   } catch (err) {
     if (err instanceof BadRequestException) throw err;
     throw new BadRequestException("Das Bild konnte nicht verarbeitet werden. Ist die Datei beschädigt?");

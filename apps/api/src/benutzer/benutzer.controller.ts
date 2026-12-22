@@ -132,6 +132,12 @@ export class BenutzerController {
     return this.benutzer.reaktivierenMitEinladung(id);
   }
 
+  @Post(":id/abmelden")
+  @HttpCode(204)
+  async ueberallAbmelden(@Param("id", new ParseUUIDPipe()) id: string) {
+    await this.benutzer.ueberallAbmelden(id);
+  }
+
   @Post(":id/passwort-reset")
   async passwortResetErstellen(@Param("id") id: string) {
     return this.benutzer.passwortResetErstellen(id);

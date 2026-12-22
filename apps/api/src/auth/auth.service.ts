@@ -126,6 +126,7 @@ export class AuthService {
 
     const accessToken = this.jwt.sign({
       typ: "access",
+      ausgestelltMs: Date.now(),
       sub: row.benutzer_id,
       mandantId: row.mandant_id,
     });
@@ -190,6 +191,7 @@ export class AuthService {
 
     const accessToken = this.jwt.sign({
       typ: "access",
+      ausgestelltMs: Date.now(),
       sub: payload.benutzerId,
       mandantId: payload.mandantId,
     });
@@ -236,7 +238,24 @@ export class AuthService {
     return { secret, otpauthUrl, qrCodeDataUrl };
   }
 
-  async aktivieren(code: string): Promise<void> {
+  /**
+   * Neues Zugangstoken fuer DIESES Geraet nach einer Aenderung, die alle
+   * bisherigen Anmeldungen beendet (Trigger benutzer_sitzungen_beenden,
+   * Migration 0117). Erst nach dem Commit ausstellen: sonst laege die
+   * Ausstellungszeit vor der Schwelle.
+   */
+  private neuesZugangsToken(): string {
+    const { benutzerId, mandantId } = requireTenantContext();
+    return this.jwt.sign({ typ: "access", ausgestelltMs: Date.now(), sub: benutzerId, mandantId });
+  }
+
+  /** "Auf allen Geraeten abmelden", dieses eingeschlossen. */
+  async ueberallAbmelden(): Promise<void> {
+    const { benutzerId } = requireTenantContext();
+    await this.db.withTenant((client) => client.query("UPDATE benutzer SET sitzungen_ab = clock_timestamp() WHERE id = $1", [benutzerId]));
+  }
+
+  async aktivieren(code: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     const row = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ totp_secret: string | null; totp_aktiviert: boolean }>(
@@ -265,6 +284,7 @@ export class AuthService {
         benutzerId,
       ]);
     });
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -273,7 +293,7 @@ export class AuthService {
    * TOTP-Pruefung) soll nicht automatisch reichen, um den Schutz fuer die
    * Zukunft zu deaktivieren.
    */
-  async deaktivieren(code: string): Promise<void> {
+  async deaktivieren(code: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     const row = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ totp_secret: string | null; totp_aktiviert: boolean }>(
@@ -299,6 +319,7 @@ export class AuthService {
         [benutzerId]
       );
     });
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -308,7 +329,7 @@ export class AuthService {
    * auszusperren. Betrifft ausschliesslich die eigene Zeile
    * (requireTenantContext().benutzerId kommt nie aus dem Request-Body).
    */
-  async passwortAendern(aktuellesPasswort: string, neuesPasswort: string): Promise<void> {
+  async passwortAendern(aktuellesPasswort: string, neuesPasswort: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ passwort_hash: string }>(
@@ -322,6 +343,8 @@ export class AuthService {
       const neuerHash = await bcrypt.hash(neuesPasswort, 10);
       await client.query("UPDATE benutzer SET passwort_hash = $1 WHERE id = $2", [neuerHash, benutzerId]);
     });
+    // Alle anderen Geraete sind ab jetzt abgemeldet (Migration 0117), dieses bleibt angemeldet.
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -457,6 +480,7 @@ export class AuthService {
 
     const accessToken = this.jwt.sign({
       typ: "klient_access",
+      ausgestelltMs: Date.now(),
       sub: row.klient_id,
       zugangId: row.zugang_id,
       mandantId: row.mandant_id,

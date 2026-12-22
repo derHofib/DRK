@@ -9,6 +9,28 @@ export interface JwtPayload {
   typ: "access";
   sub: string;
   mandantId: string;
+  /** Ausstellungszeit in Sekunden, setzt jsonwebtoken selbst. */
+  iat?: number;
+  /** Ausstellungszeit in Millisekunden, siehe tokenNochGueltig. */
+  ausgestelltMs?: number;
+}
+
+/**
+ * Gilt das Token noch? Nein, wenn es vor sitzungen_ab (Migration 0117)
+ * ausgestellt wurde: nach Passwortwechsel, Zuruecksetzen, 2FA-Wechsel,
+ * Deaktivieren oder "Auf allen Geraeten abmelden".
+ *
+ * Verglichen wird die eigene Millisekunden-Angabe, nicht "iat": iat zaehlt
+ * nur volle Sekunden. Mit iat haette ein Token, das in derselben Sekunde
+ * VOR dem Passwortwechsel ausgestellt wurde, ueberlebt -- oder (beim
+ * Abschneiden der Schwelle in die andere Richtung) das Token direkt NACH
+ * dem Wechsel auf diesem Geraet nicht. Beides war in den Tests sichtbar.
+ * Tokens ohne ausgestelltMs (vor diesem Stand ausgestellt) gelten als alt,
+ * sobald es eine Schwelle gibt.
+ */
+export function tokenNochGueltig(payload: { ausgestelltMs?: number }, sitzungenAb: Date | null): boolean {
+  if (!sitzungenAb) return true;
+  return typeof payload.ausgestelltMs === "number" && payload.ausgestelltMs >= sitzungenAb.getTime();
 }
 
 declare module "express" {
@@ -62,11 +84,14 @@ export class AuthGuard implements CanActivate {
       { mandantId: payload.mandantId, benutzerId: payload.sub },
       () =>
         this.db.withTenant((client) =>
-          client.query<{ aktiv: boolean }>("SELECT aktiv FROM benutzer WHERE id = $1", [payload.sub])
+          client.query<{ aktiv: boolean; sitzungen_ab: Date | null }>("SELECT aktiv, sitzungen_ab FROM benutzer WHERE id = $1", [payload.sub])
         )
     );
     if (rows.length === 0 || !rows[0].aktiv) {
       throw new UnauthorizedException("Konto ist deaktiviert.");
+    }
+    if (!tokenNochGueltig(payload, rows[0].sitzungen_ab)) {
+      throw new UnauthorizedException("Sie wurden abgemeldet. Bitte melden Sie sich neu an.");
     }
 
     request.anzeigenAls = await anzeigenAlsPruefen(request, payload, this.db);
@@ -77,6 +102,9 @@ export class AuthGuard implements CanActivate {
 
 export interface KlientJwtPayload {
   typ: "klient_access";
+  iat?: number;
+  /** Siehe tokenNochGueltig. */
+  ausgestelltMs?: number;
   sub: string; // klient_id
   zugangId: string;
   mandantId: string;
@@ -131,11 +159,14 @@ export class TeilnehmerGuard implements CanActivate {
         { mandantId: payload.mandantId, benutzerId: payload.sub },
         () =>
           this.db.withTenant((client) =>
-            client.query<{ aktiv: boolean }>("SELECT aktiv FROM benutzer WHERE id = $1", [payload.sub])
+            client.query<{ aktiv: boolean; sitzungen_ab: Date | null }>("SELECT aktiv, sitzungen_ab FROM benutzer WHERE id = $1", [payload.sub])
           )
       );
       if (rows.length === 0 || !rows[0].aktiv) {
         throw new UnauthorizedException("Konto ist deaktiviert.");
+      }
+      if (!tokenNochGueltig(payload, rows[0].sitzungen_ab)) {
+        throw new UnauthorizedException("Sie wurden abgemeldet. Bitte melden Sie sich neu an.");
       }
       request.anzeigenAls = await anzeigenAlsPruefen(request, payload, this.db);
       request.teilnehmer = { art: "benutzer", id: payload.sub, mandantId: payload.mandantId };
@@ -148,8 +179,8 @@ export class TeilnehmerGuard implements CanActivate {
         { mandantId: payload.mandantId, benutzerId: "", klientId: payload.sub },
         () =>
           this.db.withTenant((client) =>
-            client.query<{ ok: boolean }>(
-              `SELECT true AS ok
+            client.query<{ ok: boolean; sitzungen_ab: Date | null }>(
+              `SELECT true AS ok, z.sitzungen_ab
                FROM klient_zugang z
                JOIN klient k ON k.id = z.klient_id
                WHERE z.id = $1 AND z.klient_id = $2
@@ -161,6 +192,9 @@ export class TeilnehmerGuard implements CanActivate {
       );
       if (rows.length === 0) {
         throw new UnauthorizedException("Zugang ist deaktiviert.");
+      }
+      if (!tokenNochGueltig(payload, rows[0].sitzungen_ab)) {
+        throw new UnauthorizedException("Sie wurden abgemeldet. Bitte melden Sie sich neu an.");
       }
       request.teilnehmer = { art: "klient", id: payload.sub, mandantId: payload.mandantId, zugangId: payload.zugangId };
       return true;

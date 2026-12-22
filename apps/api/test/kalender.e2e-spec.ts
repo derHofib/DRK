@@ -411,6 +411,9 @@ describe("Kalender", () => {
     expect(eintrag(klientBId)).toBeUndefined();
     expect(auswahl.body.some((k: any) => k.art === "benutzer" && k.id === leitungId)).toBe(false);
     await admin.query("UPDATE klient_zugang SET aktiv = true WHERE klient_id = $1", [klient2Id]);
+    // Der Aus-/Ein-Wechsel beendet bestehende Anmeldungen (Migration 0117).
+    const { slug } = (await admin.query("SELECT slug FROM mandant WHERE id = $1", [mandantAId])).rows[0];
+    tokenKlient2 = await klientToken(app, slug, `klient2-${suffix}@beispiel.test`, passwort);
 
     // Eingeschraenkt auf S1: Klient 1 (keine Belegung) wird nicht angeboten.
     const eng = await als(tokenEingeschraenkt).get("/kalender/teilnehmer-auswahl");

@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { TotpEinrichtenResponse } from "@zimmerakte/shared";
 import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
-import { api } from "../api/client";
+import { api, clearToken } from "../api/client";
 import {
   I2faAus,
+  IAbmelden,
   I2faEin,
   IBestaetigen,
   IErfolg,
@@ -30,7 +31,7 @@ function PasswortAendern() {
     try {
       await api.passwortAendern(String(form.get("aktuellesPasswort")), String(form.get("neuesPasswort")));
       formElement.reset();
-      setErfolg("Passwort geändert.");
+      setErfolg("Passwort geändert. Auf allen anderen Geräten bist du jetzt abgemeldet.");
     } catch (err) {
       setFehler(err instanceof Error ? err.message : "Passwort konnte nicht geändert werden.");
     } finally {
@@ -73,6 +74,52 @@ function PasswortAendern() {
           {wirdGespeichert ? "Speichert…" : "Passwort ändern"}
         </button>
       </form>
+    </section>
+  );
+}
+
+/**
+ * Sicherheitspruefung 22.12.2026: alle Anmeldungen dieses Kontos beenden,
+ * etwa wenn ein Handy verloren ging oder an einem fremden Rechner noch
+ * jemand angemeldet ist. Dieses Geraet eingeschlossen -- danach direkt zur
+ * Anmeldung, statt beim naechsten Klick an einem 401 zu scheitern.
+ */
+function UeberallAbmelden() {
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [wirdAbgemeldet, setWirdAbgemeldet] = useState(false);
+
+  async function abmelden() {
+    setFehler(null);
+    setWirdAbgemeldet(true);
+    try {
+      await api.ueberallAbmelden();
+      clearToken();
+      window.location.reload();
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Die Abmeldung hat nicht geklappt.");
+      setWirdAbgemeldet(false);
+    }
+  }
+
+  return (
+    <section className="zv-einstellungen-abschnitt">
+      <h3>
+        <IAbmelden />
+        Auf allen Geräten abmelden
+      </h3>
+      <p className="zv-sub">
+        Beendet jede Anmeldung mit deinem Konto, auch diese hier. Nach einem Passwortwechsel passiert das schon von selbst.
+      </p>
+      {fehler && (
+        <div className="zv-hinweis zv-hinweis-fehler">
+          <IFehler />
+          {fehler}
+        </div>
+      )}
+      <button className="zv-btn" type="button" onClick={abmelden} disabled={wirdAbgemeldet}>
+        <IAbmelden />
+        Überall abmelden
+      </button>
     </section>
   );
 }
@@ -136,6 +183,7 @@ export function Sicherheit() {
   return (
     <>
       <PasswortAendern />
+      <UeberallAbmelden />
 
       <section className="zv-einstellungen-abschnitt">
         <h3>

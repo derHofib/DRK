@@ -453,6 +453,28 @@ export class BenutzerService {
     }
   }
 
+  /**
+   * Eine Person auf allen Geraeten abmelden (Sicherheitspruefung 22.12.2026,
+   * Entscheidung Dennis: ja, z. B. bei einem verlorenen Diensthandy). Mit
+   * "Mitarbeitende anlegen" (stellt ohnehin Reset-Links aus, die dieselbe
+   * Wirkung haben) oder "Konto sperren" (staerker). Dazu dieselben Regeln wie beim
+   * Zuruecksetzen (verlangeZugangVerwaltbar): sonst koennte eine Leitung die
+   * Geschaeftsfuehrung immer wieder hinauswerfen.
+   */
+  async ueberallAbmelden(zielBenutzerId: string): Promise<void> {
+    if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen")) && !(await this.rechte.hatRecht("mitarbeitende", "deaktivieren"))) {
+      throw new ForbiddenException("Keine Berechtigung, Mitarbeitende abzumelden.");
+    }
+    await this.db.withTenant(async (client) => {
+      const { rows } = await client.query("SELECT 1 FROM benutzer WHERE id = $1", [zielBenutzerId]);
+      if (rows.length === 0) throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
+      await this.verlangeZugangVerwaltbar(client, zielBenutzerId);
+      // now() statt auf Sekunden abgeschnitten: auch ein Token aus dieser Sekunde endet.
+      await client.query("UPDATE benutzer SET sitzungen_ab = clock_timestamp() WHERE id = $1", [zielBenutzerId]);
+      await this.audit.protokollieren(client, { modul: "mitarbeitende", aktion: "abmelden", objektTyp: "benutzer", objektId: zielBenutzerId });
+    });
+  }
+
   /** Laedt ein Konto fuer die Einladungs-Aktionen; RLS macht fremde Konten zu "nicht gefunden". */
   private async kontoFuerEinladung(client: PoolClient, benutzerId: string) {
     const { rows } = await client.query<{ aktiv: boolean; hat_passwort: boolean; email: string }>(

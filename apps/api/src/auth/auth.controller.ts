@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import { PASSWORT_MIN_LAENGE } from "@zimmerakte/shared";
@@ -98,8 +98,7 @@ export class AuthController {
   @Authenticated()
   async totpAktivieren(@Body() body: unknown) {
     const { code } = totpCodeSchema.parse(body);
-    await this.auth.aktivieren(code);
-    return { aktiviert: true };
+    return { aktiviert: true, ...(await this.auth.aktivieren(code)) };
   }
 
   @Throttle(RATEN_SCHRANKE)
@@ -107,8 +106,7 @@ export class AuthController {
   @Authenticated()
   async totpDeaktivieren(@Body() body: unknown) {
     const { code } = totpCodeSchema.parse(body);
-    await this.auth.deaktivieren(code);
-    return { aktiviert: false };
+    return { aktiviert: false, ...(await this.auth.deaktivieren(code)) };
   }
 
   @Throttle(RATEN_SCHRANKE)
@@ -116,8 +114,16 @@ export class AuthController {
   @Authenticated()
   async passwortAendern(@Body() body: unknown) {
     const { aktuellesPasswort, neuesPasswort } = passwortAendernSchema.parse(body);
-    await this.auth.passwortAendern(aktuellesPasswort, neuesPasswort);
-    return { ok: true };
+    return { ok: true, ...(await this.auth.passwortAendern(aktuellesPasswort, neuesPasswort)) };
+  }
+
+  // Sicherheitspruefung 22.12.2026: alle Anmeldungen dieses Kontos beenden,
+  // z. B. nach einem verlorenen Handy. Das eigene Geraet eingeschlossen.
+  @Post("abmelden-ueberall")
+  @HttpCode(204)
+  @Authenticated()
+  async ueberallAbmelden() {
+    await this.auth.ueberallAbmelden();
   }
 
   // Bewusst OHNE @Authenticated(): wer diesen Endpunkt aufruft, ist per
