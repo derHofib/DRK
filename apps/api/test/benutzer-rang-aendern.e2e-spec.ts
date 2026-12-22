@@ -27,6 +27,7 @@ describe("Benutzer: Rang aendern", () => {
 
   let gfAId: string;
   let gfBId: string;
+  let zielId: string; // Ziel der Reset-Link-Probe, ohne Leitungsrechte
   let leitungId: string;
   let mitarbeiterId: string;
   let verwalterId: string; // manage-permissions, aber KEIN Vollzugriff
@@ -91,6 +92,7 @@ describe("Benutzer: Rang aendern", () => {
 
     gfAId = await konto("gf-a", "bereichsleitung");
     gfBId = await konto("gf-b", "bereichsleitung");
+    zielId = await konto("ziel", "betreuer");
     leitungId = await konto("leitung", "einrichtungsleitung");
     mitarbeiterId = await konto("mitarbeiter", "betreuer");
     posGf = await positionVon(gfAId);
@@ -159,9 +161,12 @@ describe("Benutzer: Rang aendern", () => {
 
   // mitarbeitende.anlegen hat die Einrichtungsleitung, der Mitarbeiter nicht
   // -- ein sichtbares Recht, an dem sich der Rangwechsel ablesen laesst.
+  // Ziel ist bewusst ein Mitarbeiter-Konto: fuer die Geschaeftsfuehrung darf
+  // eine Leitung seit der Sicherheitspruefung vom 22.12.2026 keinen Link
+  // mehr ausstellen (konto-uebernahme-schutz.e2e-spec.ts).
   const resetLinkVersuch = (token: string) =>
     request(app.getHttpServer())
-      .post(`/benutzer/${gfBId}/passwort-reset`)
+      .post(`/benutzer/${zielId}/passwort-reset`)
       .set("Authorization", `Bearer ${token}`);
 
   it("ohne manage-permissions (Einrichtungsleitung) -> 403, nichts aendert sich", async () => {

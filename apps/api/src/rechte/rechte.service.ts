@@ -154,6 +154,20 @@ export class RechteService {
   }
 
   /**
+   * Hat eine BELIEBIGE Person (nicht nur die anfragende) das Recht, eigen
+   * oder aus einer laufenden Vertretung? Fuer Schutzpruefungen am Zielkonto
+   * (benutzer.service.ts::verlangeZugangVerwaltbar): wer ein Konto mit
+   * "Rechte verwalten" uebernimmt, kann sich jedes Recht geben -- auch ein
+   * nur vertretungsweise gehaltenes Recht ist dafuer ein Weg.
+   */
+  async hatRechtFuer(client: import("pg").PoolClient, benutzerId: string, modul: string, aktion: string): Promise<boolean> {
+    if (await this.istVollzugriff(client, benutzerId)) return true;
+    if ((await this.aufloesen(client, benutzerId, modul, aktion)).eigenerGrant) return true;
+    if (this.anzeigenAlsFuer(benutzerId)) return false;
+    return (await this.delegierteAufloesung(client, benutzerId, modul, aktion))?.eigenerGrant ?? false;
+  }
+
+  /**
    * Account-Typ des Modus "Anzeigen als", aber nur fuer die anfragende
    * Person selbst -- fragt der Code nach einer anderen Person (Vertretung,
    * Vollzugriff-Schutz eines Ziels), gelten deren echte Rechte.
