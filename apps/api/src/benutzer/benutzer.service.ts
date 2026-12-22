@@ -416,6 +416,43 @@ export class BenutzerService {
     return { token, laeuftAbAm: new Date(rows[0].laeuft_ab_am).toISOString() };
   }
 
+  /**
+   * Schutz vor Konto-Uebernahme (Sicherheitspruefung 22.12.2026): Wer einen
+   * Link zum Zuruecksetzen, eine Einladung oder eine neue E-Mail fuer ein
+   * Konto ausstellt, kann sich danach selbst als diese Person anmelden. Das
+   * Recht "Mitarbeitende anlegen" allein reichte dafuer bis hierher -- auch
+   * fuer die Geschaeftsfuehrung. Deshalb zwei Regeln, beide am Zielkonto:
+   *
+   *  1. Hat das Ziel Vollzugriff oder "Rechte verwalten", braucht die
+   *     handelnde Person selbst "Rechte verwalten" (wie aktivSetzen()).
+   *     Mit "Rechte verwalten" gibt man sich jedes Recht; ein solches Konto
+   *     zu uebernehmen ist immer der Weg zum Vollzugriff.
+   *  2. Ist die handelnde Person auf Standorte beschraenkt, muss das Ziel es
+   *     auch sein, und nur auf ihre eigenen (wie standorteSetzen()). Ein
+   *     traegerweites Konto (null) liegt nie "innerhalb" einer Beschraenkung.
+   *
+   * Laeuft in der Transaktion des Aufrufers, NACH dessen "nicht gefunden"-
+   * Pruefung -- ein fremdes Konto bleibt so ein 404, kein 403.
+   */
+  private async verlangeZugangVerwaltbar(client: PoolClient, zielBenutzerId: string): Promise<void> {
+    const ctx = requireTenantContext();
+    const zielIstMaechtig =
+      (await this.rechte.istVollzugriff(client, zielBenutzerId)) ||
+      (await this.rechte.hatRechtFuer(client, zielBenutzerId, "organigramm", "manage-permissions"));
+    if (zielIstMaechtig && !(await this.rechte.hatRecht("organigramm", "manage-permissions"))) {
+      throw new ForbiddenException(
+        "Den Zugang dieses Kontos verwaltet nur, wer selbst „Rechte verwalten“ darf – in der Regel die Geschäftsführung."
+      );
+    }
+    const eigene = await ermittleErlaubteStandortIds(client, ctx.benutzerId);
+    if (eigene) {
+      const ziel = await ermittleErlaubteStandortIds(client, zielBenutzerId);
+      if (!ziel || ziel.some((id) => !eigene.includes(id))) {
+        throw new ForbiddenException("Dieses Konto arbeitet auch außerhalb Ihrer Standorte. Den Zugang verwaltet eine Leitung, die dort zuständig ist.");
+      }
+    }
+  }
+
   /** Laedt ein Konto fuer die Einladungs-Aktionen; RLS macht fremde Konten zu "nicht gefunden". */
   private async kontoFuerEinladung(client: PoolClient, benutzerId: string) {
     const { rows } = await client.query<{ aktiv: boolean; hat_passwort: boolean; email: string }>(
@@ -436,6 +473,7 @@ export class BenutzerService {
       if (konto.hat_passwort) {
         throw new ConflictException("Die Einladung ist schon angenommen. Für ein vergessenes Passwort gibt es „Passwort zurücksetzen“.");
       }
+      await this.verlangeZugangVerwaltbar(client, benutzerId);
       if (!konto.aktiv) throw new ConflictException("Das Konto ist deaktiviert.");
       const einladung = await this.einladungAusstellen(client, benutzerId);
       await this.audit.protokollieren(client, { modul: "mitarbeitende", aktion: "einladung-erneuern", objektTyp: "benutzer", objektId: benutzerId });
@@ -451,6 +489,7 @@ export class BenutzerService {
     await this.db.withTenant(async (client) => {
       const konto = await this.kontoFuerEinladung(client, benutzerId);
       if (konto.hat_passwort) throw new ConflictException("Die Einladung ist schon angenommen.");
+      await this.verlangeZugangVerwaltbar(client, benutzerId);
       await client.query(
         "UPDATE benutzer_reset_token SET eingeloest_am = now() WHERE benutzer_id = $1 AND zweck = 'einladung' AND eingeloest_am IS NULL",
         [benutzerId]
@@ -471,6 +510,7 @@ export class BenutzerService {
     try {
       return await this.db.withTenant(async (client) => {
         const konto = await this.kontoFuerEinladung(client, benutzerId);
+        await this.verlangeZugangVerwaltbar(client, benutzerId);
         await client.query("UPDATE benutzer SET email = $1 WHERE id = $2", [email, benutzerId]);
         await this.audit.protokollieren(client, {
           modul: "mitarbeitende",
@@ -570,6 +610,9 @@ export class BenutzerService {
       if ((await this.rechte.istVollzugriff(client, benutzerId)) && !(await this.rechte.hatRecht("organigramm", "manage-permissions"))) {
         throw new ForbiddenException("Ein Vollzugriff-Account lässt sich nur mit dem Recht „Rechte verwalten“ reaktivieren.");
       }
+      // Das Reaktivieren loescht Passwort und 2FA und stellt eine Einladung
+      // aus -- derselbe Weg zur Uebernahme wie ein Reset-Link.
+      await this.verlangeZugangVerwaltbar(client, benutzerId);
       await client.query(
         `UPDATE benutzer SET aktiv = true, passwort_hash = NULL, totp_secret = NULL, totp_aktiviert = false, totp_letzter_schritt = NULL
          WHERE id = $1`,
@@ -603,6 +646,9 @@ export class BenutzerService {
     if (!(await this.rechte.hatRecht("mitarbeitende", "anlegen"))) {
       throw new ForbiddenException("Keine Berechtigung, Passwort-Reset-Links zu erzeugen.");
     }
+    if (zielBenutzerId === ctx.benutzerId) {
+      throw new ForbiddenException("Das eigene Passwort ändern Sie unter Einstellungen → Mein Konto.");
+    }
 
     const token = neuerResetToken();
     return this.db.withTenant(async (client) => {
@@ -622,6 +668,7 @@ export class BenutzerService {
         // preisgebende Antwort.
         throw new NotFoundException("Mitarbeiter:in nicht gefunden.");
       }
+      await this.verlangeZugangVerwaltbar(client, zielBenutzerId);
 
       // Ein vorheriger, noch offener Link fuer dieselbe Person wird
       // entwertet -- sonst koennten mehrere gleichzeitig gueltige Links im
@@ -637,6 +684,15 @@ export class BenutzerService {
          RETURNING laeuft_ab_am`,
         [ctx.mandantId, zielBenutzerId, resetTokenHash(token), ctx.benutzerId, RESET_GUELTIGKEIT_MINUTEN]
       );
+      // Nie den Link selbst: wer das Protokoll lesen darf, soll damit kein
+      // Konto uebernehmen koennen.
+      await this.audit.protokollieren(client, {
+        modul: "mitarbeitende",
+        aktion: "passwort-reset-link",
+        objektTyp: "benutzer",
+        objektId: zielBenutzerId,
+        nachher: { laeuftAbAm: rows[0].laeuft_ab_am },
+      });
 
       return { token, laeuftAbAm: rows[0].laeuft_ab_am };
     });
