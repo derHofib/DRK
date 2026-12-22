@@ -164,7 +164,8 @@ describe("Raumplan", () => {
     });
     expect(abruf.status).toBe(200);
     expect(abruf.headers["content-type"]).toBe("image/png");
-    expect((abruf.body as Buffer).equals(PNG_1X1)).toBe(true);
+    // Immer neu kodiert (Sicherheitspruefung 22.12.2026), nicht mehr bytegleich.
+    expect(await sharp(abruf.body as Buffer).metadata()).toMatchObject({ format: "png", width: 1, height: 1 });
 
     // Erklaerter Typ passt nicht zum Inhalt -> abgelehnt.
     expect((await put(tokenELS1, "EG", "image/jpeg", PNG_1X1)).status).toBe(400);

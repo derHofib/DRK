@@ -64,6 +64,9 @@ services:
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?TOTP_ENCRYPTION_KEY muss gesetzt sein}
       PORT: "3000"
       NODE_ENV: production
+      # Caddy -> nginx -> API: zwei vertraute Stationen, damit Raten-Schranke
+      # und Konto-Sperre die echte Adresse sehen (common/proxy-vertrauen.ts).
+      TRUST_PROXY_HOPS: "2"
       # SHA-256 des Hersteller-Tokens fuer /service/rueckmeldungen
       # (docs/RUECKMELDUNGEN.md). Leer = Schnittstelle antwortet mit 404.
       RUECKMELDUNG_SERVICE_TOKEN_HASH: ${RUECKMELDUNG_SERVICE_TOKEN_HASH:-}
@@ -76,8 +79,12 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    ports:
-      - "3000:3000"
+    # Bewusst KEIN "ports:" (Sicherheitspruefung 22.12.2026): nginx erreicht
+    # die API ueber das Docker-Netz. Ein veroeffentlichter Port 3000 waere
+    # ohne TLS und ohne Sicherheits-Header von aussen erreichbar -- Docker
+    # traegt seine Regeln an ufw vorbei ein, eine Firewall-Regel hilft nicht.
+    # Ausserdem koennte man dort X-Forwarded-For frei setzen und so jede
+    # Raten-Schranke umgehen. CI-Job "docker-web" prueft das.
 
   web:
     build:
@@ -87,10 +94,11 @@ services:
     depends_on:
       - api
     ports:
-      # Bleibt fuer direkte Tests ohne DNS/TLS erreichbar (siehe
-      # docs/DEPLOYMENT.md, Abschnitt 6) -- der oeffentliche Zugriff laeuft
-      # ab jetzt aber ueber caddy (Port 80/443), nicht mehr direkt hierueber.
-      - "8080:80"
+      # Nur auf dem Server selbst (127.0.0.1): fuer direkte Tests ohne DNS/TLS
+      # per SSH-Tunnel (docs/DEPLOYMENT.md, Abschnitt 6). Von aussen laeuft
+      # alles ueber caddy (80/443) -- ein offener Port 8080 umginge TLS und
+      # liesse X-Forwarded-For faelschen (Sicherheitspruefung 22.12.2026).
+      - "127.0.0.1:8080:80"
 
   # Terminiert TLS fuer app.hecaso.de und office.hecaso.de und holt dafuer
   # automatisch Let's-Encrypt-Zertifikate (Konfiguration in ./Caddyfile).

@@ -3,6 +3,7 @@ import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { AuthGuard, TeilnehmerGuard } from "./auth.guard";
+import { KontoSperre } from "./konto-sperre";
 
 // Derselbe Wert, der frueher als stiller Fallback diente -- hier nur noch
 // als Erkennungsmerkmal, um auch ein versehentlich aus .env.example
@@ -38,7 +39,7 @@ function jwtSecret(): string {
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AuthGuard, TeilnehmerGuard],
+  providers: [AuthService, AuthGuard, TeilnehmerGuard, KontoSperre],
   exports: [AuthGuard, TeilnehmerGuard, JwtModule],
 })
 export class AuthModule {}

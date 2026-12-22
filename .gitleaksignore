@@ -6,6 +6,10 @@
 #  - JWT_SECRET in .env.example: Beispielwert fuer die lokale Entwicklung.
 #    Der Pentest vom 13.12.2026 hat live geprueft, dass Produktion ihn
 #    nicht verwendet (damit signierte Tokens werden mit 401 abgewiesen).
+#  - BEISPIEL_HASHES in apps/api/src/common/beispiel-schluessel.ts: SHA-256
+#    der beiden Beispielwerte aus .env.example, damit die API in Produktion
+#    mit ihnen NICHT startet (Sicherheitspruefung 22.12.2026). Ein Hash
+#    eines oeffentlichen Beispielwerts ist kein Geheimnis.
 # Neue Eintraege nur mit Begruendung. Ein echtes Geheimnis wird nicht hier
 # eingetragen, sondern ausgetauscht.
 
@@ -14,3 +18,6 @@
 5641fac967af6028dd56fbbf310c97b03844a69a:.github/workflows/ci.yml:generic-api-key:30
 5641fac967af6028dd56fbbf310c97b03844a69a:.github/workflows/ci.yml:generic-api-key:101
 6ffffb494f6c9064adb51c8542b4ab68b7349f5c:.env.example:generic-api-key:20
+551720ee8ffea08b7ec1603b3bf8f3882f9915a3:apps/api/src/common/beispiel-schluessel.ts:generic-api-key:12
+551720ee8ffea08b7ec1603b3bf8f3882f9915a3:apps/api/src/common/beispiel-schluessel.ts:generic-api-key:13
+551720ee8ffea08b7ec1603b3bf8f3882f9915a3:.github/workflows/ci.yml:generic-api-key:208

@@ -287,6 +287,12 @@ describe("Klienten-Zugang", () => {
 
     const an = await als(tokenLeitungA).patch(`/klienten/${klient1Id}/zugang`, { aktiv: true });
     expect(an.body.status).toBe("aktiv");
+    // Seit 0117 bleibt das alte Token auch nach dem Reaktivieren ungueltig: wer
+    // es hatte, als der Zugang gesperrt wurde, soll sich neu anmelden muessen.
+    expect((await als(tokenKlient1).get("/auth/klient/ich")).status).toBe(401);
+    const neu = await klientLogin(mandantASlug, email1, "neues klient passwort");
+    expect(neu.status).toBe(201);
+    tokenKlient1 = neu.body.accessToken;
     expect((await als(tokenKlient1).get("/auth/klient/ich")).status).toBe(200);
 
     const { rows } = await admin.query(
@@ -324,7 +330,9 @@ describe("Klienten-Zugang", () => {
     expect((await als(tokenLeitungA).patch(`/klienten/${klient2Id}/entarchivieren`)).status).toBe(200);
     expect((await als(tokenKlient2).get("/auth/klient/ich")).status).toBe(401);
     expect((await als(tokenLeitungA).patch(`/klienten/${klient2Id}/zugang`, { aktiv: true })).status).toBe(200);
-    expect((await als(tokenKlient2).get("/auth/klient/ich")).status).toBe(200);
+    // Altes Token bleibt ungueltig (0117), neu anmelden geht wieder.
+    expect((await als(tokenKlient2).get("/auth/klient/ich")).status).toBe(401);
+    expect((await klientLogin(mandantASlug, `klient2-${suffix}@beispiel.test`, klientPasswort)).status).toBe(201);
   });
 
   it("Anonymisieren deaktiviert den Zugang endgueltig und entfernt E-Mail und Passwort", async () => {

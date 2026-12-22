@@ -284,6 +284,11 @@ export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
+function tokenUebernehmen<T extends { accessToken: string }>(antwort: T): T {
+  setToken(antwort.accessToken);
+  return antwort;
+}
+
 export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY);
 }
@@ -726,16 +731,25 @@ export const api = {
 
   totpStatus: () => request<{ aktiviert: boolean }>("/auth/totp/status"),
   totpEinrichten: () => request<TotpEinrichtenResponse>("/auth/totp/einrichten", { method: "POST" }),
+  // Passwort und 2FA aendern beendet alle bisherigen Anmeldungen (Migration
+  // 0117); die Antwort traegt ein neues Token fuer DIESES Geraet. Hier
+  // gespeichert statt in jeder Seite, damit es kein Aufrufer vergisst.
   totpAktivieren: (code: string) =>
-    request<{ aktiviert: boolean }>("/auth/totp/aktivieren", { method: "POST", body: JSON.stringify({ code }) }),
+    request<{ aktiviert: boolean; accessToken: string }>("/auth/totp/aktivieren", { method: "POST", body: JSON.stringify({ code }) }).then(
+      tokenUebernehmen
+    ),
   totpDeaktivieren: (code: string) =>
-    request<{ aktiviert: boolean }>("/auth/totp/deaktivieren", { method: "POST", body: JSON.stringify({ code }) }),
+    request<{ aktiviert: boolean; accessToken: string }>("/auth/totp/deaktivieren", { method: "POST", body: JSON.stringify({ code }) }).then(
+      tokenUebernehmen
+    ),
 
   passwortAendern: (aktuellesPasswort: string, neuesPasswort: string) =>
-    request<{ ok: true }>("/auth/passwort", {
+    request<{ ok: true; accessToken: string }>("/auth/passwort", {
       method: "PATCH",
       body: JSON.stringify({ aktuellesPasswort, neuesPasswort }),
-    }),
+    }).then(tokenUebernehmen),
+  /** Beendet alle Anmeldungen dieses Kontos, auch diese. */
+  ueberallAbmelden: () => request<void>("/auth/abmelden-ueberall", { method: "POST" }),
   einladungInfo: (token: string) =>
     request<EinladungInfoDto>("/auth/einladung/info", { method: "POST", body: JSON.stringify({ token }) }),
   einladungTotp: (token: string) =>
@@ -940,6 +954,7 @@ export const api = {
     request<{ id: string; email: string }>(`/benutzer/${benutzerId}/email`, { method: "PATCH", body: JSON.stringify({ email }) }),
   benutzerReaktivierenMitEinladung: (benutzerId: string) =>
     request<BenutzerAngelegtDto>(`/benutzer/${benutzerId}/reaktivieren`, { method: "POST" }),
+  benutzerUeberallAbmelden: (benutzerId: string) => request<void>(`/benutzer/${benutzerId}/abmelden`, { method: "POST" }),
   passwortResetErstellen: (benutzerId: string) =>
     request<{ token: string; laeuftAbAm: string }>(`/benutzer/${benutzerId}/passwort-reset`, { method: "POST" }),
   benutzerAktivSetzen: (benutzerId: string, aktiv: boolean) =>

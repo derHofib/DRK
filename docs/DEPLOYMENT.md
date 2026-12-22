@@ -209,11 +209,25 @@ zeigen. Direkter Funktionstest ohne Domain/TLS (funktioniert schon vor
 Schritt 7):
 
 ```bash
-curl -i http://localhost:8080/          # sollte 200 liefern (Web-App)
-curl -i http://localhost:3000/mandant/me  # sollte 401 liefern (API läuft, verlangt aber Login)
+curl -i http://localhost:8080/              # sollte 200 liefern (Web-App)
+curl -i http://localhost:8080/api/mandant/me  # sollte 401 liefern (API läuft, verlangt aber Login)
 ```
 
-Im Browser: `http://<Server-IP>:8080` aufrufen.
+Port 8080 ist nur auf dem Server selbst erreichbar (`127.0.0.1:8080`), die
+API hat gar keinen eigenen Port mehr (Sicherheitsprüfung 22.12.2026). Im
+Browser vom eigenen Rechner aus geht es über einen SSH-Tunnel:
+
+```bash
+ssh -L 8080:localhost:8080 <benutzer>@<Server-IP>
+# dann im Browser: http://localhost:8080
+```
+
+Von außen müssen beide Aufrufe ins Leere laufen (Zeitüberschreitung):
+
+```bash
+curl -m 5 http://<Server-IP>:3000/
+curl -m 5 http://<Server-IP>:8080/
+```
 
 ## 7. Domain + HTTPS: app.hecaso.de und office.hecaso.de
 
@@ -263,10 +277,10 @@ docker compose -f docker-compose.prod.yml logs -f caddy
 
 Danach sind `https://app.hecaso.de` und `https://office.hecaso.de` beide
 erreichbar. Ports 80/443 müssen dafür am Server (bzw. in der
-IONOS-Firewall/dem Sicherheitsgruppen-Regelwerk des VPS) offen sein; Port
-8080 bleibt zusätzlich für den direkten Test aus Schritt 6 erreichbar,
-Port 3000 kann weiterhin per Firewall gesperrt bleiben, wenn kein direkter
-API-Zugriff von außen gewünscht ist.
+IONOS-Firewall/dem Sicherheitsgruppen-Regelwerk des VPS) offen sein. Mehr
+nicht: 8080 hört nur auf `127.0.0.1`, die API hat keinen eigenen Port.
+Achtung, Docker trägt veröffentlichte Ports an `ufw` vorbei ein -- eine
+ufw-Regel schützt einen veröffentlichten Port nicht.
 
 ### Andere Domain oder ein zusätzlicher Reverse Proxy
 
@@ -277,7 +291,9 @@ Wird stattdessen schon ein anderer Reverse Proxy betrieben (nginx +
 certbot, Traefik, ein vorgelagerter Load Balancer), lässt sich der
 `caddy`-Dienst aus `docker-compose.prod.yml` streichen und stattdessen an
 `localhost:8080` weiterleiten -- das Prinzip bleibt: TLS terminieren, dann
-an Port 8080 reichen.
+an Port 8080 reichen. Dann `TRUST_PROXY_HOPS` für die API an die Zahl der
+Proxys anpassen (vorgelagerter Proxy + nginx = 2) und darauf achten, dass
+er mitgeschickte `X-Forwarded-For`-Werte verwirft, wie Caddy es tut.
 
 ### Chat-Stream (SSE) hinter einem Reverse Proxy
 

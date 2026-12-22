@@ -197,6 +197,20 @@ jobs:
           echo "GET /mandant/me ohne Token: $status"
           test "$status" = "401" || { docker logs api; exit 1; }
 
+      # Sicherheitspruefung 22.12.2026: mit dem Beispiel-JWT_SECRET aus
+      # .env.example darf das Produktions-Image nicht starten.
+      - name: Start mit Beispiel-JWT_SECRET bricht ab
+        run: |
+          beispiel=$(grep '^JWT_SECRET=' .env.example | cut -d= -f2-)
+          if docker run --rm --network zimmerakte-ci \
+            -e APP_DATABASE_URL=postgresql://zimmerakte_app:dev_only_change_me_too@pg:5432/zimmerakte \
+            -e JWT_SECRET="$beispiel" \
+            -e TOTP_ENCRYPTION_KEY=dGhpc19pc19hX2Rldl9vbmx5X2tleV8zMmJ5dGVzITE= \
+            zimmerakte-api:ci > start.log 2>&1; then
+            echo "API ist mit dem Beispielwert gestartet"; cat start.log; exit 1
+          fi
+          grep -q "Beispielwert" start.log || { echo "Abbruch aus anderem Grund:"; cat start.log; exit 1; }
+
   docker-web:
     runs-on: ubuntu-latest
     steps:
@@ -245,6 +259,19 @@ jobs:
           status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/gibt-es-nicht)
           test "$status" = "404" || { echo "Unbekannter Pfad liefert $status statt 404"; fehler=1; }
           exit $fehler
+
+      # Sicherheitspruefung 22.12.2026: von aussen nur Caddy (80/443). Ein
+      # anderer veroeffentlichter Port waere ohne TLS erreichbar, Docker
+      # umgeht dabei ufw, und X-Forwarded-For liesse sich faelschen
+      # (TRUST_PROXY_HOPS). Die Platzhalter erfuellen nur die ":?"-Pflicht.
+      - name: Produktions-Compose veroeffentlicht nur Caddy nach aussen
+        run: |
+          for v in $(grep -o '\${[A-Z_]*' docker-compose.prod.yml | tr -d '${' | sort -u); do export "$v=platzhalter"; done
+          offen=$(docker compose -f docker-compose.prod.yml --env-file /dev/null config --format json \
+            | jq -r '.services | to_entries[] | .key as $d | (.value.ports // [])[] | select($d != "caddy" and .host_ip != "127.0.0.1") | "\($d):\(.published)"')
+          echo "Ports aller Dienste:"
+          docker compose -f docker-compose.prod.yml --env-file /dev/null config --format json | jq -r '.services | to_entries[] | .key as $d | (.value.ports // [])[] | "  \($d) \(.host_ip // "alle Adressen"):\(.published)"'
+          test -z "$offen" || { echo "Nach aussen offen, ohne 127.0.0.1: $offen"; exit 1; }
 
   # Pentest 13.12.2026, Ticket 6: versehentlich committete Zugangsdaten sofort
   # sehen, nicht erst beim naechsten Audit. Ganze Historie (fetch-depth 0),

@@ -264,6 +264,8 @@ describe("Mitarbeiter-Profil", () => {
       expect((await als(tokenA).get(`/mitarbeiter-profil/${bbId}`)).status).toBe(404);
     } finally {
       await admin.query("UPDATE benutzer SET aktiv = true WHERE id = $1", [bbId]);
+      // Der Aus-/Ein-Wechsel beendet bestehende Anmeldungen (Migration 0117).
+      tokenBb = (await request(app.getHttpServer()).post("/auth/login").send({ mandantSlug: slug, email: `bb-${suffix}@beispiel.test`, passwort })).body.accessToken;
     }
   });
 

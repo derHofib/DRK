@@ -174,7 +174,7 @@ describe("Benutzer: Deaktivieren/Reaktivieren", () => {
     expect(audit[0].nachher).toEqual({ aktiv: false });
   });
 
-  it("Reaktivieren stellt Login und Token-Zugriff wieder her; Besetzungen blieben unberuehrt", async () => {
+  it("Reaktivieren stellt den Login wieder her, das alte Token bleibt ungueltig (0117); Besetzungen blieben unberuehrt", async () => {
     const res = await patch(tokenLeitung, zielId, { aktiv: true });
     expect(res.status).toBe(200);
     expect(res.body.aktiv).toBe(true);
@@ -186,7 +186,11 @@ describe("Benutzer: Deaktivieren/Reaktivieren", () => {
     const mitAltemToken = await request(app.getHttpServer())
       .get("/benutzer")
       .set("Authorization", `Bearer ${tokenZiel}`);
-    expect(mitAltemToken.status).toBe(200);
+    expect(mitAltemToken.status).toBe(401);
+    const mitNeuemToken = await request(app.getHttpServer())
+      .get("/benutzer")
+      .set("Authorization", `Bearer ${login2.body.accessToken}`);
+    expect(mitNeuemToken.status).toBe(200);
   });
 
   it("ohne mitarbeitende.deaktivieren -> 403", async () => {

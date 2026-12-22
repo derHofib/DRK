@@ -5,6 +5,7 @@ import { NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
 import * as QRCode from "qrcode";
 import { DatabaseService } from "../database/database.service";
 import { aktuellerTeilnehmer, requireTenantContext } from "../common/tenant-context";
+import { KontoSperre, kontoSchluessel } from "./konto-sperre";
 import { entschluesseln, verschluesseln } from "../common/geheimnis";
 import { resetTokenHash } from "../common/reset-token";
 import type { EinladungInfoDto, EinladungTotpDto } from "@zimmerakte/shared";
@@ -63,6 +64,8 @@ interface TotpLoginLookupRow {
 interface PendingPayload {
   typ: "totp_pending";
   benutzerId: string;
+  /** Konto-Schluessel der Bremse (konto-sperre.ts), signiert mitgegeben, damit Code-Versuche aufs selbe Konto zaehlen. */
+  sperre?: string;
   mandantId: string;
 }
 
@@ -72,7 +75,8 @@ export type LoginErgebnis = { accessToken: string } | { totpErforderlich: true; 
 export class AuthService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly jwt: JwtService
+    private readonly jwt: JwtService,
+    private readonly sperre: KontoSperre
   ) {}
 
   /**
@@ -84,6 +88,9 @@ export class AuthService {
    * ruft nur eine ganz normale, eng begrenzte Funktion auf.
    */
   async login(mandantSlug: string, email: string, passwort: string): Promise<LoginErgebnis> {
+    // Vor jeder Abfrage und vor bcrypt: ein gesperrtes Konto kostet nichts.
+    const schluessel = kontoSchluessel("benutzer", mandantSlug, email);
+    this.sperre.pruefen(schluessel);
     const row = await this.db.withoutTenant(async (client) => {
       const { rows } = await client.query<LoginLookupRow>("SELECT * FROM login_lookup($1, $2)", [
         mandantSlug,
@@ -98,22 +105,28 @@ export class AuthService {
     // Ohne Passwort (Einladung offen) gibt es keinen Login -- ausdruecklich
     // geprueft, denn bcrypt.compare wirft bei NULL, statt abzulehnen.
     if (!row || !row.mandant_aktiv || !row.benutzer_aktiv || !row.passwort_hash) {
+      this.sperre.fehlversuch(schluessel);
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
 
     const passwortOk = await bcrypt.compare(passwort, row.passwort_hash);
     if (!passwortOk) {
+      this.sperre.fehlversuch(schluessel);
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
+    // Bei 2FA erst nach dem richtigen Code: sonst setzte das Passwort allein
+    // die Zaehlung der Code-Versuche zurueck.
+    if (!row.totp_aktiviert) this.sperre.erfolg(schluessel);
 
     if (row.totp_aktiviert) {
-      const pendingPayload: PendingPayload = { typ: "totp_pending", benutzerId: row.benutzer_id, mandantId: row.mandant_id };
+      const pendingPayload: PendingPayload = { typ: "totp_pending", benutzerId: row.benutzer_id, mandantId: row.mandant_id, sperre: schluessel };
       const pendingToken = this.jwt.sign(pendingPayload, { expiresIn: "5m" });
       return { totpErforderlich: true, pendingToken };
     }
 
     const accessToken = this.jwt.sign({
       typ: "access",
+      ausgestelltMs: Date.now(),
       sub: row.benutzer_id,
       mandantId: row.mandant_id,
     });
@@ -150,6 +163,11 @@ export class AuthService {
     if (!row || !row.mandant_aktiv || !row.benutzer_aktiv || !row.totp_aktiviert || !row.totp_secret) {
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
+    // Code-Versuche zaehlen auf dasselbe Konto wie Passwort-Versuche; der
+    // Schluessel steht signiert im Pending-Token (Tokens von vor diesem
+    // Stand: Konto-Id, damit auch sie gebremst werden).
+    const schluessel = payload.sperre ?? `benutzer-id:${payload.benutzerId}`;
+    this.sperre.pruefen(schluessel);
 
     const secret = entschluesseln(row.totp_secret);
     const ergebnis = await totpFuer(secret).verify(code, {
@@ -158,8 +176,10 @@ export class AuthService {
     });
 
     if (!ergebnis.valid) {
+      this.sperre.fehlversuch(schluessel);
       throw new UnauthorizedException("Code ungültig oder abgelaufen.");
     }
+    this.sperre.erfolg(schluessel);
 
     await this.db.withoutTenant(async (client) => {
       await client.query("SELECT totp_letzten_schritt_setzen($1, $2, $3)", [
@@ -171,6 +191,7 @@ export class AuthService {
 
     const accessToken = this.jwt.sign({
       typ: "access",
+      ausgestelltMs: Date.now(),
       sub: payload.benutzerId,
       mandantId: payload.mandantId,
     });
@@ -217,7 +238,24 @@ export class AuthService {
     return { secret, otpauthUrl, qrCodeDataUrl };
   }
 
-  async aktivieren(code: string): Promise<void> {
+  /**
+   * Neues Zugangstoken fuer DIESES Geraet nach einer Aenderung, die alle
+   * bisherigen Anmeldungen beendet (Trigger benutzer_sitzungen_beenden,
+   * Migration 0117). Erst nach dem Commit ausstellen: sonst laege die
+   * Ausstellungszeit vor der Schwelle.
+   */
+  private neuesZugangsToken(): string {
+    const { benutzerId, mandantId } = requireTenantContext();
+    return this.jwt.sign({ typ: "access", ausgestelltMs: Date.now(), sub: benutzerId, mandantId });
+  }
+
+  /** "Auf allen Geraeten abmelden", dieses eingeschlossen. */
+  async ueberallAbmelden(): Promise<void> {
+    const { benutzerId } = requireTenantContext();
+    await this.db.withTenant((client) => client.query("UPDATE benutzer SET sitzungen_ab = clock_timestamp() WHERE id = $1", [benutzerId]));
+  }
+
+  async aktivieren(code: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     const row = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ totp_secret: string | null; totp_aktiviert: boolean }>(
@@ -246,6 +284,7 @@ export class AuthService {
         benutzerId,
       ]);
     });
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -254,7 +293,7 @@ export class AuthService {
    * TOTP-Pruefung) soll nicht automatisch reichen, um den Schutz fuer die
    * Zukunft zu deaktivieren.
    */
-  async deaktivieren(code: string): Promise<void> {
+  async deaktivieren(code: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     const row = await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ totp_secret: string | null; totp_aktiviert: boolean }>(
@@ -280,6 +319,7 @@ export class AuthService {
         [benutzerId]
       );
     });
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -289,7 +329,7 @@ export class AuthService {
    * auszusperren. Betrifft ausschliesslich die eigene Zeile
    * (requireTenantContext().benutzerId kommt nie aus dem Request-Body).
    */
-  async passwortAendern(aktuellesPasswort: string, neuesPasswort: string): Promise<void> {
+  async passwortAendern(aktuellesPasswort: string, neuesPasswort: string): Promise<{ accessToken: string }> {
     const { benutzerId } = requireTenantContext();
     await this.db.withTenant(async (client) => {
       const { rows } = await client.query<{ passwort_hash: string }>(
@@ -303,6 +343,8 @@ export class AuthService {
       const neuerHash = await bcrypt.hash(neuesPasswort, 10);
       await client.query("UPDATE benutzer SET passwort_hash = $1 WHERE id = $2", [neuerHash, benutzerId]);
     });
+    // Alle anderen Geraete sind ab jetzt abgemeldet (Migration 0117), dieses bleibt angemeldet.
+    return { accessToken: this.neuesZugangsToken() };
   }
 
   /**
@@ -416,6 +458,8 @@ export class AuthService {
    * (migrations/0052), dieselbe dokumentierte Ausnahme wie bei login().
    */
   async klientLogin(mandantSlug: string, email: string, passwort: string): Promise<{ accessToken: string }> {
+    const schluessel = kontoSchluessel("klient", mandantSlug, email);
+    this.sperre.pruefen(schluessel);
     const row = await this.db.withoutTenant(async (client) => {
       const { rows } = await client.query<KlientLoginLookupRow>("SELECT * FROM klient_login_lookup($1, $2)", [
         mandantSlug,
@@ -425,14 +469,18 @@ export class AuthService {
     });
 
     if (!row || !row.mandant_aktiv || !row.zugang_aktiv || row.klient_gesperrt || !row.passwort_hash) {
+      this.sperre.fehlversuch(schluessel);
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
     if (!(await bcrypt.compare(passwort, row.passwort_hash))) {
+      this.sperre.fehlversuch(schluessel);
       throw new UnauthorizedException("Anmeldedaten ungültig.");
     }
+    this.sperre.erfolg(schluessel);
 
     const accessToken = this.jwt.sign({
       typ: "klient_access",
+      ausgestelltMs: Date.now(),
       sub: row.klient_id,
       zugangId: row.zugang_id,
       mandantId: row.mandant_id,

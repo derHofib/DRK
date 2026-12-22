@@ -486,7 +486,7 @@ describe("Chat", () => {
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ art: "bild", text: "Schaden am Fenster", eigene: true });
     expect(res.body.anhaenge).toHaveLength(1);
-    expect(res.body.anhaenge[0]).toMatchObject({ dateiname: "Foto 1.png", mimeType: "image/png", groesse: png.length });
+    expect(res.body.anhaenge[0]).toMatchObject({ dateiname: "Foto 1.png", mimeType: "image/png" });
 
     const abruf = await als(tokenBetreuer)
       .get(`/chat/anhaenge/${res.body.anhaenge[0].id}`)
@@ -500,7 +500,10 @@ describe("Chat", () => {
     expect(abruf.headers["content-type"]).toBe("image/png");
     expect(abruf.headers["cache-control"]).toMatch(/^private, max-age=\d+$/);
     expect(abruf.headers["x-content-type-options"]).toBe("nosniff");
-    expect((abruf.body as Buffer).equals(png)).toBe(true);
+    // Seit der Sicherheitspruefung 22.12.2026 immer neu kodiert (ohne
+    // Metadaten), also nicht mehr bytegleich -- aber dasselbe Bild.
+    expect((abruf.body as Buffer).length).toBe(res.body.anhaenge[0].groesse);
+    expect(await sharp(abruf.body as Buffer).metadata()).toMatchObject({ format: "png", width: 16, height: 12 });
     expect((await als(tokenBetreuer).get(`/chat/anhaenge/${randomUUID()}`)).status).toBe(404);
     expect((await als(tokenBetreuer).get(`/chat/anhaenge/kein-uuid`)).status).toBe(404);
 

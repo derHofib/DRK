@@ -20,7 +20,7 @@ import { Filterleiste, OptionenFilter, trifftSuche } from "../components/Listenf
 import { Leerzustand } from "../components/Leerzustand";
 import { MitarbeiterDetail } from "../components/MitarbeiterDetail";
 import { Modal } from "../components/Modal";
-import { IAbbrechen, IAktivieren, IBearbeiten, IZurueckziehen, IDeaktivieren, IFehler, IKopieren, IMitarbeitende, ILeerMitarbeitende, INeu, IPosition, IResetLink, ISpeichern, IStandort, IInfo, IVertretung, IAufklappen, IZuklappen } from "../components/icons";
+import { IAbbrechen, IAbmelden, IAktivieren, IErfolg, IBearbeiten, IZurueckziehen, IDeaktivieren, IFehler, IKopieren, IMitarbeitende, ILeerMitarbeitende, INeu, IPosition, IResetLink, ISpeichern, IStandort, IInfo, IVertretung, IAufklappen, IZuklappen } from "../components/icons";
 
 type MitarbeitendeSortierung = "name-az" | "name-za" | "status";
 const MITARBEITENDE_SORTIERUNG_LABEL: Record<MitarbeitendeSortierung, string> = {
@@ -39,6 +39,7 @@ export function Mitarbeitende({
   const [benutzer, setBenutzer] = useState<BenutzerListEintragDto[]>([]);
   const [standorte, setStandorte] = useState<StandortDto[]>([]);
   const [fehler, setFehler] = useState<string | null>(null);
+  const [hinweis, setHinweis] = useState<string | null>(null);
   const [formularOffen, setFormularOffen] = useState(false);
   // Einladungsfenster nach Anlegen/Erneuern; der Link ist nur in diesem State.
   const [einladungAnzeige, setEinladungAnzeige] = useState<{ name: string; einladung: EinladungDto; neu: boolean } | null>(null);
@@ -244,6 +245,19 @@ export function Mitarbeitende({
     }
   }
 
+  // Sicherheitspruefung 22.12.2026: z. B. bei einem verlorenen Diensthandy.
+  // Ob die Person das darf, entscheidet der Server (403 landet im Hinweis).
+  async function ueberallAbmelden(b: BenutzerListEintragDto) {
+    setFehler(null);
+    setHinweis(null);
+    try {
+      await api.benutzerUeberallAbmelden(b.id);
+      setHinweis(`${b.name} ist jetzt auf allen Geräten abgemeldet.`);
+    } catch (err) {
+      setFehler(err instanceof Error ? err.message : "Die Abmeldung hat nicht geklappt.");
+    }
+  }
+
   // Beide Richtungen ueber denselben Dialog: Deaktivieren sperrt sofort
   // (auch ein bereits eingeloggtes Token, siehe auth.guard.ts), loescht aber
   // nichts -- Tagesberichte, Kassenbuch und Audit-Log behalten ihren Bezug.
@@ -276,6 +290,12 @@ export function Mitarbeitende({
         <div className="zv-hinweis zv-hinweis-fehler">
           <IFehler />
           {fehler}
+        </div>
+      )}
+      {hinweis && (
+        <div className="zv-hinweis zv-hinweis-erfolg">
+          <IErfolg />
+          {hinweis}
         </div>
       )}
 
@@ -548,6 +568,12 @@ export function Mitarbeitende({
                     <IStandort />
                     Sicht festlegen
                   </button>
+                  {b.aktiv && b.zugang === "aktiv" && (
+                    <button role="menuitem" onClick={() => ueberallAbmelden(b)}>
+                      <IAbmelden />
+                      Auf allen Geräten abmelden
+                    </button>
+                  )}
                   <button
                     role="menuitem"
                     onClick={() => {
