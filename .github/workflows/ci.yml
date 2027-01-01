@@ -51,7 +51,7 @@ jobs:
         # (gemessen 18 s gegen 32 s).
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Im Hintergrund, damit Node-Einrichtung und Installation nicht darauf
       # warten (gemessen ~9 s). Warum Runner-PostgreSQL statt Service-
@@ -70,9 +70,9 @@ jobs:
       # Keine "version:" hier -- liest pnpm@10.33.0 aus dem
       # "packageManager"-Feld in package.json, damit lokale Entwicklung, CI
       # und Docker-Build garantiert dieselbe pnpm-Version benutzen.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -92,14 +92,14 @@ jobs:
   web-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Keine "version:" hier -- liest pnpm@10.33.0 aus dem
       # "packageManager"-Feld in package.json, damit lokale Entwicklung, CI
       # und Docker-Build garantiert dieselbe pnpm-Version benutzen.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -155,7 +155,7 @@ jobs:
   docker-api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Postgres zieht und startet im Hintergrund, während das Image baut
       # (vorher ~8 s Wartezeit allein für den Pull).
@@ -200,7 +200,7 @@ jobs:
   docker-web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Web-Image bauen
         run: docker build -f apps/web/Dockerfile -t zimmerakte-web:ci .
@@ -257,7 +257,7 @@ jobs:
   geheimnisse:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: gitleaks (ganze Historie)
